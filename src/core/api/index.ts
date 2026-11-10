@@ -19,7 +19,8 @@ export interface ToolContext {
   replaceDocument(doc: PMNode): void
   dirty?: boolean
   filePath?: string | null
-  layout?: { pageCount: number; pageOfPos(pos: number): number | null }
+  fileName?: string
+  layout?: { pageCount: number; pageOfPos(pos: number): number | null; displayPageOfPos?(pos: number): string | null }
 }
 export type ToolResult = Record<string, unknown>
 interface Guard { doc: PMNode; history: unknown; action: 'undo' | 'redo' }
@@ -88,7 +89,10 @@ class Operation {
   run(command: Command): void {
     const state = this.state
     const ok = command(state, next => {
+      const offset = this.tr.steps.length
       for (const step of next.steps) this.tr.step(step)
+      const skip = next.getMeta(commands.TRACK_SKIP_STEPS) as number[] | undefined
+      if (skip) this.tr.setMeta(commands.TRACK_SKIP_STEPS, [...(this.tr.getMeta(commands.TRACK_SKIP_STEPS) ?? []), ...skip.map(i => i + offset)])
       if (next.selectionSet) this.tr.setSelection(next.selection.getBookmark().resolve(this.tr.doc))
       if (next.storedMarksSet) this.tr.setStoredMarks(next.storedMarks)
       if (next.getMeta(commands.TRACK_RESOLUTION)) this.tr.setMeta(commands.TRACK_RESOLUTION, true)
@@ -137,7 +141,7 @@ function read(ctx: ToolContext, name: ToolName, raw: unknown): ToolResult {
       return { blocks: commands.effectiveHeaderFooter(doc, index, a.kind, a.variant), linkedToPrevious: all[index].attrs[a.kind][a.variant] === undefined }
     }
     case 'comments': { const a = toolRegistry.comments.schema.parse(raw); return paginated(commands.listComments(doc).map(c => ({ ...c, target: anchorForRange(state, c.from, c.to) })), a.offset, a.limit) }
-    case 'track_changes': { const a = toolRegistry.track_changes.schema.parse(raw); return paginated(commands.listChanges(doc).map(c => ({ ...c, target: anchorForRange(state, c.from, c.to) })), a.offset, a.limit) }
+    case 'track_changes': { const a = toolRegistry.track_changes.schema.parse(raw); const r = a.target ? resolveAnchor(doc, a.target) : {}; return paginated(commands.filterChanges(commands.listChanges(doc), { ...r, id: a.id, author: a.author }).map(c => ({ ...c, target: anchorForRange(state, c.from, c.to) })), a.offset, a.limit) }
     case 'notes': { const a = toolRegistry.notes.schema.parse(raw); return paginated(commands.listNotes(doc).map(n => ({ ...n, pos: undefined, target: anchorForRange(state, n.pos, n.pos + 1), blocks: doc.nodeAt(n.pos)!.attrs.content })), a.offset, a.limit) }
     case 'table_operation': {
       const a = toolRegistry.table_operation.schema.parse(raw), table = blockById(doc, must(a.table, 'table id required')).node
@@ -216,7 +220,7 @@ function mutate(op: Operation, name: ToolName, raw: unknown): ToolResult {
         if (b.node.type.name !== 'paragraph') throw new Error(`Expected paragraph id: ${id}`)
         op.select({ block: id })
         if (a.style) op.run(commands.applyStyle(styleId(op.doc, a.style)))
-        const attrs = { ...a.attrs }
+        const attrs: Record<string, unknown> = { ...a.attrs, ...(a.suppressLineNumbers !== undefined ? { suppressLineNumbers: a.suppressLineNumbers } : {}) }
         if (a.list === 'none') Object.assign(attrs, { numId: null, numLevel: 0 })
         else if (a.list) Object.assign(attrs, { numId: a.list === 'ordered' ? 'decimal' : a.list, numLevel: a.level ?? 0 })
         if (a.level !== undefined) attrs.numLevel = a.level
@@ -242,15 +246,25 @@ function mutate(op: Operation, name: ToolName, raw: unknown): ToolResult {
     case 'page_setup': {
       const a = toolRegistry.page_setup.schema.parse(raw); op.select(a.target)
       if (a.action === 'section_break') { op.run(commands.insertSectionBreak(a.breakType)); return { sections: sections(op.doc).map(s => s.attrs.id) } }
+      if (a.scope === 'from_here') {
+        if (a.all || a.section) throw new Error('from_here uses target/cursor, not all or section.')
+        op.run(commands.insertSectionBreak('continuous'))
+      }
       const all = sections(op.doc), targets = a.all ? all : a.section ? all.filter(s => s.attrs.id === a.section) : all.filter(s => s.pos === commands.sectionAt(op.state)?.pos)
       if (!targets.length) throw new Error('Section not found.')
       for (const s of targets) {
-        const patch = { ...a.attrs }
+        const patch = { ...a.attrs, ...(a.lineNumbers !== undefined ? { lineNumbers: a.lineNumbers } : {}), ...(a.vAlign ? { vAlign: a.vAlign } : {}) }
         if (a.preset) { const sides = { normal: [72, 72], narrow: [36, 36], moderate: [72, 54], wide: [72, 144] }[a.preset]; patch.margins = { ...s.attrs.margins, top: sides[0], bottom: sides[0], left: sides[1], right: sides[1] } }
         if (a.orientation) Object.assign(patch, { orientation: a.orientation, pageWidth: a.orientation === 'landscape' ? Math.max(s.attrs.pageWidth, s.attrs.pageHeight) : Math.min(s.attrs.pageWidth, s.attrs.pageHeight), pageHeight: a.orientation === 'landscape' ? Math.min(s.attrs.pageWidth, s.attrs.pageHeight) : Math.max(s.attrs.pageWidth, s.attrs.pageHeight) })
         if (patch.margins) patch.margins = { ...s.attrs.margins, ...patch.margins as object }
         if (patch.columns) patch.columns = { ...s.attrs.columns, ...patch.columns as object }
         assertAttrs(s.node, patch); op.tr.setNodeMarkup(s.pos, undefined, { ...s.node.attrs, ...patch })
+        if (a.columns) {
+          const selection = op.tr.selection
+          op.tr.setSelection(TextSelection.near(op.doc.resolve(s.pos + 2)))
+          op.run(commands.setColumns(a.columns))
+          op.tr.setSelection(selection.getBookmark().resolve(op.doc))
+        }
       }
       return { sections: targets.map(s => s.attrs.id) }
     }
@@ -275,11 +289,9 @@ function mutate(op: Operation, name: ToolName, raw: unknown): ToolResult {
       const a = toolRegistry.track_changes.schema.parse(raw); op.select(a.target)
       if (a.action === 'enable' || a.action === 'disable') op.run(commands.setSettings({ trackChanges: a.action === 'enable' }))
       else {
-        const accept = a.action === 'accept'
-        if (a.id) op.run(accept ? commands.acceptChange(a.id) : commands.rejectChange(a.id))
-        else if (a.all) op.run(accept ? commands.acceptAllChanges : commands.rejectAllChanges)
-        else if (a.target) op.run(accept ? commands.acceptChangesInSelection : commands.rejectChangesInSelection)
-        else throw new Error('Revision decision requires id, all=true or target.')
+        if (!a.id && !a.all && !a.target && !a.author) throw new Error('Revision decision requires id, author, all=true or target.')
+        const r = a.target ? resolveAnchor(op.doc, a.target) : {}
+        op.run(commands.resolveTrackedChanges(a.action === 'accept', { ...r, id: a.id, author: a.author }))
       }
       return { trackChanges: docAttrs(op.doc).settings.trackChanges, remaining: commands.listChanges(op.doc).length }
     }
@@ -295,12 +307,12 @@ function mutate(op: Operation, name: ToolName, raw: unknown): ToolResult {
     case 'fields_and_toc': {
       const a = toolRegistry.fields_and_toc.schema.parse(raw); op.select(a.target)
       if (a.action === 'field') op.run(commands.insertField(must(a.fieldType, 'fieldType required'), a.options))
-      else if (a.action === 'update_fields') op.run(commands.updateFields({ numPages: op.ctx.layout?.pageCount, fileName: op.ctx.filePath ?? undefined, pageOf: op.ctx.layout ? pos => op.ctx.layout!.pageOfPos(pos) : undefined }))
+      else if (a.action === 'update_fields') op.run(commands.updateFields({ numPages: op.ctx.layout?.pageCount, fileName: op.ctx.filePath ?? op.ctx.fileName, pageOf: op.ctx.layout ? pos => op.ctx.layout!.pageOfPos(pos) : undefined, displayPageOfPos: op.ctx.layout?.displayPageOfPos }))
       else if (a.action === 'toc') op.run(commands.insertToc({ levels: a.levels, title: a.title }))
-      else if (a.action === 'update_toc') op.run(commands.updateToc(op.ctx.layout ? pos => op.ctx.layout!.pageOfPos(pos) : undefined))
+      else if (a.action === 'update_toc') op.run(commands.updateToc(op.ctx.layout ? pos => op.ctx.layout!.pageOfPos(pos) : undefined, op.ctx.layout?.displayPageOfPos))
       else if (a.action === 'caption') op.run(commands.insertCaption(a.label, a.text ?? '', a.position))
       else if (a.action === 'bookmark') op.run(commands.insertBookmark(must(a.name, 'bookmark name required')))
-      else { const name = must(a.name, 'reference bookmark name required'); let exists = false; op.doc.descendants(n => { if (n.type.name === 'bookmark' && n.attrs.name === name) exists = true }); if (!exists) throw new Error(`Bookmark not found: ${name}`); op.run(commands.insertField('REF', { ...a.options, instruction: `REF ${name}`, result: a.text ?? name })) }
+      else op.run(commands.insertCrossReference({ kind: a.referenceKind, target: must(a.name, 'reference name/id required'), reference: a.reference, hyperlink: a.hyperlink }))
       return { block: a.target?.block, updated: true }
     }
     case 'insert_object': {
@@ -317,6 +329,15 @@ function mutate(op: Operation, name: ToolName, raw: unknown): ToolResult {
       else if (a.type === 'image') { const attrs = a.options ?? {}; validateNode(schema.nodes.image.create(attrs)); op.run(commands.insertImage(attrs as { src: string })) }
       else throw new Error('Object type required.')
       return { block: a.target?.block, updated: true }
+    }
+    case 'sort': {
+      const a = toolRegistry.sort.schema.parse(raw); op.select(a.target)
+      if (a.kind === 'paragraphs') op.run(commands.sortParagraphs({ by: a.by, order: a.order, caseSensitive: a.caseSensitive, ignoreHeaderRow: a.ignoreHeaderRow }))
+      else {
+        if (a.table) { const table = blockById(op.doc, a.table); if (table.node.type.name !== 'table') throw new Error('Expected table id.'); op.tr.setSelection(TextSelection.near(op.doc.resolve(table.pos + 3))) }
+        op.run(commands.sortTable({ keys: a.keys ?? [{ column: 0, type: a.by, order: a.order }], hasHeader: a.hasHeader, caseSensitive: a.caseSensitive }))
+      }
+      return { sorted: true }
     }
     case 'change_case': { const a = toolRegistry.change_case.schema.parse(raw); op.select(a.target); op.run(commands.changeCase(a.mode)); return { id: a.target.block } }
     case 'set_metadata': { const a = toolRegistry.set_metadata.schema.parse(raw); if (a.metadata) op.run(commands.setMetadata(a.metadata)); if (a.settings) op.run(commands.setSettings(a.settings)); return { updated: true } }
@@ -391,6 +412,7 @@ export function executeTool(ctx: ToolContext, name: string, raw: unknown): ToolR
   op.doc.check()
   // Addressed edits should not unexpectedly move the user's caret. Map the original selection.
   if (!op.tr.selectionSet) op.tr.setSelection(state.selection.map(op.doc, op.tr.mapping))
+  if (name === 'fields_and_toc' && ['update_fields', 'update_toc'].includes(String(args.action))) op.tr.setMeta('addToHistory', false).setMeta(commands.TRACK_RESOLUTION, true)
   commitClaude(ctx, op.tr)
   return boundedResult(result)
 }

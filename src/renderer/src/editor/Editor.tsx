@@ -21,6 +21,9 @@ import { startHeaderFooterSession, zoneAt, type HFSession } from './hfEditor'
 import { HorizontalRuler, VerticalRuler } from './Ruler'
 import { requestRelayout } from './events'
 import { preparePrint } from './print'
+import { installFontMetrics } from './fontMetrics'
+import { viewOptionsKey } from './options'
+import { SplitPane } from './SplitPane'
 import 'katex/dist/katex.min.css'
 import './editor.css'
 
@@ -37,6 +40,9 @@ export function Editor(): JSX.Element {
   const showMarks = useEditorView(s => s.showMarks)
   const hfActive = useEditorView(s => !!s.headerFooter)
   const markup = useEditorView(s => s.markup)
+  const split = useEditorView(s => s.split)
+  const [splitH, setSplitH] = useState(0.45)
+  const rootRef = useRef<HTMLDivElement>(null)
   const session = useRef<HFSession | null>(null)
 
   useEffect(() => {
@@ -52,6 +58,10 @@ export function Editor(): JSX.Element {
       scrollMargin: { top: 60, bottom: 60, left: 20, right: 20 }
     })
     useDoc.getState().setView(view)
+    // Real font metrics for "single" line spacing; re-render paragraphs when they change (fonts loaded).
+    const relayoutFormatting = () => { const v = useDoc.getState().view; if (v && !v.isDestroyed) v.dispatch(v.state.tr.setMeta(viewOptionsKey, {}).setMeta('addToHistory', false)) }
+    const uninstallMetrics = installFontMetrics(relayoutFormatting)
+    relayoutFormatting()
     // Diagnostics hook (devtools / automated smoke tests).
     ;(window as unknown as { __quillView?: EditorView; __quillPreparePrint?: typeof preparePrint }).__quillView = view
     ;(window as unknown as { __quillPreparePrint?: typeof preparePrint }).__quillPreparePrint = preparePrint
@@ -65,22 +75,29 @@ export function Editor(): JSX.Element {
     })
 
     // Header/footer double-click handling (enter on a zone, leave on the body).
-    interactionHooks.onZoneDoubleClick = (v, e) => {
-      const z = zoneAt(v, e.clientX, e.clientY)
-      if (session.current) { if (!z) { useEditorView.getState().set({ headerFooter: null }); return true } return false }
+    /** Open (or switch to) the header/footer zone under the pointer; false when there is none. */
+    const openZone = (v: EditorView, z: ReturnType<typeof zoneAt>): boolean => {
       if (!z || vs().mode !== 'print') return false
       const page = paginationKey.getState(v.state)?.pages[z.page]
       if (!page) return false
+      const cur = vs().headerFooter
+      if (cur && cur.sectionId === z.sectionId && cur.kind === z.kind && cur.page === z.page) return true
       useEditorView.getState().set({ headerFooter: { sectionId: z.sectionId, kind: z.kind, variant: page.variant, page: z.page } })
       return true
     }
+    interactionHooks.onZoneDoubleClick = (v, e) => {
+      const z = zoneAt(v, e.clientX, e.clientY)
+      if (session.current && !z) { useEditorView.getState().set({ headerFooter: null }); return true }
+      return openZone(v, z)
+    }
     const onDbl = (e: MouseEvent) => {
       // When the body is not editable PM may not route dblclick; handle zone hits here too.
-      if (!session.current && vs().mode === 'print' && !view.editable) return
-      if (session.current && !(e.target as HTMLElement).closest('.q-hf-overlay')) {
-        const z = zoneAt(view, e.clientX, e.clientY)
-        if (!z) { e.preventDefault(); useEditorView.getState().set({ headerFooter: null }) }
-      }
+      if ((e.target as HTMLElement).closest('.q-hf-overlay')) return
+      if (!session.current) return
+      const z = zoneAt(view, e.clientX, e.clientY)
+      e.preventDefault()
+      if (!z) useEditorView.getState().set({ headerFooter: null })
+      else openZone(view, z)
     }
     canvas.current!.addEventListener('dblclick', onDbl)
 
@@ -121,7 +138,7 @@ export function Editor(): JSX.Element {
     })
     view.focus()
     return () => {
-      unsubView(); unsubDoc()
+      unsubView(); unsubDoc(); uninstallMetrics()
       canvas.current?.removeEventListener('dblclick', onDbl)
       session.current?.end(true); session.current = null
       interactionHooks.onZoneDoubleClick = null
@@ -166,7 +183,18 @@ export function Editor(): JSX.Element {
 
   const effZoom = mode === 'read' ? zoom * READ_SCALE : zoom
   const rulers = showRuler && mode === 'print'
-  return <div className={`q-editor-root${rulers ? ' with-rulers' : ''}`}>
+  const startSplitDrag = (e: React.PointerEvent<HTMLDivElement>) => {
+    const root = rootRef.current
+    if (!root) return
+    e.preventDefault()
+    const target = e.currentTarget
+    target.setPointerCapture(e.pointerId)
+    const move = (ev: PointerEvent) => { const r = root.getBoundingClientRect(); setSplitH(Math.max(0.1, Math.min(0.9, (r.bottom - ev.clientY) / Math.max(1, r.height)))) }
+    const up = () => { target.removeEventListener('pointermove', move); target.removeEventListener('pointerup', up) }
+    target.addEventListener('pointermove', move)
+    target.addEventListener('pointerup', up)
+  }
+  return <div ref={rootRef} className={`q-editor-root${rulers ? ' with-rulers' : ''}${split ? ' with-split' : ''}`}>
     {rulers && <div className="q-ruler-row"><div className="q-ruler-corner" /><HorizontalRuler scroller={scroller} /></div>}
     <div className="q-editor-body">
       {rulers && <VerticalRuler scroller={scroller} />}
@@ -176,5 +204,9 @@ export function Editor(): JSX.Element {
         </div>
       </div>
     </div>
+    {split && <>
+      <div className="q-split-divider" role="separator" aria-orientation="horizontal" title="Drag to resize the split" onPointerDown={startSplitDrag} onDoubleClick={() => useEditorView.getState().set({ split: false })} />
+      <div className="q-split-pane" style={{ flex: `0 0 ${Math.round(splitH * 100)}%` }}><SplitPane zoom={effZoom} /></div>
+    </>}
   </div>
 }

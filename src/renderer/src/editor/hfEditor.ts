@@ -8,7 +8,7 @@ import { docAttrs } from '@core/model/document'
 import type { BlockJSON, SectionAttrs } from '@core/model/schema'
 import { createNestedEditor, type NestedEditor } from './nestedEditor'
 import { resolveHeaderFooter } from './layout/pure'
-import { paginationKey } from './pagination'
+import { paginationKey, setHeaderFooterPreview } from './pagination'
 import { onLayout } from './events'
 import type { HeaderFooterTarget } from './viewState'
 
@@ -63,6 +63,7 @@ export function startHeaderFooterSession(view: EditorView, target: HeaderFooterT
       if (ended) return
       ended = true
       offLayout(); window.removeEventListener('resize', session.reposition)
+      cancelAnimationFrame(previewRaf)
       if (commit && nested?.changed() && !view.isDestroyed) {
         const owner = sections[ownerIndex]
         const cur = view.state.doc.nodeAt(owner.pos)
@@ -72,6 +73,7 @@ export function startHeaderFooterSession(view: EditorView, target: HeaderFooterT
           view.dispatch(view.state.tr.setNodeMarkup(owner.pos, undefined, { ...cur.attrs, [kindKey]: set }).scrollIntoView())
         }
       }
+      setHeaderFooterPreview(null)
       nested?.destroy()
       overlay.remove(); hideStyle.remove()
       canvas.classList.remove('q-hf-editing')
@@ -79,7 +81,13 @@ export function startHeaderFooterSession(view: EditorView, target: HeaderFooterT
       if (!view.isDestroyed) view.focus()
     }
   }
-  nested = createNestedEditor(mount, resolved.blocks, doc, { defaultStyle: target.kind === 'header' ? 'Header' : 'Footer', onEscape: () => session.end(true), className: 'q-hf-nested' })
+  // Other pages sharing this header/footer update live while typing (committed once at the end).
+  let previewRaf = 0
+  const preview = () => {
+    cancelAnimationFrame(previewRaf)
+    previewRaf = requestAnimationFrame(() => { if (!ended && nested) setHeaderFooterPreview({ owner: ownerIndex, kind: kindKey, variant: target.variant, blocks: nested.blocks() }) })
+  }
+  nested = createNestedEditor(mount, resolved.blocks, doc, { defaultStyle: target.kind === 'header' ? 'Header' : 'Footer', onEscape: () => session.end(true), onChange: preview, className: 'q-hf-nested' })
   const offLayout = onLayout(() => session.reposition())
   window.addEventListener('resize', session.reposition)
   session.reposition()

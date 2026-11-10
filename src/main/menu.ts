@@ -24,7 +24,7 @@ const labels: Partial<Record<AppCommand, string>> = {
 const accelerators: Partial<Record<AppCommand, string>> = {
   'file.new': 'CmdOrCtrl+N', 'file.open': 'CmdOrCtrl+O', 'file.save': 'CmdOrCtrl+S', 'file.saveAs': 'CmdOrCtrl+Shift+S', 'file.print': 'CmdOrCtrl+P', 'file.close': 'CmdOrCtrl+W',
   'edit.undo': 'CmdOrCtrl+Z', 'edit.redo': mac ? 'Cmd+Shift+Z' : 'Ctrl+Y', 'edit.cut': 'CmdOrCtrl+X', 'edit.copy': 'CmdOrCtrl+C', 'edit.paste': 'CmdOrCtrl+V', 'edit.selectAll': 'CmdOrCtrl+A',
-  'edit.pasteText': mac ? 'Cmd+Alt+Shift+V' : 'Ctrl+Shift+V', 'edit.find': 'CmdOrCtrl+F', 'edit.replace': mac ? 'Cmd+Shift+H' : 'Ctrl+H', 'edit.goTo': 'CmdOrCtrl+G',
+  'edit.pasteText': mac ? 'Cmd+Alt+Shift+V' : 'Ctrl+Alt+Shift+V', 'edit.pasteSpecial': mac ? 'Cmd+Ctrl+V' : 'Ctrl+Alt+V', 'edit.find': 'CmdOrCtrl+F', 'edit.replace': mac ? 'Cmd+Shift+H' : 'Ctrl+H', 'edit.goTo': 'CmdOrCtrl+G',
   'format.bold': 'CmdOrCtrl+B', 'format.italic': 'CmdOrCtrl+I', 'format.underline': 'CmdOrCtrl+U', 'format.superscript': 'CmdOrCtrl+Shift+=', 'format.subscript': 'CmdOrCtrl+=',
   'format.font': 'CmdOrCtrl+D', 'format.alignLeft': 'CmdOrCtrl+L', 'format.alignCenter': 'CmdOrCtrl+E', 'format.alignRight': 'CmdOrCtrl+R', 'format.justify': 'CmdOrCtrl+J',
   ...(mac ? {} : { 'format.increaseIndent': 'Ctrl+M', 'format.decreaseIndent': 'Ctrl+Shift+M', 'format.clear': 'Ctrl+Space' }),

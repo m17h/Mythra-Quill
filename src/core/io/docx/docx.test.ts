@@ -3,7 +3,7 @@ import JSZip from 'jszip'
 import { XMLValidator } from 'fast-xml-parser'
 import { schema } from '../../model/schema'
 import { createDocument, docAttrs, defaultSectionAttrs, plainText } from '../../model/document'
-import { exportDocx } from './export'
+import { exportDocx } from './package.test-utils'
 import { importDocx } from './import'
 import { NS, parse, all, pathTo } from './xml'
 const n = (type: string, attrs: Record<string, unknown> = {}, content: ReturnType<typeof schema.node>[] = []) => schema.nodes[type].create(attrs, content)
@@ -75,7 +75,7 @@ describe('DOCX package and round trips', () => {
     expect(d.attrs.comments[0]).toMatchObject({ id: '3', text: 'Comment', resolved: true }); expect(firstP(d).child(0).marks.some(m => m.type.name === 'comment')).toBe(true); expect(firstP(d).child(1).marks.some(m => m.type.name === 'deletion')).toBe(true); expect(firstP(d).child(2).attrs.content[0].content[0].text).toBe('note')
   })
   it('round trips embedded images and exports shapes/charts without malformed XML', async () => {
-    const d = createDocument([n('paragraph', {}, [n('image', { src: 'data:image/png;base64,iVBORw0KGgo=', alt: 'alt', width: 72, height: 36, wrap: 'square' }), n('shape', { kind: 'ellipse', text: 'Shape', width: 30, height: 40 }), n('chart', { title: 'Sales', series: [{ name: 'S', values: [1, 2] }], categories: ['A', 'B'] })])]); const r = await roundtrip(d); expect(firstP(r).child(0).attrs).toMatchObject({ src: 'data:image/png;base64,iVBORw0KGgo=', alt: 'alt', width: 72, height: 36, wrap: 'square' }); expect(firstP(r).child(1).type.name).toBe('shape'); expect(firstP(r).child(2).attrs.src).toMatch(/^data:image\/svg/)
+    const d = createDocument([n('paragraph', {}, [n('image', { src: 'data:image/png;base64,iVBORw0KGgo=', alt: 'alt', width: 72, height: 36, wrap: 'square' }), n('shape', { kind: 'ellipse', text: 'Shape', width: 30, height: 40 }), n('chart', { title: 'Sales', series: [{ name: 'S', values: [1, 2] }], categories: ['A', 'B'] })])]); const r = await roundtrip(d); expect(firstP(r).child(0).attrs).toMatchObject({ src: 'data:image/png;base64,iVBORw0KGgo=', alt: 'alt', width: 72, height: 36, wrap: 'square' }); expect(firstP(r).child(1).type.name).toBe('shape'); expect(firstP(r).child(2).type.name).toBe('chart'); expect(firstP(r).child(2).attrs.series).toEqual([{ name: 'S', values: [1, 2] }])
   })
   it('rejects malformed packages and DTDs without trying external entities', async () => { await expect(importDocx(new Uint8Array([1, 2]))).rejects.toThrow(); await expect(fixture('<!DOCTYPE a SYSTEM "file:///secret"><w:p/>')).rejects.toThrow(/DTD/); await expect(fixture('')).resolves.toBeTruthy() })
   it('round trips multi-paragraph TOC fields with cached targets, levels and page numbers', async () => {

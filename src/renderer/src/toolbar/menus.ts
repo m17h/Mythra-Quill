@@ -11,6 +11,8 @@ import { formatLength } from '@renderer/util/units'
 import { useSettings } from '@renderer/state/settings'
 import { useUi } from '@renderer/state/ui'
 import { currentMarkup } from '@renderer/commands/actions/review'
+import { currentColumnPreset } from '@renderer/commands/actions/layout'
+import { lineNumberMode } from '@renderer/dialogs/columnsModel'
 
 const m = (label: string, command: string, arg?: unknown, extra: Partial<MenuItem> = {}): MenuItem => ({ label, command, arg, ...extra })
 export const sep: MenuItem = { separator: true }
@@ -44,7 +46,10 @@ export function bordersMenu(): MenuItem[] {
 }
 export function findMenu(): MenuItem[] { return [m('Find', 'edit.find'), m('Advanced Find…', 'edit.advancedFind'), m('Go To…', 'edit.goTo')] }
 export function selectMenu(): MenuItem[] { return [m('Select All', 'edit.selectAll'), m('Select Table', 'table.select'), m('Select Objects in Text', 'edit.selectAll', undefined, { disabled: true })].filter(i => !i.disabled) }
-export function pasteMenu(): MenuItem[] { return [heading('Paste Options'), m('Keep Source Formatting', 'edit.paste'), m('Keep Text Only', 'edit.pasteText'), sep, m('Paste Special…', 'edit.pasteSpecial')] }
+export function pasteMenu(): MenuItem[] {
+  return [heading('Paste Options'), m('Keep Source Formatting', 'edit.paste'), m('Merge Formatting', 'edit.pasteMerge'), m('Picture', 'edit.pastePicture'), m('Keep Text Only', 'edit.pasteText'), sep,
+    m('Paste Special…', 'edit.pasteSpecial'), m('Paste Formatting', 'edit.pasteFormat')]
+}
 
 export function breaksMenu(): MenuItem[] {
   return [heading('Page Breaks'), m('Page', 'insert.pageBreak'), m('Column', 'insert.columnBreak'), m('Text Wrapping', 'insert.lineBreak'), heading('Section Breaks'),
@@ -67,8 +72,16 @@ export function sizeMenu(): MenuItem[] {
   return [...Object.entries(PAPER_SIZES).map(([k, p]) => m(`${p.label}   ·   ${formatLength(p.width, u)} × ${formatLength(p.height, u)}`, 'layout.paper', k, { checked: cur === k })), sep, m('More Paper Sizes…', 'layout.size')]
 }
 export function columnsMenu(): MenuItem[] {
-  const n = section()?.columns.count ?? 1
-  return [m('One', 'layout.columnsCount', 1, { checked: n === 1 }), m('Two', 'layout.columnsCount', 2, { checked: n === 2 }), m('Three', 'layout.columnsCount', 3, { checked: n === 3 }), sep, m('More Columns…', 'format.columns')]
+  const cur = currentColumnPreset()
+  const p = (label: string, preset: string) => m(label, 'layout.columnsPreset', preset, { checked: cur === preset })
+  return [p('One', 'one'), p('Two', 'two'), p('Three', 'three'), p('Left', 'left'), p('Right', 'right'), sep, m('More Columns…', 'format.columns')]
+}
+export function lineNumbersMenu(): MenuItem[] {
+  const mode = lineNumberMode(section()?.lineNumbers)
+  const suppressed = Boolean(core.paragraphAt(docState())?.node.attrs.suppressLineNumbers)
+  const l = (label: string, value: string) => m(label, 'layout.lineNumbers', value, { checked: mode === value })
+  return [l('None', 'none'), l('Continuous', 'continuous'), l('Restart Each Page', 'newPage'), l('Restart Each Section', 'newSection'), sep,
+    m('Suppress for Current Paragraph', 'layout.suppressLineNumbers', undefined, { checked: suppressed }), sep, m('Line Numbering Options…', 'layout.lineNumberOptions')]
 }
 export function headerMenu(kind: 'header' | 'footer'): MenuItem[] {
   return [m(kind === 'header' ? 'Edit Header' : 'Edit Footer', kind === 'header' ? 'insert.header' : 'insert.footer'), sep, m('Page Number', 'insert.pageNumber', kind)]
@@ -88,11 +101,20 @@ export function tocMenu(): MenuItem[] {
 }
 export function footnoteNavMenu(): MenuItem[] { return [m('Next Footnote', 'references.nextFootnote'), m('Previous Footnote', 'references.previousFootnote'), sep, m('Convert Footnotes to Endnotes', 'references.convertNotes', 'toEndnotes'), m('Convert Endnotes to Footnotes', 'references.convertNotes', 'toFootnotes')] }
 export function deleteCommentMenu(): MenuItem[] { return [m('Delete', 'review.deleteComment'), m('Delete All Comments in Document', 'review.deleteAllComments')] }
-export function acceptMenu(): MenuItem[] { return [m('Accept and Move to Next', 'review.acceptChange'), m('Accept This Change', 'review.acceptThisChange'), m('Accept All Changes', 'review.acceptAll')] }
-export function rejectMenu(): MenuItem[] { return [m('Reject and Move to Next', 'review.rejectChange'), m('Reject This Change', 'review.rejectThisChange'), m('Reject All Changes', 'review.rejectAll')] }
+/** "Accept/Reject All Changes by" submenu listing the document's reviewers. */
+function byReviewer(verb: string, command: string): MenuItem[] {
+  const authors = [...new Set(core.listChanges(docState().doc).map(c => c.author || 'Unknown'))].sort()
+  return authors.length > 1 ? [{ label: `${verb} All Changes by`, submenu: authors.map(a => m(a, command, a)) }] : []
+}
+export function acceptMenu(): MenuItem[] {
+  return [m('Accept and Move to Next', 'review.acceptChange'), m('Accept This Change', 'review.acceptThisChange'), sep, m('Accept All Changes Shown', 'review.acceptAllShown'), ...byReviewer('Accept', 'review.acceptByAuthor'), m('Accept All Changes', 'review.acceptAll'), m('Accept All Changes and Stop Tracking', 'review.acceptAllStop')]
+}
+export function rejectMenu(): MenuItem[] {
+  return [m('Reject and Move to Next', 'review.rejectChange'), m('Reject This Change', 'review.rejectThisChange'), sep, m('Reject All Changes Shown', 'review.rejectAllShown'), ...byReviewer('Reject', 'review.rejectByAuthor'), m('Reject All Changes', 'review.rejectAll'), m('Reject All Changes and Stop Tracking', 'review.rejectAllStop')]
+}
 export function markupMenu(): MenuItem[] {
   const cur = currentMarkup()
-  return [m('Simple Markup', 'review.markup', 'simple', { checked: cur === 'simple' }), m('All Markup', 'review.markup', 'all', { checked: cur === 'all' }), m('No Markup', 'review.markup', 'none', { checked: cur === 'none' }), m('Original', 'review.markup', 'original', { checked: cur === 'original' })]
+  return [m('Simple Markup', 'review.markup', 'simple', { checked: cur === 'simple' }), m('All Markup', 'review.markup', 'all', { checked: cur === 'all' }), m('No Markup', 'review.markup', 'none', { checked: cur === 'none' }), m('Original', 'review.markup', 'original', { checked: cur === 'original' }), sep, m('Show Comments in Balloons', 'review.balloons')]
 }
 export function spacingPresetMenu(): MenuItem[] { return [heading('Built-In'), ...Object.entries(SPACING_PRESETS).map(([k, p]) => m(`${p.label}   ·   after ${p.after} pt, line ${p.line}`, 'design.paragraphSpacing', k)), sep, m('Custom Paragraph Spacing…', 'format.paragraph')] }
 export function styleSetsMenu(): MenuItem[] { return Object.entries(STYLE_SETS).map(([k, s]) => ({ label: s.label, command: 'design.styleSet', arg: k, style: { fontFamily: `"${s.heading}"` } })) }
@@ -104,8 +126,34 @@ export function watermarkMenu(): MenuItem[] {
 export function tableDeleteMenu(): MenuItem[] { return [m('Delete Rows', 'table.deleteRow'), m('Delete Columns', 'table.deleteCol'), m('Delete Table', 'table.delete')] }
 export function autofitMenu(): MenuItem[] { return [m('AutoFit Contents', 'table.autofit', 'autofit'), m('AutoFit Window', 'table.autofit', 'window'), m('Fixed Column Width', 'table.autofit', 'fixed')] }
 export function tableBordersMenu(): MenuItem[] { return [m('All Borders', 'table.borders', 'all'), m('Outside Borders', 'table.borders', 'outside'), m('Inside Borders', 'table.borders', 'inside'), m('No Border', 'table.borders', 'none'), sep, m('Table Properties…', 'table.properties')] }
+type ObjAttrs = { wrap?: string; align?: string | null; position?: { h: { relative: string; align?: string | null }; v: { relative: string; align?: string | null } } | null }
+const objAttrs = (): ObjAttrs | null => { const s = docState().selection as { node?: { attrs: ObjAttrs; type: { name: string } } }; return s.node && ['image', 'shape', 'chart'].includes(s.node.type.name) ? s.node.attrs : null }
 export function wrapMenu(): MenuItem[] {
-  return [m('In Line with Text', 'picture.wrap', 'inline'), m('Square', 'picture.wrap', 'square'), m('Tight', 'picture.wrap', 'tight'), m('Top and Bottom', 'picture.wrap', 'topBottom'), m('Behind Text', 'picture.wrap', 'behind'), m('In Front of Text', 'picture.wrap', 'front')]
+  const a = objAttrs()
+  const w = (label: string, v: string) => m(label, 'picture.wrap', v, { checked: a?.wrap === v })
+  const moving = Boolean(a?.position && ['paragraph', 'line'].includes(a.position.v.relative))
+  return [w('In Line with Text', 'inline'), w('Square', 'square'), w('Tight', 'tight'), w('Top and Bottom', 'topBottom'), w('Behind Text', 'behind'), w('In Front of Text', 'front'), sep,
+    m('Move with Text', 'picture.moveWithText', undefined, { disabled: !a?.position || moving, checked: moving }), m('Fix Position on Page', 'picture.moveWithText', undefined, { disabled: !a?.position || !moving, checked: Boolean(a?.position) && !moving }), sep,
+    m('More Layout Options…', 'picture.layout')]
 }
-export function positionMenu(): MenuItem[] { return [m('Left', 'picture.align', 'left'), m('Center', 'picture.align', 'center'), m('Right', 'picture.align', 'right'), m('Default', 'picture.align', null)] }
+export const POSITION_PRESETS: [string, string][] = [['top-left', 'Top Left'], ['top-center', 'Top Center'], ['top-right', 'Top Right'], ['middle-left', 'Middle Left'], ['middle-center', 'Middle Center'], ['middle-right', 'Middle Right'], ['bottom-left', 'Bottom Left'], ['bottom-center', 'Bottom Center'], ['bottom-right', 'Bottom Right']]
+/** Current Position gallery entry of an object's attrs (null for custom positions). */
+function positionPresetOf(a: ObjAttrs | null): string | null {
+  const p = a?.position
+  if (p && p.h.relative === 'margin' && p.v.relative === 'margin' && p.h.align && p.v.align) return `${p.v.align === 'center' ? 'middle' : p.v.align}-${p.h.align}`
+  return a && a.wrap === 'inline' ? 'inline' : null
+}
+export function positionMenu(): MenuItem[] {
+  const a = objAttrs()
+  const cur = positionPresetOf(a)
+  return [heading('In Line with Text'), m('In Line with Text', 'picture.positionPreset', 'inline', { checked: cur === 'inline' }), heading('With Text Wrapping'),
+    ...POSITION_PRESETS.map(([k, l]) => m(l, 'picture.positionPreset', k, { checked: cur === k })), sep,
+    { label: 'Align Beside Paragraph', submenu: [m('Left', 'picture.align', 'left', { checked: a?.align === 'left' }), m('Center', 'picture.align', 'center', { checked: a?.align === 'center' }), m('Right', 'picture.align', 'right', { checked: a?.align === 'right' }), m('Default', 'picture.align', null)] },
+    m('More Layout Options…', 'picture.layout')]
+}
+export function vAlignMenu(): MenuItem[] {
+  const v = section()?.vAlign ?? 'top'
+  return ([['top', 'Top'], ['center', 'Center'], ['both', 'Justified'], ['bottom', 'Bottom']] as const).map(([k, l]) => m(l, 'layout.vAlign', k, { checked: v === k }))
+}
+export function arrangeOrderMenu(): MenuItem[] { return [m('Bring in Front of Text', 'picture.order', 'front'), m('Send Behind Text', 'picture.order', 'back')] }
 export function rotateMenu(): MenuItem[] { return [m('Rotate Right 90°', 'picture.rotate', 90), m('Rotate Left 90°', 'picture.rotate', -90), m('Rotate 180°', 'picture.rotate', 180)] }

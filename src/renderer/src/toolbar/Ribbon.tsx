@@ -30,6 +30,12 @@ export function contextualTabs(state: EditorState): { group: string; tabs: [Ribb
   return out
 }
 
+/**
+ * The ribbon rows scroll horizontally on narrow windows but must never scroll vertically: overflow-y:hidden
+ * boxes can still be scrolled by focus()/scrollIntoView(), which would shift the ribbon content up.
+ */
+export function pinVertical(e: { currentTarget: HTMLElement }): void { if (e.currentTarget.scrollTop !== 0) e.currentTarget.scrollTop = 0 }
+
 export function Ribbon(): JSX.Element {
   const tab = useUi(s => s.ribbonTab)
   const collapsed = useUi(s => s.ribbonCollapsed)
@@ -56,7 +62,7 @@ export function Ribbon(): JSX.Element {
     onClick={() => { if (collapsed && active === id) useUi.getState().set({ ribbonCollapsed: false }); select(id) }}
     onDoubleClick={() => useUi.getState().set({ ribbonCollapsed: !collapsed })}>{label}</button>
   return <div className={`ribbon ${collapsed ? 'collapsed' : ''}`}>
-    <div className="ribbon-tabs" role="tablist" aria-label="Ribbon" onKeyDown={onKey}>
+    <div className="ribbon-tabs" role="tablist" aria-label="Ribbon" onKeyDown={onKey} onScroll={pinVertical}>
       <button type="button" className="ribbon-file" onClick={() => run('app.backstage', 'info')} aria-haspopup="dialog">File</button>
       {MAIN_TABS.map(t => tabBtn(t))}
       {ctx.map(g => <div key={g.group} className="ribbon-ctx-group" aria-label={g.group}><span className="ribbon-ctx-label">{g.group}</span><div className="ribbon-ctx-tabs">{g.tabs.map(t => tabBtn(t, true))}</div></div>)}
@@ -65,7 +71,7 @@ export function Ribbon(): JSX.Element {
         {collapsed ? <ChevronDown size={14} /> : <ChevronUp size={14} />}
       </button>
     </div>
-    {!collapsed && <div className="ribbon-body" role="tabpanel" aria-label={active} onWheel={e => { if (Math.abs(e.deltaY) > Math.abs(e.deltaX)) e.currentTarget.scrollLeft += e.deltaY }}>
+    {!collapsed && <div className="ribbon-body" role="tabpanel" aria-label={active} onScroll={pinVertical} onWheel={e => { if (Math.abs(e.deltaY) > Math.abs(e.deltaX)) e.currentTarget.scrollLeft += e.deltaY }}>
       {active === 'home' && <HomeTab />}
       {active === 'insert' && <InsertTab />}
       {active === 'design' && <DesignTab />}

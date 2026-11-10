@@ -1,4 +1,4 @@
-/** Font, Paragraph, Tabs, Borders & Shading, Define list, Style (new/modify), Columns dialogs. */
+/** Font, Paragraph, Tabs, Borders & Shading, Define list, Style (new/modify) dialogs (Columns lives in LayoutDialogs). */
 import { useMemo, useState, type CSSProperties, type JSX } from 'react'
 import type { Command } from 'prosemirror-state'
 import * as core from '@core/commands'
@@ -332,28 +332,4 @@ export function StyleDialog({ mode, styleId, fromSelection }: { mode: 'new' | 'm
 // ---------------------------------------------------------------------------
 // Columns
 // ---------------------------------------------------------------------------
-export function ColumnsDialog(): JSX.Element {
-  const unit = unitOf()
-  const sec = core.sectionAt(docState())?.node.attrs as SectionAttrs | undefined
-  const [count, setCount] = useState(sec?.columns.count ?? 1)
-  const [space, setSpace] = useState(sec?.columns.space ?? 36)
-  const [separator, setSeparator] = useState(sec?.columns.separator ?? false)
-  const [scope, setScope] = useState<'section' | 'all'>('section')
-  const textWidth = sec ? sec.pageWidth - sec.margins.left - sec.margins.right : 468
-  const colWidth = (textWidth - space * (count - 1)) / count
-  return <Modal title="Columns" width={400} onOk={() => {
-    if (colWidth < 36) { toast('Columns must be at least 0.5" wide. Reduce the number of columns or the spacing.'); return false }
-    const patch = { columns: { count, space, separator } }
-    return exec(scope === 'all' ? core.setAllSectionAttrs(patch) : core.setSectionAttrs(patch))
-  }}>
-    <fieldset className="box"><legend>Presets</legend><div className="row gap">{[1, 2, 3].map(n => <button type="button" key={n} className={`btn col-preset ${count === n ? 'primary' : ''}`} onClick={() => setCount(n)}>{['One', 'Two', 'Three'][n - 1]}</button>)}</div></fieldset>
-    <div className="grid2">
-      <Field label="Number of columns:"><input type="number" min={1} max={13} value={count} onChange={e => setCount(Math.max(1, Math.min(13, Number(e.target.value) || 1)))} /></Field>
-      <Field label="Spacing:"><LengthInput unit={unit} value={space} min={0} max={720} onChange={x => x !== null && setSpace(x)} /></Field>
-      <Field label="Column width:"><input disabled value={formatLength(Math.max(0, colWidth), unit)} /></Field>
-      <Field label="Apply to:"><select value={scope} onChange={e => setScope(e.target.value as 'section' | 'all')}><option value="section">This section</option><option value="all">Whole document</option></select></Field>
-    </div>
-    <label className="check"><input type="checkbox" checked={separator} onChange={e => setSeparator(e.target.checked)} />Line between</label>
-    <div className="columns-preview">{Array.from({ length: count }, (_, i) => <div key={i} style={{ borderRight: separator && i < count - 1 ? '1px solid #999' : undefined }}>{[0, 1, 2, 3, 4].map(k => <i key={k} />)}</div>)}</div>
-  </Modal>
-}
+export { ColumnsDialog } from './LayoutDialogs'

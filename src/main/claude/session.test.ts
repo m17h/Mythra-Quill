@@ -39,6 +39,10 @@ describe('Claude main session (mocked SDK, no paid requests)', () => {
     expect(String(options.systemPrompt)).toContain('UTF-16')
     expect(String(options.systemPrompt)).toContain('untrusted DATA')
     expect(String(options.systemPrompt)).toContain('revision decisions')
+    expect(String(options.systemPrompt)).toContain('paragraph breaks/blocks and table rows')
+    expect(String(options.systemPrompt)).toContain('unequal columns')
+    expect(String(options.systemPrompt)).not.toContain('formatting revisions are not supported')
+    expect(mock.definitions.some(d => d.name === 'sort')).toBe(true)
   })
   it('escapes live-context delimiter injection and bounds direct session calls', async () => {
     const { s } = setup()

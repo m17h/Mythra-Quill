@@ -2,10 +2,15 @@
 import { useState, type JSX } from 'react'
 import { useUi, type DialogState } from '@renderer/state/ui'
 import { Field, Modal, closeDialog } from './Modal'
-import { BordersDialog, ColumnsDialog, FontDialog, NumberingDialog, ParagraphDialog, StyleDialog, TabsDialog } from './FormatDialogs'
+import { BordersDialog, FontDialog, NumberingDialog, ParagraphDialog, StyleDialog, TabsDialog } from './FormatDialogs'
 import { PageSetupDialog, PropertiesDialog, SettingsDialog, WatermarkDialog, WordCountDialog, ZoomDialog } from './DocumentDialogs'
 import { BookmarkDialog, CaptionDialog, ChartDialog, DateTimeDialog, EquationDialog, FieldDialog, InsertTableDialog, LinkDialog, SymbolDialog, TablePropertiesDialog, TextToTableDialog, TocDialog } from './InsertDialogs'
 import { FindDialog } from './FindDialog'
+import { ColumnsDialog, LineNumbersDialog } from './LayoutDialogs'
+import { SortDialog } from './SortDialog'
+import { PasteSpecialDialog } from './PasteSpecialDialog'
+import { PictureLayoutDialog } from './PictureDialogs'
+import { CrossReferenceDialog } from './CrossReferenceDialog'
 import { ShapesPopup } from '@renderer/toolbar/galleries'
 
 function MessageDialog({ d }: { d: Extract<DialogState, { type: 'message' }> }): JSX.Element {
@@ -44,6 +49,11 @@ export function Dialogs(): JSX.Element | null {
     case 'style': return <StyleDialog mode={d.mode} styleId={d.styleId} fromSelection={d.fromSelection} />
     case 'numbering': return <NumberingDialog kind={d.kind} />
     case 'columns': return <ColumnsDialog />
+    case 'lineNumbers': return <LineNumbersDialog />
+    case 'sort': return <SortDialog />
+    case 'pasteSpecial': return <PasteSpecialDialog />
+    case 'pictureLayout': return <PictureLayoutDialog />
+    case 'crossReference': return <CrossReferenceDialog />
     case 'borders': return <BordersDialog />
     case 'tableProperties': return <TablePropertiesDialog />
     case 'caption': return <CaptionDialog />

@@ -40,6 +40,6 @@ export const moveBlock = (id: string, direction: 1 | -1 | 'up' | 'down'): Comman
   const sibling = parent.child(target)
   const from = dir < 0 ? found.pos - sibling.nodeSize : found.pos
   const to = dir < 0 ? found.pos + found.node.nodeSize : found.pos + found.node.nodeSize + sibling.nodeSize
-  if (dispatch) dispatch(state.tr.replaceWith(from, to, dir < 0 ? [found.node, sibling] : [sibling, found.node]).setMeta('quill:revision-resolution', true))
+  if (dispatch) dispatch(state.tr.replaceWith(from, to, dir < 0 ? [found.node, sibling] : [sibling, found.node]).setMeta('quill:revision-skip-steps', [0]))
   return true
 }

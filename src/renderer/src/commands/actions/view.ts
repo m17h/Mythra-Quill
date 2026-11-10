@@ -3,6 +3,9 @@ import type { CommandDef } from '../registry'
 import { uiCmd, dialogCmd } from './common'
 import { useEditorView, type LayoutMode } from '@renderer/editor/viewState'
 import { useUi } from '@renderer/state/ui'
+import { setSplitView, splitViewAvailable } from '@renderer/util/editorBridge'
+
+const isSplit = (): boolean => Boolean((useEditorView.getState() as unknown as { split?: boolean }).split)
 
 export const ZOOM_STEPS = [0.1, 0.25, 0.33, 0.5, 0.67, 0.75, 0.8, 0.9, 1, 1.1, 1.25, 1.5, 1.75, 2, 2.5, 3, 4, 5]
 export function stepZoom(zoom: number, dir: 1 | -1): number {
@@ -40,6 +43,7 @@ export function viewCommands(): CommandDef[] {
     uiCmd('view.onePage', 'One Page', () => setZoom(fitZoom('page'))),
     uiCmd('view.pageWidth', 'Page Width', () => setZoom(fitZoom('width'))),
     dialogCmd('view.zoom', 'Zoom…', { type: 'zoom' }),
+    uiCmd('view.split', 'Split', () => setSplitView(!isSplit()), { enabled: splitViewAvailable, checked: isSplit }),
     uiCmd('view.toggleRibbon', 'Collapse the Ribbon', () => useUi.getState().set({ ribbonCollapsed: !useUi.getState().ribbonCollapsed }), { shortcut: 'Mod+F1', checked: () => useUi.getState().ribbonCollapsed }),
     uiCmd('claude.newChat', 'New Claude Chat', () => claudeOpen('newChat')),
     uiCmd('claude.focus', 'Ask Claude', () => claudeOpen('focus')),

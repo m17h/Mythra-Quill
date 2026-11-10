@@ -21,6 +21,8 @@ export interface LayoutInfo {
   pageOfPos(pos: number): number | null
   /** Page the cursor is on (1-based). */
   currentPage: number
+  /** Displayed page number text at a position (honours section pageNumberStart/pageNumberFormat), e.g. "iv". */
+  displayPageOfPos?: (pos: number) => string | null
 }
 
 export interface DocState {

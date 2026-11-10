@@ -100,7 +100,7 @@ describe('keyboard shortcuts (Mod = Cmd on macOS, Ctrl elsewhere)', () => {
   it('respects platform-only shortcuts', () => {
     const pasteFmtMac = key({ key: 'v', code: 'KeyV', metaKey: true, shiftKey: true })
     expect(findShortcut(pasteFmtMac, true)?.command).toBe('edit.pasteFormat')
-    expect(findShortcut(key({ key: 'v', code: 'KeyV', ctrlKey: true, shiftKey: true }), false)).toBeUndefined()
+    expect(findShortcut(key({ key: 'v', code: 'KeyV', ctrlKey: true, shiftKey: true }), false)?.command).toBe('edit.pasteFormat')
     expect(findShortcut(key({ key: 'c', code: 'KeyC', ctrlKey: true, shiftKey: true }), false)?.command).toBe('edit.copyFormat')
     expect(findShortcut(key({ key: 'F1', code: 'F1', ctrlKey: true }), false)?.command).toBe('view.toggleRibbon')
     expect(findShortcut(key({ key: 'r', code: 'KeyR', metaKey: true, altKey: true }), true)?.command).toBe('view.toggleRibbon')

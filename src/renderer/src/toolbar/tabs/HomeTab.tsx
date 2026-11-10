@@ -2,12 +2,12 @@ import type { JSX } from 'react'
 import {
   Bold, Italic, Underline, Strikethrough, Subscript, Superscript, Baseline, Highlighter, CaseSensitive, Eraser, AArrowUp, AArrowDown,
   List, ListOrdered, ListTree, IndentDecrease, IndentIncrease, Pilcrow, TextAlignStart, TextAlignCenter, TextAlignEnd, TextAlignJustify,
-  Paintbrush, ClipboardPaste, Scissors, Copy, Search, Replace, TextSelect, PaintBucket, Grid3x3, ArrowUpDown, Sparkles
+  Paintbrush, ClipboardPaste, Scissors, Copy, Search, Replace, TextSelect, PaintBucket, Grid3x3, ArrowUpDown, Sparkles, ArrowDownAZ
 } from 'lucide-react'
 import * as core from '@core/commands'
 import { editingState } from '@renderer/commands/focus'
 import { run } from '@renderer/commands/registry'
-import { useUi } from '@renderer/state/ui'
+import { shortcutLabel, useUi } from '@renderer/state/ui'
 import { RButton, RColor, RCombo, RDropdown, RGroup, RRow, RSplit, RStack, RSep } from '../controls'
 import { StyleGallery, ListPopup } from '../galleries'
 import { FONT_SIZES, useFonts } from '../fonts'
@@ -27,7 +27,7 @@ export function HomeTab(): JSX.Element {
       <RStack>
         <RButton icon={Scissors} label="Cut" command="edit.cut" showLabel />
         <RButton icon={Copy} label="Copy" command="edit.copy" showLabel />
-        <button type="button" className={`rb-btn ${painter ? 'active' : ''}`} aria-pressed={Boolean(painter)} title={'Format Painter (Ctrl+Shift+C)\nClick to copy formatting once; double-click to keep it on.'}
+        <button type="button" className={`rb-btn ${painter ? 'active' : ''}`} aria-pressed={Boolean(painter)} title={`Format Painter (${shortcutLabel('Mod+Shift+C')} copies, ${shortcutLabel('Mod+Shift+V')} pastes)\nClick to copy formatting once; double-click to keep it on.`}
           onMouseDown={e => e.preventDefault()} onClick={e => { if (e.detail === 1) run('edit.formatPainter') }} onDoubleClick={() => { useUi.getState().set({ painter: null }); run('edit.formatPainter', 'sticky') }}>
           <Paintbrush size={16} strokeWidth={1.6} /><span className="rb-label">Format Painter</span>
         </button>
@@ -68,6 +68,7 @@ export function HomeTab(): JSX.Element {
           <RButton icon={IndentDecrease} label="Decrease Indent" command="format.decreaseIndent" />
           <RButton icon={IndentIncrease} label="Increase Indent" command="format.increaseIndent" />
           <RSep />
+          <RButton icon={ArrowDownAZ} label="Sort" command="format.sort" title={'Sort\nAlphabetize the selected text or sort numerical data (paragraphs or table rows).'} />
           <RButton icon={Pilcrow} label="Show/Hide ¶" command="format.showMarks" />
         </RRow>
         <RRow>

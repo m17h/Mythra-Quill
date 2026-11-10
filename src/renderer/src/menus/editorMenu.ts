@@ -12,6 +12,10 @@ import { selectedObject } from '@renderer/commands/actions/common'
 import { commentAtCursor } from '@renderer/commands/actions/review'
 import { appExtras, type ContextMenuInfo } from '@renderer/util/native'
 import { toast } from '@renderer/state/ui'
+import { useDoc } from '@renderer/state/doc'
+import { exec } from '@renderer/commands/focus'
+import { addToDictionary, ignoreAll, isMisspelled, startSpelling, suggestions as suggestFor, useSpelling } from '@renderer/spelling/client'
+import type { Node as PMNode } from 'prosemirror-model'
 
 const sep: MenuItem = { separator: true }
 
@@ -26,13 +30,53 @@ export function spellingItems(info: Pick<ContextMenuInfo, 'misspelledWord' | 'su
   ]
 }
 
+/** A misspelling found by the bundled Hunspell engine (used when Electron's spellchecker reports none). */
+export interface HunspellHit { word: string; from: number; to: number; suggestions: string[] }
+export function hunspellItems(hit: HunspellHit | null): MenuItem[] {
+  if (!hit) return []
+  const sugg = hit.suggestions.slice(0, 6)
+  return [
+    ...(sugg.length ? sugg.map(s => ({ label: s, style: { fontWeight: 600 }, action: () => { exec(core.replaceMatch({ from: hit.from, to: hit.to }, s)) } })) : [{ label: '(No spelling suggestions)', disabled: true }]),
+    { label: 'Ignore All', action: () => ignoreAll(hit.word) },
+    { label: 'Add to Dictionary', action: () => addToDictionary(hit.word) },
+    sep
+  ]
+}
+
+/** The word (letters with inner apostrophes/hyphens) around document position `pos`. */
+export function wordAtPos(doc: PMNode, pos: number): { word: string; from: number; to: number } | null {
+  let $p
+  try { $p = doc.resolve(pos) } catch { return null }
+  if (!$p.parent.isTextblock) return null
+  const text = $p.parent.textBetween(0, $p.parent.content.size, undefined, '\ufffc')
+  const isWord = (c: string | undefined) => Boolean(c && /[\p{L}\p{M}'’-]/u.test(c))
+  let a = $p.parentOffset, b = $p.parentOffset
+  while (a > 0 && isWord(text[a - 1])) a--
+  while (b < text.length && isWord(text[b])) b++
+  let word = text.slice(a, b)
+  const lead = word.length - word.replace(/^['’-]+/, '').length
+  word = word.replace(/^['’-]+/, '').replace(/['’-]+$/, '')
+  if (word.length < 2) return null
+  return { word, from: $p.start() + a + lead, to: $p.start() + a + lead + word.length }
+}
+
+async function hunspellAt(x: number, y: number): Promise<HunspellHit | null> {
+  const view = useDoc.getState().view
+  if (!view || view.isDestroyed) return null
+  if (useSpelling.getState().status !== 'ready') { void startSpelling(); return null }
+  const p = view.posAtCoords({ left: x, top: y })
+  const w = p ? wordAtPos(view.state.doc, p.pos) : null
+  if (!w || !await isMisspelled(w.word)) return null
+  return { ...w, suggestions: await suggestFor(w.word) }
+}
+
 /** Build the document context menu for the current state. Pure apart from reading `state`. */
-export function editorMenuItems(state: EditorState, info: Pick<ContextMenuInfo, 'misspelledWord' | 'suggestions'> | null = null): MenuItem[] {
-  const items: MenuItem[] = [...spellingItems(info)]
+export function editorMenuItems(state: EditorState, info: Pick<ContextMenuInfo, 'misspelledWord' | 'suggestions'> | null = null, hunspell: HunspellHit | null = null): MenuItem[] {
+  const items: MenuItem[] = info?.misspelledWord ? [...spellingItems(info)] : [...hunspellItems(hunspell)]
   const obj = selectedObject(state)
   const link = core.formattingAt(state).link
   items.push({ label: 'Cut', command: 'edit.cut' }, { label: 'Copy', command: 'edit.copy' },
-    { label: 'Paste Options', submenu: [{ label: 'Keep Source Formatting', command: 'edit.paste' }, { label: 'Keep Text Only', command: 'edit.pasteText' }] }, sep)
+    { label: 'Paste Options', submenu: [{ label: 'Keep Source Formatting', command: 'edit.paste' }, { label: 'Merge Formatting', command: 'edit.pasteMerge' }, { label: 'Picture', command: 'edit.pastePicture' }, { label: 'Keep Text Only', command: 'edit.pasteText' }, sep, { label: 'Paste Special…', command: 'edit.pasteSpecial' }] }, sep)
   if (obj) {
     if (obj.node.type.name === 'chart') items.push({ label: 'Edit Data…', command: 'picture.editChart' })
     if (obj.node.type.name === 'equation') items.push({ label: 'Edit Equation…', command: 'insert.equation' })
@@ -70,7 +114,10 @@ const commentAtCursorIn = (state: EditorState) => state === docState() ? comment
 let pendingDom: { x: number; y: number; timer: ReturnType<typeof setTimeout> } | null = null
 
 function show(x: number, y: number, info: ContextMenuInfo | null): void {
-  openMenu(x, y, editorMenuItems(docState(), info))
+  if (info?.misspelledWord) { openMenu(x, y, editorMenuItems(docState(), info)); return }
+  // Electron found nothing (its Windows dictionary is often missing): ask the bundled engine, briefly.
+  const timeout = new Promise<null>(resolve => setTimeout(() => resolve(null), 250))
+  void Promise.race([hunspellAt(x, y).catch(() => null), timeout]).then(hit => openMenu(x, y, editorMenuItems(docState(), info, hit)))
 }
 
 /** Install the document context-menu handlers. Returns an uninstall function. */

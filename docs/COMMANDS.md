@@ -25,3 +25,58 @@ To be implemented by the document-ops agent, exported from `@core/commands` with
 | headerFooter.ts | `setHeaderFooter(sectionId, kind: 'headers'\|'footers', variant: 'default'\|'first'\|'even', blocks: BlockJSON[] \| undefined)`, `effectiveHeaderFooter(doc, sectionIndex, kind, variant)` -> BlockJSON[] \| null (follows Link to Previous) |
 | objects.ts | `setNodeAttrsAt(pos, patch)`, `insertBookmark(name)`, `insertCaption(label: 'Figure'\|'Table'\|'Equation', text, position: 'above'\|'below')`, `insertShape(kind, opts)`, `insertChart(opts)`, `insertEquation(latex, display)` |
 | document.ts | `setMetadata(patch)`, `setSettings(patch)` |
+
+## Round 2: revisions, fields, section setup and sorting
+
+All commands below are exported from `@core/commands`, return ProseMirror `Command`, and dispatch
+one transaction per invocation (the tracking plugin's correction is grouped into the same undo step).
+
+- `setColumns(value: ColumnsDef | 'one'|'two'|'three'|'left'|'right', scope?: 'section'|'from_here')`
+- `setLineNumbers(value: LineNumbering | null, scope?: 'section'|'from_here')`
+- `suppressLineNumbers(value: boolean)` applies to selected paragraphs.
+- `setSectionVAlign(value: 'top'|'center'|'bottom'|'both', scope?: 'section'|'from_here')`
+- `setPageSetup(patch: Partial<SectionAttrs>, scope?: 'section'|'from_here')`
+  (`from_here` inserts a continuous section break at the cursor; unavailable inside tables).
+- `insertColumnBreak()` inserts `hard_break {type:'column'}`.
+- `sortParagraphs({by:'text'|'number'|'date',order:'asc'|'desc',caseSensitive?,ignoreHeaderRow?})`
+  requires contiguous sibling paragraphs; optional header means leave the first paragraph unchanged.
+- `sortTable({keys:{column:number,type:'text'|'number'|'date',order:'asc'|'desc'}[],hasHeader:boolean,caseSensitive?})`
+  uses zero-based columns, multiple stable keys; refuses merged cells. Dates use parseable date text
+  (ISO recommended). Invalid numeric/date values sort last. Reordering preserves ids/formatting/revisions,
+  rather than creating insertion/deletion copies. `TRACK_SKIP_STEPS` confines this bypass to those steps.
+- `insertBookmark(name)` / `insertRangeBookmark(name)` wrap a nonempty selection with `start`/`end`
+  bookmarks; an empty selection creates a `point`. Duplicate names are rejected case-insensitively.
+- `insertCrossReference({kind:'heading'|'bookmark'|'caption'|'footnote',target:string,
+  reference?:'text'|'page'|'number'|'aboveBelow',hyperlink?:boolean})` uses bookmark names or stable ids.
+  Non-bookmark targets receive hidden native range bookmarks; fields use REF/PAGEREF/NOTEREF.
+- `insertCaption(label:'Figure'|'Table'|'Equation',text:string,position:'above'|'below')` uses a native SEQ.
+- `updateFields(ctx?: FieldContext)` recalculates reference/sequence/date/metadata/count/page fields.
+  Context additionally accepts `pageOfPos?(pos):number|null`, legacy `pageOf?`,
+  `displayPageOfPos?(pos):string|null`, `sectionPagesOfPos?(pos):number|null`, `sectionPages`,
+  `numPages`, `fileName`, and `now`. Display labels take precedence for PAGE/PAGEREF.
+  Header/footer and note-body JSON field caches are refreshed too.
+  REF point/missing sources produce `Error! Reference source not found.`. Refresh is non-undoable.
+- `updateToc(pageOf?:(pos)=>number|null, displayPageOfPos?:(pos)=>string|null)` prefers display labels.
+
+Tracking now includes `Change.kind` = `insertion | deletion | format | paragraph_format |
+paragraph_insert | paragraph_delete | row_insert | row_delete`; `Change.description` is human-readable.
+Existing accept/reject one/all/selection and `changeNear` cover every kind. Additional commands:
+`acceptChangesByAuthor(author)`, `rejectChangesByAuthor(author)`, and
+`resolveTrackedChanges(accept:boolean, filter:{id?,author?,from?,to?})` (filters combine, ranges clip inline
+records and include intersecting structural/property records). `filterChanges(changes,filter)` is read-only.
+Run-formatting records preserve their first `before`; paragraph-property records preserve original attrs.
+`toggleFormat` resolves style inheritance and `run_off`; `clearFormatting` removes `run_off` too.
+
+Claude tool changes (strict schemas; normal approval rules still apply):
+- `page_setup`: `columns` (ColumnsDef or preset), `lineNumbers`, `vAlign`, `scope:'section'|'from_here'`.
+  Equivalent setup attrs are accepted via `attrs`; unequal columns require one width/space per column.
+- `format_paragraphs`: `suppressLineNumbers` or the equivalent nullable direct attr.
+- `track_changes`: `id`, `author`, `target` range or `all:true`; list includes all revision kinds/descriptions.
+- `fields_and_toc`: nonempty bookmark targets create ranges; cross-reference `name` is the source name/id,
+  `referenceKind`, `reference`, `hyperlink` select the source and output; update uses real layout/metadata.
+- New `sort`: `{kind:'paragraphs'|'table',target?,table?,by?,order?,caseSensitive?,ignoreHeaderRow?,keys?,hasHeader?}`.
+  Reordering requires renderer approval, including inside `apply_operations`.
+
+Live SDK smoke is opt-in only: `QUILL_LIVE_SMOKE=1` enables `src/main/claude/live-smoke.test.ts`.
+Normal `npm run verify` skips it and does not invoke a model. It probes `claude auth status --json`,
+requires an installed signed-in CLI, and performs one read-only overview turn; no credentials are read.

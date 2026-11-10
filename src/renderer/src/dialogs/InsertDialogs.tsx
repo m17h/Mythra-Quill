@@ -1,5 +1,7 @@
 /** Insert Table, Convert Text to Table, Link, Bookmark, Symbol, Equation, Date & Time, Field, Caption, Chart, TOC, Table Properties. */
 import { useEffect, useMemo, useState, type JSX } from 'react'
+import katex from 'katex'
+import { KATEX_MACROS } from '@renderer/editor/render'
 import * as core from '@core/commands'
 import { docAttrs, documentOutline } from '@core/model/document'
 import { schema } from '@core/model/schema'
@@ -150,9 +152,8 @@ export function EquationDialog(): JSX.Element {
   const [display, setDisplay] = useState(Boolean(editing?.node.attrs.display))
   const [html, setHtml] = useState('')
   useEffect(() => {
-    let alive = true
-    void import('katex').then(k => { if (alive) { try { setHtml(k.default.renderToString(latex || '\\square', { throwOnError: true, displayMode: display })) } catch (e) { setHtml(`<span class="error-text">${String((e as Error).message).replace(/</g, '&lt;')}</span>`) } } })
-    return () => { alive = false }
+    // Static import: the editor already bundles katex statically, so a dynamic import here was ineffective.
+    try { setHtml(katex.renderToString(latex || '\\square', { macros: { ...KATEX_MACROS }, throwOnError: true, displayMode: display })) } catch (e) { setHtml(`<span class="error-text">${String((e as Error).message).replace(/</g, '&lt;')}</span>`) }
   }, [latex, display])
   return <Modal title={editing ? 'Edit Equation' : 'Insert Equation'} width={520} okDisabled={!latex.trim()} onOk={() => editing ? exec(core.setNodeAttrsAt(editing.pos, { latex, display })) : exec(core.insertEquation(latex, display), true, 'text')}>
     <div className="row gap wrap">{EQ_TEMPLATES.map(([n, t]) => <button type="button" key={n} className="btn small-btn" onClick={() => setLatex(l => l ? `${l} ${t}` : t)}>{n}</button>)}</div>

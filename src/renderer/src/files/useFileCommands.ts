@@ -85,7 +85,10 @@ export function useFileCommands(): void {
     const custom = (e: Event) => { const detail = (e as CustomEvent<AppCommand | { id: AppCommand; arg?: unknown }>).detail; if (typeof detail === 'string') command(detail); else if (detail && typeof detail.id === 'string') command(detail.id, detail.arg) }
     const customExport = (e: Event) => { const format = (e as CustomEvent<ExportFormat>).detail; if (formats.has(format)) void enqueue(() => doExport(format)) }
     const drag = (e: DragEvent) => { if (e.dataTransfer?.types.includes('Files')) e.preventDefault() }
-    const drop = (e: DragEvent) => { if (!e.dataTransfer?.files.length) return; e.preventDefault(); e.stopPropagation(); for (const file of Array.from(e.dataTransfer.files)) { const path = api.files.pathForFile(file); if (formatForPath(path)) void enqueue(() => open(path)) } }
+    // Only intercept drops that contain openable documents; images etc. fall through to the editor's handleDrop.
+    const drop = (e: DragEvent) => { const docs = Array.from(e.dataTransfer?.files ?? []).map(f => api.files.pathForFile(f)).filter(p => formatForPath(p)); if (!docs.length) return; e.preventDefault(); e.stopPropagation(); for (const path of docs) void enqueue(() => open(path)) }
+    // Bubble-phase fallback: a file dropped outside the editor must never navigate the window.
+    const dropFallback = (e: DragEvent) => { if (e.dataTransfer?.files.length) e.preventDefault() }
     const recover = async () => {
       const s = useDoc.getState(); if (disposed || recovering || !s.dirty) return
       recovering = true
@@ -94,9 +97,9 @@ export function useFileCommands(): void {
     const interval = window.setInterval(() => { void recover() }, 120000)
     exportHandler = format => enqueue(() => doExport(format))
     window.addEventListener('quill:command', custom); window.addEventListener('quill:export', customExport)
-    window.addEventListener('dragover', drag, true); window.addEventListener('drop', drop, true)
+    window.addEventListener('dragover', drag, true); window.addEventListener('drop', drop, true); window.addEventListener('drop', dropFallback)
     syncTitle()
-    return () => { disposed = true; exportHandler = null; window.clearInterval(interval); offCommand(); offDirty(); offOpen(); offRecovery(); offDoc(); window.removeEventListener('quill:command', custom); window.removeEventListener('quill:export', customExport); window.removeEventListener('dragover', drag, true); window.removeEventListener('drop', drop, true) }
+    return () => { disposed = true; exportHandler = null; window.clearInterval(interval); offCommand(); offDirty(); offOpen(); offRecovery(); offDoc(); window.removeEventListener('quill:command', custom); window.removeEventListener('quill:export', customExport); window.removeEventListener('dragover', drag, true); window.removeEventListener('drop', drop, true); window.removeEventListener('drop', dropFallback) }
   }, [])
 }
 

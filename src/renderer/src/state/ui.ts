@@ -25,6 +25,11 @@ export type DialogState =
   | { type: 'style'; mode: 'new' | 'modify'; styleId?: string; fromSelection?: boolean }
   | { type: 'numbering'; kind: 'bullet' | 'ordered' }
   | { type: 'columns' }
+  | { type: 'lineNumbers' }
+  | { type: 'sort' }
+  | { type: 'pasteSpecial' }
+  | { type: 'pictureLayout' }
+  | { type: 'crossReference' }
   | { type: 'borders' }
   | { type: 'tableProperties' }
   | { type: 'caption' }
@@ -56,10 +61,12 @@ export interface MenuItem {
   icon?: string
 }
 
-export interface MenuState { x: number; y: number; items: MenuItem[]; minWidth?: number }
+/** Viewport rect of the control a menu/popup belongs to (used to flip above it when there is no room below). */
+export interface AnchorRect { left: number; top: number; right: number; bottom: number }
+export interface MenuState { x: number; y: number; items: MenuItem[]; minWidth?: number; anchor?: AnchorRect }
 
 /** Custom popup (gallery, palette, grid picker) anchored under a ribbon control. */
-export interface PopupState { x: number; y: number; id: string; render: () => unknown }
+export interface PopupState { x: number; y: number; id: string; render: () => unknown; anchor?: AnchorRect }
 
 export interface FormatPainter { run: Record<string, unknown>[]; para: Record<string, unknown> | null; sticky: boolean }
 
@@ -85,6 +92,8 @@ export interface UiState {
   composingComment: boolean
   /** Comment highlighted in the Comments pane. */
   activeComment: string | null
+  /** Show comment balloons beside the page (Print Layout, All Markup). */
+  commentBalloons: boolean
   /** Transient toast message in the status bar. */
   toast: string | null
   set(patch: Partial<Omit<UiState, 'set' | 'openDialog' | 'closeDialog'>>): void
@@ -110,6 +119,7 @@ export const useUi = create<UiState>(set => ({
   findIndex: 0,
   composingComment: false,
   activeComment: null,
+  commentBalloons: typeof localStorage === 'undefined' || localStorage.getItem('quill.commentBalloons') !== '0',
   toast: null,
   set: patch => set(patch),
   openDialog: dialog => set({ dialog, menu: null, popup: null }),
@@ -125,18 +135,36 @@ export function toast(message: string, ms = 3500): void {
 }
 
 /** Open a menu below an element (ribbon dropdowns). */
-export function openMenu(x: number, y: number, items: MenuItem[], minWidth?: number): void {
-  useUi.getState().set({ menu: { x, y, items, minWidth }, popup: null })
+export function openMenu(x: number, y: number, items: MenuItem[], minWidth?: number, anchor?: AnchorRect): void {
+  useUi.getState().set({ menu: { x, y, items, minWidth, anchor }, popup: null })
 }
+const rectOf = (el: Element): AnchorRect => { const r = el.getBoundingClientRect(); return { left: r.left, top: r.top, right: r.right, bottom: r.bottom } }
 export function openMenuAt(el: Element, items: MenuItem[]): void {
-  const r = el.getBoundingClientRect()
-  openMenu(r.left, r.bottom + 2, items)
+  const r = rectOf(el)
+  openMenu(r.left, r.bottom + 2, items, undefined, r)
 }
 export function openPopupAt(el: Element, id: string, render: () => unknown): void {
-  const r = el.getBoundingClientRect()
+  const r = rectOf(el)
   const cur = useUi.getState().popup
   if (cur?.id === id) { useUi.getState().set({ popup: null }); return }
-  useUi.getState().set({ popup: { x: r.left, y: r.bottom + 2, id, render }, menu: null })
+  useUi.getState().set({ popup: { x: r.left, y: r.bottom + 2, id, render, anchor: r }, menu: null })
+}
+
+/**
+ * Place a floating box (w×h CSS px) requested at (x, y) fully inside a vw×vh viewport: below the anchor when
+ * it fits, else above it when there is more room there, else clamped with a max-height so the box scrolls
+ * internally. Never covers the window chrome by moving it. Pure; exported for tests.
+ */
+export function placeFloating(x: number, y: number, w: number, h: number, vw: number, vh: number, anchor?: AnchorRect, margin = 4): { x: number; y: number; maxHeight: number } {
+  const nx = Math.max(margin, Math.min(x, vw - w - margin))
+  if (y + h <= vh - margin) return { x: nx, y, maxHeight: Math.max(60, vh - margin - y) }
+  if (anchor) {
+    const below = vh - margin - (anchor.bottom + 2), above = anchor.top - 2 - margin
+    if (above > below) { const hh = Math.min(h, above); return { x: nx, y: Math.max(margin, anchor.top - 2 - hh), maxHeight: Math.max(60, above) } }
+    return { x: nx, y: anchor.bottom + 2, maxHeight: Math.max(60, below) }
+  }
+  const ny = Math.max(margin, vh - h - margin)
+  return { x: nx, y: ny, maxHeight: Math.max(60, vh - margin - ny) }
 }
 export const closePopup = (): void => useUi.getState().set({ popup: null })
 

@@ -16,14 +16,16 @@ import { handleKeydown } from '@renderer/commands/keyboard'
 import { focusEditor } from '@renderer/commands/focus'
 import { setTrackChangesAuthor } from '@core/commands'
 import { pasteFormat } from '@renderer/commands/actions/editing'
-import { loadEditorBridges } from '@renderer/util/editorBridge'
 import { installEditorContextMenu } from '@renderer/menus/editorMenu'
+import { startSpelling } from '@renderer/spelling/client'
+import { installBackgroundSpelling } from '@renderer/spelling/background'
 import { MenuHost, PopupHost } from '@renderer/menus/Menu'
 import { TitleBar } from '@renderer/titlebar/TitleBar'
 import { Ribbon } from '@renderer/toolbar/Ribbon'
 import { StatusBar } from '@renderer/statusbar/StatusBar'
 import { NavigationPane } from '@renderer/panes/NavigationPane'
 import { RightPaneHost } from '@renderer/panes/RightPanes'
+import { CommentBalloons } from '@renderer/panes/CommentBalloons'
 import { Dialogs } from '@renderer/dialogs/Dialogs'
 import { Backstage } from '@renderer/backstage/Backstage'
 
@@ -65,11 +67,11 @@ export function App(): JSX.Element {
     const w = Number(localStorage.getItem('quill.claudeWidth')); if (w > 0) useUi.getState().set({ claudeWidth: w })
     setErrorReporter((_id, message) => toast(message, 6000))
     setTrackChangesAuthor(authorName())
-    void loadEditorBridges()
+    const warm = setTimeout(() => { void startSpelling() }, 4000)
     const mq = window.matchMedia?.('(prefers-color-scheme: dark)')
     const onScheme = () => applyTheme()
     mq?.addEventListener?.('change', onScheme)
-    return () => mq?.removeEventListener?.('change', onScheme)
+    return () => { clearTimeout(warm); mq?.removeEventListener?.('change', onScheme) }
   }, [])
 
   // Native menu commands + ribbon/component 'quill:command' events (file.* belong to useFileCommands).
@@ -111,6 +113,7 @@ export function App(): JSX.Element {
   }, [])
 
   useEffect(() => installEditorContextMenu(), [])
+  useEffect(() => installBackgroundSpelling(), [])
   const painter = useUi(s => s.painter)
 
   return <div className={`app ${painter ? 'painting' : ''}`}>
@@ -119,7 +122,7 @@ export function App(): JSX.Element {
     <Ribbon />
     <div className="main">
       {showNavigation && <NavigationPane />}
-      <div className="workspace"><Editor /></div>
+      <div className="workspace"><div className="workspace-row"><Editor /><CommentBalloons /></div></div>
       <RightPaneHost />
       {claudeMounted && <ClaudeDock open={showClaude} />}
     </div>

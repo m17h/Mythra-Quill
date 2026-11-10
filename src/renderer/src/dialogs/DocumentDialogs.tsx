@@ -3,7 +3,7 @@ import { useMemo, useState, type JSX } from 'react'
 import * as core from '@core/commands'
 import { docAttrs, documentStats } from '@core/model/document'
 import { PAPER_SIZES, paperSizeFor, type PaperSize } from '@core/model/units'
-import type { SectionAttrs, Watermark } from '@core/model/schema'
+import type { ColumnsDef, LineNumbering, SectionAttrs, Watermark } from '@core/model/schema'
 import { docState, exec } from '@renderer/commands/focus'
 import { useDoc, documentTitle } from '@renderer/state/doc'
 import { useEditorView } from '@renderer/editor/viewState'
@@ -13,6 +13,8 @@ import { parseZoom, type Unit } from '@renderer/util/units'
 import { fitZoom } from '@renderer/commands/actions/view'
 import { useFonts } from '@renderer/toolbar/fonts'
 import { ColorInput, Field, LengthInput, Modal, Tabs } from './Modal'
+import { LineNumbersDialog, tryExec } from './LayoutDialogs'
+import { columnsProblem, equalCols, lineNumberMode } from './columnsModel'
 
 // ---------------------------------------------------------------------------
 // Page Setup
@@ -32,15 +34,23 @@ export function PageSetupDialog({ tab: initialTab }: { tab?: 'margins' | 'paper'
   const [vAlign, setVAlign] = useState(sec.vAlign)
   const [numStart, setNumStart] = useState<number | null>(sec.pageNumberStart)
   const [numFormat, setNumFormat] = useState(sec.pageNumberFormat)
-  const [scope, setScope] = useState<'section' | 'all'>('section')
+  const [scope, setScope] = useState<'section' | 'from_here' | 'all'>('section')
+  const [lineNumbers, setLineNumbers] = useState<LineNumbering | null>(sec.lineNumbers ?? null)
+  const [lnOpen, setLnOpen] = useState(false)
+  const [colCount, setColCount] = useState(sec.columns.count)
+  const [colSpace, setColSpace] = useState(sec.columns.space || 36)
   const paper = paperSizeFor(w, h) ?? 'custom'
   const setPaper = (k: string) => { const p = PAPER_SIZES[k as PaperSize]; if (!p) return; const land = orientation === 'landscape'; setW(land ? p.height : p.width); setH(land ? p.width : p.height) }
   const setOrient = (o: 'portrait' | 'landscape') => { if (o !== orientation && (o === 'landscape') === (w < h)) { setW(h); setH(w) } setOrientation(o) }
   const textWidth = w - m.left - m.right - m.gutter
+  const columnsChanged = colCount !== sec.columns.count || (colCount > 1 && Math.abs(colSpace - sec.columns.space) > 0.01)
   const ok = () => {
     if (textWidth < 36 || h - m.top - m.bottom < 36) { toast('The margins are too large for the page size.'); return false }
-    const patch = { margins: m, orientation, pageWidth: w, pageHeight: h, titlePage, vAlign, pageNumberStart: numStart, pageNumberFormat: numFormat, ...(scope === 'section' ? { breakType } : {}) }
-    const ok1 = exec(scope === 'all' ? core.setAllSectionAttrs(patch) : core.setSectionAttrs(patch), false)
+    const problem = columnsChanged ? columnsProblem(colCount, equalCols(colCount, colSpace, textWidth), textWidth) : null
+    if (problem) { toast(problem); return false }
+    const columns: ColumnsDef | undefined = columnsChanged ? { ...sec.columns, count: colCount, space: colSpace, equalWidth: true, cols: null, separator: colCount > 1 && sec.columns.separator } : undefined
+    const patch: Partial<SectionAttrs> = { margins: m, orientation, pageWidth: w, pageHeight: h, titlePage, vAlign, pageNumberStart: numStart, pageNumberFormat: numFormat, lineNumbers, ...(columns ? { columns } : {}), ...(scope === 'section' ? { breakType } : {}) }
+    const ok1 = scope === 'all' ? tryExec(core.setAllSectionAttrs(patch), false) : tryExec(core.setPageSetup(patch, scope), false)
     if (evenOdd !== settings.evenAndOddHeaders) exec(core.setSettings({ evenAndOddHeaders: evenOdd }), false)
     return ok1
   }
@@ -74,9 +84,18 @@ export function PageSetupDialog({ tab: initialTab }: { tab?: 'margins' | 'paper'
         <Field label="Number format:"><select value={numFormat} onChange={e => setNumFormat(e.target.value as SectionAttrs['pageNumberFormat'])}><option value="decimal">1, 2, 3, …</option><option value="lowerRoman">i, ii, iii, …</option><option value="upperRoman">I, II, III, …</option><option value="lowerLetter">a, b, c, …</option><option value="upperLetter">A, B, C, …</option></select></Field>
         <Field label="Start page numbering at:"><input type="number" min={0} placeholder="Continue" value={numStart ?? ''} onChange={e => setNumStart(e.target.value === '' ? null : Math.max(0, Number(e.target.value)))} /></Field>
       </div></fieldset>
+      <fieldset className="box"><legend>Columns</legend><div className="grid2">
+        <Field label="Number of columns:"><input type="number" min={1} max={12} value={colCount} onChange={e => setColCount(Math.max(1, Math.min(12, Math.round(Number(e.target.value)) || 1)))} /></Field>
+        <Field label="Spacing:"><LengthInput unit={unit} value={colSpace} min={0} max={720} onChange={v => v !== null && setColSpace(v)} /></Field>
+      </div>{sec.columns.equalWidth === false && !columnsChanged && <div className="muted small">Unequal column widths are kept; use Layout › Columns › More Columns… to edit them.</div>}</fieldset>
+      <div className="row gap" style={{ alignItems: 'center' }}>
+        <button type="button" className="btn" onClick={() => setLnOpen(true)}>Line Numbers…</button>
+        <span className="muted small">{lineNumbers ? `On · ${{ continuous: 'Continuous', newPage: 'Restart each page', newSection: 'Restart each section', none: '' }[lineNumberMode(lineNumbers)]} · start ${lineNumbers.start}, count by ${lineNumbers.countBy}` : 'Off'}</span>
+      </div>
+      {lnOpen && <LineNumbersDialog initial={lineNumbers} onDone={setLineNumbers} onClose={() => setLnOpen(false)} />}
     </>}
     <div className="row gap" style={{ alignItems: 'flex-end' }}>
-      <Field label="Apply to:"><select value={scope} onChange={e => setScope(e.target.value as 'section' | 'all')}><option value="section">This section</option><option value="all">Whole document</option></select></Field>
+      <Field label="Apply to:"><select value={scope} onChange={e => setScope(e.target.value as 'section' | 'from_here' | 'all')}><option value="section">This section</option><option value="from_here">This point forward</option><option value="all">Whole document</option></select></Field>
       <span className="flex" />
       <div className="page-preview" style={{ width: w * scale, height: h * scale }} aria-label="Preview"><div style={{ position: 'absolute', left: (m.left + m.gutter) * scale, right: m.right * scale, top: m.top * scale, bottom: m.bottom * scale }} className="page-preview-text" /></div>
     </div>

@@ -1,4 +1,4 @@
-import { app, BrowserWindow, dialog, ipcMain, type IpcMainInvokeEvent, type IpcMainEvent } from 'electron'
+import { app, BrowserWindow, clipboard, dialog, ipcMain, type IpcMainInvokeEvent, type IpcMainEvent } from 'electron'
 import { basename, dirname, extname, isAbsolute, join, resolve } from 'node:path'
 import { readFile, writeFile, rename, unlink, mkdir, readdir } from 'node:fs/promises'
 import { randomUUID } from 'node:crypto'
@@ -140,6 +140,20 @@ export function registerFileIpc(createWindow: () => BrowserWindow): void {
   ipcMain.on('app:close', event => owner(event).close())
   ipcMain.handle('app:confirm-replace', event => confirmDiscard(owner(event)))
   ipcMain.handle('app:new-window', event => { owner(event); createWindow() })
+  ipcMain.handle('app:read-clipboard', async event => {
+    owner(event)
+    const out: { html?: string; text?: string; image: string | null } = { image: null }
+    for (const item of await clipboard.read()) {
+      for (const type of item.types) {
+        const value = await item.getType(type)
+        if (!(value instanceof Blob)) continue
+        if (type === 'text/html' && !out.html) out.html = await value.text()
+        else if (type === 'text/plain' && !out.text) out.text = await value.text()
+        else if (type.startsWith('image/') && !out.image) out.image = `data:${type};base64,${Buffer.from(await value.arrayBuffer()).toString('base64')}`
+      }
+    }
+    return out
+  })
   ipcMain.handle('app:show-error', async (event, message: string) => { await dialog.showMessageBox(owner(event), { type: 'error', message: 'File operation failed', detail: String(message).slice(0, 2000) }) })
   ipcMain.handle('app:print', async event => {
     const win = owner(event)

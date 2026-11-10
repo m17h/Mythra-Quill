@@ -66,6 +66,7 @@ export function insertBlock(nodes: PMNode | PMNode[], selectInside = false): Com
 }
 
 export const insertPageBreak = (): Command => insertBlock(schema.nodes.page_break.create())
+export const insertColumnBreak = (): Command => insertLineBreak('column')
 export const insertHorizontalRule = (): Command => insertBlock(schema.nodes.horizontal_rule.create())
 export const insertTab = (): Command => insertInline(schema.nodes.tab.create())
 export const insertLineBreak = (type: 'line' | 'column' = 'line'): Command => insertInline(schema.nodes.hard_break.create({ type }))
@@ -134,7 +135,7 @@ export function insertSectionBreak(breakType: 'nextPage' | 'continuous' | 'evenP
       const tr = state.tr.deleteSelection()
       const cursor = tr.selection.from
       // Split paragraph, then split the section between the two halves.
-      const typesAfter = [{ type: schema.nodes.section, attrs: { ...sec.node.attrs, ...defaultSectionAttrs(), pageWidth: sec.node.attrs.pageWidth, pageHeight: sec.node.attrs.pageHeight, orientation: sec.node.attrs.orientation, margins: sec.node.attrs.margins, columns: sec.node.attrs.columns, breakType } }, { type: schema.nodes.paragraph, attrs: { ...para.node.attrs, id: newId('p') } }]
+      const typesAfter = [{ type: schema.nodes.section, attrs: { ...sec.node.attrs, id: defaultSectionAttrs().id, headers: {}, footers: {}, pageNumberStart: null, pageWidth: sec.node.attrs.pageWidth, pageHeight: sec.node.attrs.pageHeight, orientation: sec.node.attrs.orientation, margins: sec.node.attrs.margins, columns: sec.node.attrs.columns, breakType } }, { type: schema.nodes.paragraph, attrs: { ...para.node.attrs, id: newId('p') } }]
       // ReplaceStep split (canSplit refuses isolating sections, but splitting a top-level paragraph + its section is valid).
       tr.split(cursor, 2, typesAfter)
       dispatch(tr.scrollIntoView())

@@ -6,7 +6,7 @@ import { FORMAT_MARKS, PARAGRAPH_ATTRS, type ParagraphAttrName } from '../model/
 import { docAttrs, newId } from '../model/document'
 import { findStyle } from '../model/styles'
 import type { NumberingDef } from '../model/numbering'
-import { formattingAt, isMarkActive, selectedParagraphs } from './query'
+import { formattingAt, selectedParagraphs } from './query'
 
 const markType = (state: EditorState, name: string): MarkType => {
   const t = state.schema.marks[name]
@@ -17,8 +17,10 @@ const markType = (state: EditorState, name: string): MarkType => {
 /** Toggle a presence mark (bold, italic, underline, strike, caps, ...). */
 export function toggleFormat(name: string, attrs: Record<string, unknown> | null = null): Command {
   return (state, dispatch) => {
-    const type = markType(state, name)
-    const active = isMarkActive(state, type)
+    markType(state, name)
+    const f = formattingAt(state)
+    const key = ({ small_caps: 'smallCaps', vert_align: 'vertAlign' } as Record<string, string>)[name] ?? name
+    const active = name === 'underline' ? !!f.underline && f.underline !== 'none' : name === 'strike' ? !!(f.strike || f.doubleStrike) : Boolean(f[key as keyof typeof f])
     return active ? removeFormat(name)(state, dispatch) : setFormat(name, attrs)(state, dispatch)
   }
 }
@@ -34,6 +36,7 @@ export function setFormat(name: string, attrs: Record<string, unknown> | null = 
     const { empty, ranges } = state.selection
     if (dispatch) {
       const tr = state.tr
+      adjustRunOff(state, tr, name, false)
       if (empty) tr.addStoredMark(mark)
       else for (const r of ranges) { tr.removeMark(r.$from.pos, r.$to.pos, type); tr.addMark(r.$from.pos, r.$to.pos, mark) }
       dispatch(tr.scrollIntoView())
@@ -47,6 +50,7 @@ export function removeFormat(name: string): Command {
     const type = markType(state, name)
     if (dispatch) {
       const tr = state.tr
+      adjustRunOff(state, tr, name, true)
       if (state.selection.empty) tr.removeStoredMark(type)
       else for (const r of state.selection.ranges) tr.removeMark(r.$from.pos, r.$to.pos, type)
       dispatch(tr.scrollIntoView())
@@ -70,11 +74,29 @@ export function clearFormatting(paragraphs = true): Command {
       const tr = state.tr
       const { from, to, empty } = state.selection
       for (const name of FORMAT_MARKS) { const t = state.schema.marks[name]; if (empty) tr.removeStoredMark(t); else tr.removeMark(from, to, t) }
-      if (paragraphs) for (const { node, pos } of selectedParagraphs(state)) tr.setNodeMarkup(pos, undefined, { ...defaultParagraphAttrs(), id: node.attrs.id, numId: node.attrs.numId, numLevel: node.attrs.numLevel })
+      if (paragraphs) for (const { node, pos } of selectedParagraphs(state)) tr.setNodeMarkup(pos, undefined, { ...defaultParagraphAttrs(), id: node.attrs.id, markRevision: node.attrs.markRevision, propRevision: node.attrs.propRevision, numId: node.attrs.numId, numLevel: node.attrs.numLevel })
       dispatch(tr.scrollIntoView())
     }
     return true
   }
+}
+
+const OFF_PROPS = ['bold', 'italic', 'underline', 'strike', 'caps', 'small_caps', 'hidden', 'vert_align']
+/** Preserve other off entries independently for each formatting run. */
+function adjustRunOff(state: EditorState, tr: Transaction, name: string, off: boolean): void {
+  if (!OFF_PROPS.includes(name)) return
+  const type = state.schema.marks.run_off
+  const adjust = (marks: readonly import('prosemirror-model').Mark[], from?: number, to?: number) => {
+    const old = (marks.find(m => m.type === type)?.attrs.props ?? []) as string[]
+    const props = [...old.filter(p => p !== name), ...(off ? [name] : [])]
+    if (from === undefined) { tr.removeStoredMark(type); if (props.length) tr.addStoredMark(type.create({ props })) }
+    else { tr.removeMark(from, to!, type); if (props.length) tr.addMark(from, to!, type.create({ props })) }
+  }
+  if (state.selection.empty) adjust(state.storedMarks ?? state.selection.$from.marks())
+  else state.doc.nodesBetween(state.selection.from, state.selection.to, (node, pos) => {
+    if (node.isInline) { adjust(node.marks, Math.max(pos, state.selection.from), Math.min(pos + node.nodeSize, state.selection.to)); return false }
+    return true
+  })
 }
 
 function defaultParagraphAttrs(): Record<string, unknown> {

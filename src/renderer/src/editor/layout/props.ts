@@ -11,8 +11,24 @@ import type { TabStop } from '@core/model/schema'
 
 /** CSS px per point at zoom 1. */
 export const PX = 96 / 72
-/** Word "single" line height relative to the font size (font metrics average for Office fonts). */
+/** Fallback Word "single" line height relative to the font size (when font metrics are unavailable). */
 export const LINE_FACTOR = 1.2
+
+/**
+ * Word "single" line height factor for a font family (ascent + descent + line gap of the font, which is
+ * what Word uses for "auto" spacing). The renderer installs a resolver that measures the real font
+ * (editor/fontMetrics.ts); pure code and tests fall back to LINE_FACTOR.
+ */
+let lineFactorResolver: ((family: string | undefined) => number) | null = null
+let metricsVersion = 0
+export function setLineFactorResolver(fn: ((family: string | undefined) => number) | null): void { lineFactorResolver = fn; metricsVersion++ }
+/** Bumped when font metrics change (fonts loaded); part of formatting cache keys. */
+export const lineMetricsVersion = (): number => metricsVersion
+export function bumpLineMetrics(): void { metricsVersion++ }
+export function lineFactor(family?: string): number {
+  const f = lineFactorResolver?.(family)
+  return f && Number.isFinite(f) && f > 0.5 && f < 3 ? f : LINE_FACTOR
+}
 
 export interface EffectivePara extends ParaProps {
   tabs: TabStop[]
@@ -99,6 +115,13 @@ export interface ParaLayoutContext {
   nextStyleId?: string | null
   prevBorders?: Borders | null
   nextBorders?: Borders | null
+  /**
+   * Space after (pt) of the previous sibling when both use margins (shading/borders): added to this
+   * paragraph's top margin so CSS margin collapsing cannot merge them (Word adds both).
+   */
+  collapseWith?: number
+  /** Leave underline/strike from the style off the paragraph element (applied per run instead). */
+  runDecorations?: boolean
 }
 
 /** Space before/after in points after contextual spacing (Word: no space between same-style paragraphs). */
@@ -111,12 +134,13 @@ export function spacing(p: EffectivePara, styleId: string, ctx: ParaLayoutContex
   return { before, after }
 }
 
-export function lineHeightCss(p: ParaProps): string {
+export function lineHeightCss(p: ParaProps, family?: string): string {
   const v = p.lineSpacing ?? 1
+  const f = lineFactor(family)
   switch (p.lineRule) {
     case 'exact': return `${v}pt`
-    case 'atLeast': return `max(${LINE_FACTOR}em, ${v}pt)`
-    default: return String(Math.round(v * LINE_FACTOR * 1000) / 1000)
+    case 'atLeast': return `max(${Math.round(f * 1000) / 1000}em, ${v}pt)`
+    default: return String(Math.round(v * f * 1000) / 1000)
   }
 }
 
@@ -146,7 +170,50 @@ export function runCss(run: RunProps): string[] {
   if (run.smallCaps) s.push('font-variant:small-caps')
   if (run.charSpacing) s.push(`letter-spacing:${run.charSpacing}pt`)
   if (run.highlight) s.push(`background-color:${run.highlight}`)
-  if (run.vertAlign) s.push(`vertical-align:${run.vertAlign === 'superscript' ? 'super' : 'sub'};font-size:smaller`)
+  if (run.vertAlign === 'superscript' || run.vertAlign === 'subscript') s.push(`vertical-align:${run.vertAlign === 'superscript' ? 'super' : 'sub'};font-size:smaller`)
+  return s
+}
+
+/** Run properties that a run_off mark can force off (Word w:b w:val="0" etc.). */
+export const RUN_OFF_PROPS = ['bold', 'italic', 'underline', 'strike', 'caps', 'small_caps', 'hidden', 'vert_align'] as const
+export type RunOffProp = typeof RUN_OFF_PROPS[number]
+
+/**
+ * Apply run_off: each listed property is forced off even if the style turns it on, unless a positive mark
+ * of the same name is present (`positive` = mark names on the run).
+ */
+export function applyRunOff(run: RunProps, off: readonly string[], positive: readonly string[] = []): RunProps {
+  const out: RunProps = { ...run }
+  for (const p of off) {
+    if (positive.includes(p)) continue
+    switch (p) {
+      case 'bold': out.bold = false; break
+      case 'italic': out.italic = false; break
+      case 'underline': out.underline = 'none'; break
+      case 'strike': out.strike = false; out.doubleStrike = false; break
+      case 'caps': out.caps = false; break
+      case 'small_caps': out.smallCaps = false; break
+      case 'hidden': out.hidden = false; break
+      case 'vert_align': out.vertAlign = 'baseline'; break
+    }
+  }
+  return out
+}
+
+/** CSS that cancels inherited run properties for run_off (placed on the innermost span of the run). */
+export function runOffCss(off: readonly string[], positive: readonly string[] = []): string[] {
+  const s: string[] = []
+  for (const p of off) {
+    if (positive.includes(p)) continue
+    switch (p) {
+      case 'bold': s.push('font-weight:400'); break
+      case 'italic': s.push('font-style:normal'); break
+      case 'caps': s.push('text-transform:none'); break
+      case 'small_caps': s.push('font-variant:normal'); break
+      case 'hidden': s.push('display:inline'); break
+      case 'vert_align': s.push('vertical-align:baseline'); break
+    }
+  }
   return s
 }
 
@@ -166,10 +233,11 @@ export function paragraphRender(eff: EffectiveFormatting, styleId: string, ctx: 
   const { before, after } = spacing(p, styleId, ctx)
   const s: string[] = []
   const usePad = !p.shading && !p.borders
+  const top = usePad ? before : before + (ctx.collapseWith ?? 0)
   if (usePad) s.push(`padding-top:${before}pt`, `padding-bottom:${after}pt`, "margin-top:0", "margin-bottom:0")
-  else s.push(`margin-top:${before}pt`, `margin-bottom:${after}pt`)
-  s.push(`margin-left:${p.indentLeft ?? 0}pt`, `margin-right:${p.indentRight ?? 0}pt`, `text-indent:${p.indentFirstLine ?? 0}pt`)
-  s.push(`line-height:${lineHeightCss(p)}`)
+  else s.push(`margin-top:${top}pt`, `margin-bottom:${after}pt`)
+  s.push(`margin-left:${p.indentLeft ?? 0}pt`, `margin-right:calc(${p.indentRight ?? 0}pt + var(--q-col-dr, 0px))`, `text-indent:${p.indentFirstLine ?? 0}pt`, `--q-ind:${p.indentLeft ?? 0}pt`)
+  s.push(`line-height:${lineHeightCss(p, eff.run.fontFamily)}`)
   s.push(`text-align:${p.align === 'justify' ? 'justify' : p.align === 'center' ? 'center' : p.align === 'right' ? 'right' : 'left'}`)
   if (p.shading) s.push(`background-color:${p.shading}`)
   const b = p.borders
@@ -182,10 +250,10 @@ export function paragraphRender(eff: EffectiveFormatting, styleId: string, ctx: 
       if (css) { s.push(`border-${side}:${css}`); if (e?.space) s.push(`padding-${side}:${e.space}pt`) }
     }
   }
-  s.push(...runCss(eff.run))
+  s.push(...runCss(ctx.runDecorations ? { ...eff.run, underline: undefined, strike: undefined, doubleStrike: undefined } : eff.run))
   const classes = ['q-p']
   if (p.dropCap && p.dropCap.lines > 1) classes.push(`q-dropcap`, `q-dropcap-${Math.min(10, p.dropCap.lines)}`)
-  return { style: s.join(';'), marginTop: before * PX, marginBottom: after * PX, className: classes.join(' '), spacing: usePad ? 'pad' : 'margin' }
+  return { style: s.join(';'), marginTop: top * PX, marginBottom: after * PX, className: classes.join(' '), spacing: usePad ? 'pad' : 'margin' }
 }
 
 /** Table-cell conditional context from the table node attrs and the cell's grid position. */

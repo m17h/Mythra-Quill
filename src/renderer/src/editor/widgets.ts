@@ -1,12 +1,13 @@
 /**
  * DOM for page-break widgets. Each widget occupies the vertical space between two pages' content:
  *   [footnotes of page N][bottom zone + footer N][grey gap][blank pages…][top zone + header N+1][repeated table header]
+ * The last section-end widget also draws endnotes and any extra endnote pages.
  * The inner layer is aligned to the page's left edge by `alignWidgets` (pagination.ts) after mount.
  */
 import type { BlockJSON } from '@core/model/schema'
 import type { Watermark } from '@core/model/schema'
 import { layoutStaticTabs, renderBlocks, type StaticContext } from './staticRender'
-import type { PageGeometry, PlannedBreak, PlannedPage } from './layout/plan'
+import type { NoteArea, PageGeometry, PlanColumn, PlannedBreak, PlannedPage } from './layout/plan'
 import { noteLabel } from './layout/pure'
 
 export interface WidgetNote { id: string; number: number; kind: 'footnote' | 'endnote'; content: BlockJSON[] }
@@ -19,6 +20,10 @@ export interface WidgetPage {
   footerSource: number
   sectionId: string
   notes: WidgetNote[]
+  /** Endnotes shown on this page. */
+  endnotes: WidgetNote[]
+  /** Column boxes when the page's section has several columns. */
+  columns?: PlanColumn[] | null
   ctx: StaticContext
 }
 export interface WidgetSpec {
@@ -26,14 +31,30 @@ export interface WidgetSpec {
   before: WidgetPage | null
   after: WidgetPage | null
   blanks: WidgetPage[]
+  /** Extra pages holding endnotes (last section end). */
+  trailing?: WidgetPage[]
   gap: number
   pageColor: string | null
   watermark: Watermark | null
-  endnotes: WidgetNote[] | null
+  /** Draw `before.endnotes` at the top of the widget (section end). */
+  endnotesFirst?: boolean
   /** Number of table columns for row widgets. */
   columns: number
   showMarks: boolean
   sectionLabel: string | null
+  /** Inline-block variant inside justified paragraphs (keeps the previous line justified). */
+  inline?: boolean
+  /** Relative offset cancelling the shift of a column region the widget sits in. */
+  counter?: { x: number; y: number }
+  /** In-cell widget of a split table row: `net` = flow height it accounts for (primary only). */
+  cell?: { net: number }
+  /** Blank spacer (secondary cell of a split row): occupies the height, draws nothing. */
+  blankSpacer?: boolean
+  /**
+   * Negative fill applied later by a pull widget after the block (see pagination.ts): this widget keeps its
+   * drawn height in the flow and is moved up by the fill with a relative offset.
+   */
+  deferPull?: number
 }
 
 const px = (n: number) => `${Math.round(n * 1000) / 1000}px`
@@ -62,12 +83,30 @@ export function watermarkEl(w: Watermark, g: PageGeometry): HTMLElement {
   return m
 }
 
-function notesArea(notes: WidgetNote[], wp: WidgetPage, bottomY: number, height: number): HTMLElement {
+/** The short rule above footnotes / endnotes (endnote variant has extra top padding). */
+export function notesSeparatorEl(endnotes = false): HTMLElement {
+  const box = el('div', endnotes ? 'q-endnotes-sep' : '')
+  box.appendChild(el('div', 'q-notes-sep'))
+  return box
+}
+
+/** Footnote areas of a page: full-width notes at the bottom, column notes above them in their column. */
+function notesAreas(wp: WidgetPage, top: number): HTMLElement[] {
   const g = wp.geom
-  const area = el('div', 'q-notes', { position: 'absolute', left: px(g.marginLeft), width: px(g.width - g.marginLeft - g.marginRight), top: px(bottomY - height), height: px(height) })
-  area.appendChild(el('div', 'q-notes-sep'))
-  for (const n of notes) area.appendChild(noteBody(n, wp.ctx))
-  return area
+  const areas: NoteArea[] = wp.page.noteAreas ?? (wp.notes.length ? [{ column: -1, ids: wp.notes.map(n => n.id), height: wp.page.notesHeight }] : [])
+  const byId = new Map(wp.notes.map(n => [n.id, n]))
+  const wide = areas.find(a => a.column === -1)
+  const total = wp.page.notesHeight
+  const out: HTMLElement[] = []
+  for (const a of areas) {
+    const col = a.column >= 0 ? wp.columns?.[a.column] : null
+    const bottom = top + total - (a.column >= 0 && wide ? wide.height : 0)
+    const area = el('div', 'q-notes', { position: 'absolute', left: px(g.marginLeft + (col?.x ?? 0)), width: px(col?.width ?? g.width - g.marginLeft - g.marginRight), top: px(bottom - a.height), height: px(a.height) })
+    area.appendChild(el('div', 'q-notes-sep'))
+    for (const id of a.ids) { const n = byId.get(id); if (n) area.appendChild(noteBody(n, wp.ctx)) }
+    out.push(area)
+  }
+  return out
 }
 
 export function noteBody(n: WidgetNote, ctx: StaticContext): HTMLElement {
@@ -81,6 +120,14 @@ export function noteBody(n: WidgetNote, ctx: StaticContext): HTMLElement {
   return box
 }
 
+function endnotesEl(wp: WidgetPage, top: string): HTMLElement {
+  const g = wp.geom
+  const en = el('div', 'q-endnotes', { position: 'absolute', top, left: px(g.marginLeft), width: px(g.width - g.marginLeft - g.marginRight) })
+  en.appendChild(notesSeparatorEl(true))
+  for (const n of wp.endnotes) en.appendChild(noteBody(n, wp.ctx))
+  return en
+}
+
 /** Build the widget DOM. `tag` = 'div' between blocks, 'span' inside a paragraph, 'tr' between table rows. */
 export function buildWidget(spec: WidgetSpec, tag: 'div' | 'span' | 'tr'): HTMLElement {
   const b = spec.brk
@@ -88,9 +135,18 @@ export function buildWidget(spec: WidgetSpec, tag: 'div' | 'span' | 'tr'): HTMLE
   const y0 = Math.max(0, fill)
   const height = b.height - Math.min(0, fill)
   const outer = document.createElement(tag)
-  outer.className = `q-pbw q-pbw-${b.kind}`
+  outer.className = `q-pbw q-pbw-${b.kind}${spec.inline ? ' q-pbw-inline' : ''}${spec.blankSpacer ? ' q-pbw-spacer' : ''}`
   outer.contentEditable = 'false'
-  outer.dataset.h = String(b.height)
+  const defer = spec.deferPull !== undefined && fill < 0
+  outer.dataset.h = String(defer ? b.height - fill : b.height)
+  outer.dataset.pos = String(b.pos)
+  if (spec.cell) { outer.dataset.cell = '1'; outer.dataset.net = String(spec.cell.net) }
+  if (spec.counter || defer) {
+    outer.style.left = px(spec.counter?.x ?? 0)
+    outer.style.top = px((spec.counter?.y ?? 0) + (defer ? fill : 0))
+    if (spec.counter) outer.dataset.shift = '1'
+    if (defer) outer.style.position = 'relative'
+  }
   if (b.pageAfter !== null) outer.dataset.pageAfter = String(b.pageAfter)
   let host: HTMLElement = outer
   if (tag === 'tr') {
@@ -101,11 +157,13 @@ export function buildWidget(spec: WidgetSpec, tag: 'div' | 'span' | 'tr'): HTMLE
     host = el('div', 'q-pbw-cell')
     td.appendChild(host)
   }
-  const totalGaps = spec.blanks.length + (b.pageAfter !== null && b.kind !== 'sectionStart' ? 1 : 0) + (b.pageAfter === null && b.gapAfter > 0 ? 1 : 0)
+  const trailing = spec.trailing ?? []
+  const totalGaps = spec.blankSpacer ? (b.pageAfter !== null ? 1 : 0) : spec.blanks.length + trailing.length + (b.pageAfter !== null && b.kind !== 'sectionStart' ? 1 : 0) + (b.pageAfter === null && b.gapAfter > 0 ? 1 : 0)
   const gy = (v: number, n = gaps) => n ? `calc(${px(v - n * spec.gap)} + ${n} * var(--q-gap, ${spec.gap}px))` : px(v)
   let gaps = 0
   host.style.height = gy(height, totalGaps)
-  if (fill < 0) host.style.marginTop = px(fill)
+  if (fill < 0 && !defer) host.style.marginTop = px(fill)
+  if (spec.blankSpacer) return outer
   const geom = (spec.before ?? spec.after)?.geom
   const inner = el('div', 'q-pbw-inner', { width: px(geom?.width ?? 816), height: gy(height, totalGaps) })
   host.appendChild(inner)
@@ -122,21 +180,15 @@ export function buildWidget(spec: WidgetSpec, tag: 'div' | 'span' | 'tr'): HTMLE
   }
 
   // ---- end of the previous page ----
-  if (spec.endnotes && spec.endnotes.length && spec.before) {
-    const en = el('div', 'q-endnotes', { position: 'absolute', top: '0', left: px(spec.before.geom.marginLeft), width: px(spec.before.geom.width - spec.before.geom.marginLeft - spec.before.geom.marginRight) })
-    en.appendChild(el('div', 'q-notes-sep'))
-    for (const n of spec.endnotes) en.appendChild(noteBody(n, spec.before.ctx))
-    inner.appendChild(en)
-  }
+  if (spec.endnotesFirst && spec.before && spec.before.endnotes.length) inner.appendChild(endnotesEl(spec.before, px(Math.max(0, b.trailingOffset ?? 0))))
   if (spec.showMarks && spec.sectionLabel) {
     const lab = el('div', 'q-section-mark', { position: 'absolute', top: '0', left: px(spec.before?.geom.marginLeft ?? 96), width: px((spec.before?.geom.width ?? 816) - (spec.before?.geom.marginLeft ?? 96) - (spec.before?.geom.marginRight ?? 96)) })
     lab.textContent = spec.sectionLabel
     inner.appendChild(lab)
   }
   let y = y0
-  if (spec.before) {
-    const p = spec.before
-    if (spec.before.notes.length) { inner.appendChild(notesArea(spec.before.notes, p, y0 + p.page.notesHeight, p.page.notesHeight)) }
+  const pageEnd = (p: WidgetPage) => {
+    if (p.notes.length) for (const a of notesAreas(p, y)) inner.appendChild(a)
     y += p.page.notesHeight
     const bottom = el('div', 'q-zone q-zone-bottom', { top: gy(y), height: px(p.page.bottomZone), width: '100%' })
     bottom.dataset.page = String(p.page.index); bottom.dataset.kind = 'footer'; bottom.dataset.section = p.sectionId
@@ -145,6 +197,26 @@ export function buildWidget(spec: WidgetSpec, tag: 'div' | 'span' | 'tr'): HTMLE
     y += p.page.bottomZone
   }
   const gapEl = () => { const g = el('div', 'q-gap', { top: gy(y), height: 'var(--q-gap, 24px)' }); g.appendChild(el('div', 'q-gap-shadow-top')); g.appendChild(el('div', 'q-gap-shadow-bottom')); inner.appendChild(g); y += spec.gap; gaps++ }
+  const pageStart = (a: WidgetPage) => {
+    const top = el('div', 'q-zone q-zone-top', { top: gy(y), height: px(a.page.topZone), width: '100%' })
+    top.dataset.page = String(a.page.index); top.dataset.kind = 'header'; top.dataset.section = a.sectionId
+    top.appendChild(hfBlock('header', a))
+    if (spec.watermark?.text) top.appendChild(watermarkEl(spec.watermark, a.geom))
+    inner.appendChild(top)
+    y += a.page.topZone
+  }
+  if (spec.before) pageEnd(spec.before)
+  // Extra endnote pages.
+  for (const t of trailing) {
+    gapEl()
+    const sheet = el('div', 'q-endnote-page', { top: gy(y), height: px(t.geom.height), width: '100%', ...(spec.pageColor ? { background: spec.pageColor } : {}) })
+    sheet.dataset.page = String(t.page.index)
+    inner.appendChild(sheet)
+    pageStart(t)
+    if (t.endnotes.length) inner.appendChild(endnotesEl(t, gy(y)))
+    y += t.page.contentHeight
+    pageEnd(t)
+  }
   for (const blank of spec.blanks) {
     gapEl()
     const sheet = el('div', 'q-blank-page', { top: gy(y), height: px(blank.geom.height), width: '100%', ...(spec.pageColor ? { background: spec.pageColor } : {}) })
@@ -155,12 +227,7 @@ export function buildWidget(spec: WidgetSpec, tag: 'div' | 'span' | 'tr'): HTMLE
   if (b.pageAfter !== null && spec.after) {
     gapEl()
     const a = spec.after
-    const top = el('div', 'q-zone q-zone-top', { top: gy(y), height: px(a.page.topZone), width: '100%' })
-    top.dataset.page = String(a.page.index); top.dataset.kind = 'header'; top.dataset.section = a.sectionId
-    top.appendChild(hfBlock('header', a))
-    if (spec.watermark?.text) top.appendChild(watermarkEl(spec.watermark, a.geom))
-    inner.appendChild(top)
-    y += a.page.topZone
+    pageStart(a)
     if (b.repeatHeader) {
       const rep = el('div', 'q-repeat-header', { top: gy(y), height: px(b.repeatHeader.height) })
       rep.dataset.tablePos = String(b.repeatHeader.tablePos)

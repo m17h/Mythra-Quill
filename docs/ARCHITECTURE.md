@@ -102,3 +102,23 @@ src/renderer/src/    React UI
 | `src/core/io/**`, `src/main/io/**`, `src/main/index.ts`, `src/main/menu.ts`, `src/main/windows/**`, `src/preload/index.ts`, `src/preload/files.ts`, `src/preload/app.ts`, `src/renderer/src/files/**`, `electron-builder.yml`, `build/**` | shell/IO agent |
 
 Adding a dependency: ask the lead (package.json is shared). Each agent writes vitest tests for its area.
+
+## Model additions (round 2 — gap closing)
+All additive and backwards compatible (`src/core/model/schema.ts`):
+- **Section** `columns: ColumnsDef` = `{ count, space, separator, equalWidth?, cols?: {width, space}[] | null }`
+  (unequal columns when `equalWidth === false` and `cols` set). New `lineNumbers: LineNumbering | null`
+  (`{ countBy, start, distance, restart: 'continuous'|'newPage'|'newSection' }`). `vAlign` now rendered.
+- **Paragraph** attrs: `suppressLineNumbers`, `markRevision: BlockRevision | null` (tracked insertion/deletion
+  of the paragraph mark — i.e. tracked split/merge/new/removed paragraphs), `propRevision: ParaPropRevision | null`
+  (tracked paragraph formatting/style change, `before` = previous attrs).
+- **table_row** attr `revision: BlockRevision | null` (tracked row insert/delete).
+- **Mark `format_change`** `{ id, author, date, before: MarkJSON[] }` — tracked run-formatting change.
+- **Mark `run_off`** `{ props: string[] }` — explicit "off" overrides of style-inherited run properties
+  (bold/italic/underline/strike/caps/small_caps/hidden/vert_align). Part of FORMAT_MARKS.
+- **bookmark** attr `kind: 'point'|'start'|'end'` — range bookmarks (REF shows text between start/end).
+- **image / shape** attrs `position: ObjectPosition | null` (absolute floating anchor, Word positionH/V,
+  `behindText`), `distance: WrapDistance | null`; shape gains `rotation`.
+- Shortcuts: Ctrl/Cmd+Shift+V = Paste Formatting on all platforms; Paste Text = Ctrl+Alt+Shift+V
+  (Cmd+Alt+Shift+V); Paste Special = Ctrl+Alt+V (Cmd+Ctrl+V).
+- Ribbon combobox lists are portalled to `<body>` with fixed positioning (never inside overflow containers),
+  and root containers use `overflow: clip` so nothing can scroll the window chrome.

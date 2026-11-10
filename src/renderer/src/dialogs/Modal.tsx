@@ -2,6 +2,7 @@
  * Modal dialog shell (draggable title bar, Esc to close, Enter to submit, focus trap) and form helpers.
  */
 import { useEffect, useRef, useState, type JSX, type ReactNode } from 'react'
+import { createPortal } from 'react-dom'
 import { X } from 'lucide-react'
 import { useUi } from '@renderer/state/ui'
 import { focusEditorSoon } from '@renderer/commands/focus'
@@ -15,23 +16,26 @@ export function closeDialog(): void {
 export function Modal(props: {
   title: string; children: ReactNode; onOk?: () => void | boolean; okLabel?: string; okDisabled?: boolean
   onCancel?: () => void; cancelLabel?: string; width?: number; footer?: ReactNode; modeless?: boolean; className?: string
+  /** Nested dialog (e.g. Page Setup > Line Numbers…): closes itself via onClose instead of the global dialog; portalled to <body>. */
+  onClose?: () => void
 }): JSX.Element {
   const ref = useRef<HTMLDivElement>(null)
   const [offset, setOffset] = useState({ x: 0, y: 0 })
   const drag = useRef<{ x: number; y: number; ox: number; oy: number } | null>(null)
-  const cancel = () => { props.onCancel?.(); closeDialog() }
+  const close = props.onClose ?? closeDialog
+  const cancel = () => { props.onCancel?.(); close() }
   const ok = () => {
     if (props.okDisabled) return
-    if (!props.onOk) return closeDialog()
-    if (props.onOk() !== false) closeDialog()
+    if (!props.onOk) return close()
+    if (props.onOk() !== false) close()
   }
   useEffect(() => {
     const el = ref.current
     const first = el?.querySelector<HTMLElement>('[autofocus], [data-autofocus], .modal-body input:not([type=checkbox]):not([type=radio]), .modal-body select, .modal-body textarea, button.primary')
-    first?.focus()
+    first?.focus({ preventScroll: true })
     if (first instanceof HTMLInputElement) first.select()
   }, [])
-  return <div className={`modal-backdrop ${props.modeless ? 'modeless' : ''}`} onMouseDown={e => { if (e.target === e.currentTarget && !props.modeless) cancel() }}>
+  const tree = <div className={`modal-backdrop ${props.modeless ? 'modeless' : ''} ${props.onClose ? 'nested' : ''}`} onMouseDown={e => { if (e.target === e.currentTarget && !props.modeless) cancel() }}>
     <div ref={ref} className={`modal ${props.className ?? ''}`} role="dialog" aria-modal={!props.modeless} aria-label={props.title}
       style={{ width: props.width ?? 420, transform: `translate(${offset.x}px, ${offset.y}px)` }}
       onKeyDown={e => {
@@ -42,8 +46,8 @@ export function Modal(props: {
           const f = [...(ref.current?.querySelectorAll<HTMLElement>('button:not(:disabled), input:not(:disabled), select:not(:disabled), textarea:not(:disabled), [tabindex="0"]') ?? [])]
           if (f.length) {
             const i = f.indexOf(document.activeElement as HTMLElement)
-            if (e.shiftKey && i <= 0) { e.preventDefault(); f.at(-1)!.focus() }
-            else if (!e.shiftKey && i === f.length - 1) { e.preventDefault(); f[0].focus() }
+            if (e.shiftKey && i <= 0) { e.preventDefault(); f.at(-1)!.focus({ preventScroll: true }) }
+            else if (!e.shiftKey && i === f.length - 1) { e.preventDefault(); f[0].focus({ preventScroll: true }) }
           }
         }
         e.stopPropagation()
@@ -63,6 +67,7 @@ export function Modal(props: {
       </div>
     </div>
   </div>
+  return props.onClose ? createPortal(tree, document.body) : tree
 }
 
 export function Field(props: { label: string; children: ReactNode; inline?: boolean; className?: string }): JSX.Element {

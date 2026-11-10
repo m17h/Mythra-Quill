@@ -1,6 +1,7 @@
 import type { Command } from 'prosemirror-state'
 import { schema } from '../model/schema'
 import { newId } from '../model/document'
+import { nextSequence, parseFieldCode } from './fields'
 import { insertInline } from './insert'
 import { ancestorOfType, paragraphAt } from './query'
 /** Attribute payloads (including JSON imported by tools) are data, never executable markup. */
@@ -36,13 +37,21 @@ export const insertBookmark = (name: string): Command => (state, dispatch) => {
   let exists = false
   state.doc.descendants(n => { if (n.type.name === 'bookmark' && n.attrs.name.toLowerCase() === name.toLowerCase()) exists = true })
   if (exists) throw new Error(`Bookmark already exists: ${name}`)
-  return insertInline(schema.nodes.bookmark.create({ name }))(state, dispatch)
+  if (state.selection.empty) return insertInline(schema.nodes.bookmark.create({ name, kind: 'point' }))(state, dispatch)
+  if (!state.selection.$from.parent.inlineContent || !state.selection.$to.parent.inlineContent) return false
+  if (dispatch) {
+    const { from, to } = state.selection
+    dispatch(state.tr.insert(to, schema.nodes.bookmark.create({ name, kind: 'end' })).insert(from, schema.nodes.bookmark.create({ name, kind: 'start' })))
+  }
+  return true
 }
+export const insertRangeBookmark = insertBookmark
 export const insertCaption = (label: 'Figure' | 'Table' | 'Equation', text: string, position: 'above' | 'below'): Command => (state, dispatch) => {
   const block = ancestorOfType(state, 'table') ?? paragraphAt(state)
   if (!block) return false
-  let number = 1
-  state.doc.nodesBetween(0, position === 'above' ? block.pos : block.pos + block.node.nodeSize, n => { if (n.type.name === 'field' && n.attrs.fieldType === 'SEQ' && n.attrs.instruction === `SEQ ${label}`) number++ })
+  const counters = new Map<string, number>()
+  state.doc.nodesBetween(0, position === 'above' ? block.pos : block.pos + block.node.nodeSize, n => { if (n.type.name === 'field' && n.attrs.fieldType === 'SEQ' && !n.marks.some(m => m.type.name === 'deletion')) nextSequence(parseFieldCode(n.attrs.instruction), counters) })
+  const number = nextSequence(parseFieldCode(`SEQ ${label}`), counters)
   const paragraph = schema.nodes.paragraph.create({ id: newId('p'), styleId: 'Caption' }, [schema.text(`${label} `), schema.nodes.field.create({ fieldType: 'SEQ', instruction: `SEQ ${label}`, result: String(number) }), ...(text ? [schema.text(`: ${text}`)] : [])])
   if (dispatch) dispatch(state.tr.insert(position === 'above' ? block.pos : block.pos + block.node.nodeSize, paragraph))
   return true

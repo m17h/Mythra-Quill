@@ -109,6 +109,19 @@ export function formattingAt(state: EditorState): Formatting {
       case 'char_spacing': run.charSpacing = m.attrs.value; break
     }
   }
+  // Off overrides win over style inheritance and positive marks.
+  for (const prop of (marks.find(m => m.type.name === 'run_off')?.attrs.props ?? []) as string[]) {
+    switch (prop) {
+      case 'bold': run.bold = false; break
+      case 'italic': run.italic = false; break
+      case 'underline': run.underline = 'none'; break
+      case 'strike': run.strike = false; run.doubleStrike = false; break
+      case 'caps': run.caps = false; break
+      case 'small_caps': run.smallCaps = false; break
+      case 'hidden': run.hidden = false; break
+      case 'vert_align': delete run.vertAlign; break
+    }
+  }
   const num = <T>(k: string, fallback: T): T => (attrs[k] ?? fallback) as T
   return {
     ...run, styleId, charStyleId: charStyle ?? null,

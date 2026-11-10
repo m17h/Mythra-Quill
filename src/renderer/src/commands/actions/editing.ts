@@ -7,7 +7,8 @@ import { FORMAT_MARKS, PARAGRAPH_ATTRS } from '@core/model/schema'
 import type { CommandDef } from '../registry'
 import { can, editingState, exec, focusEditor, target } from '../focus'
 import { docCmd, readOnly, uiCmd } from './common'
-import { toast, useUi } from '@renderer/state/ui'
+import { isMac, shortcutLabel, toast, useUi } from '@renderer/state/ui'
+import { pasteAs, readClipboard } from '@renderer/util/clipboard'
 
 /** Native clipboard operation on the focused document editor. */
 function clipboard(op: 'cut' | 'copy' | 'paste'): void {
@@ -15,7 +16,12 @@ function clipboard(op: 'cut' | 'copy' | 'paste'): void {
   try {
     if (op === 'paste') {
       if (document.execCommand('paste')) return
-      void navigator.clipboard.readText().then(t => { if (t) exec(core.insertText(t), true, 'text') }).catch(() => toast('Paste is blocked by the system clipboard. Use Ctrl+V.'))
+      // execCommand('paste') is blocked for scripts: read the clipboard (preload readClipboard, else the web API)
+      // and paste it with source formatting, falling back to picture / text as available.
+      void readClipboard().then(async d => {
+        const ok = d.html ? await pasteAs('html', d) : d.image && !d.text ? await pasteAs('picture', d) : d.text ? await pasteAs('text', d) : false
+        if (!ok) toast(`Nothing to paste, or the clipboard is blocked. Use ${shortcutLabel('Mod+V')}.`)
+      }).catch(() => toast(`Paste is blocked by the system clipboard. Use ${shortcutLabel('Mod+V')}.`))
       return
     }
     if (!document.execCommand(op)) toast(`${op === 'cut' ? 'Cut' : 'Copy'} did not complete.`)
@@ -23,10 +29,7 @@ function clipboard(op: 'cut' | 'copy' | 'paste'): void {
 }
 
 async function pasteText(): Promise<void> {
-  try {
-    const text = await navigator.clipboard.readText()
-    if (text) exec(core.insertText(text), true, 'text')
-  } catch { toast('Could not read the clipboard.') }
+  try { if (!await pasteAs('text')) toast('There is no text on the Clipboard.') } catch { toast('Could not read the clipboard.') }
 }
 
 /** Format painter: copy the formatting at the selection (run marks + paragraph attrs). */
@@ -66,8 +69,10 @@ export function editingCommands(): CommandDef[] {
     { id: 'edit.cut', label: 'Cut', shortcut: 'Mod+X', doc: true, run: () => clipboard('cut'), enabled: () => !readOnly() && !editingState().selection.empty },
     { id: 'edit.copy', label: 'Copy', shortcut: 'Mod+C', doc: true, run: () => clipboard('copy'), enabled: () => !editingState().selection.empty },
     { id: 'edit.paste', label: 'Paste', shortcut: 'Mod+V', doc: true, run: () => clipboard('paste'), enabled: () => !readOnly() },
-    { id: 'edit.pasteText', label: 'Paste Text Only', doc: true, run: pasteText, enabled: () => !readOnly() },
-    { id: 'edit.pasteSpecial', label: 'Paste Special…', doc: true, run: pasteText, enabled: () => !readOnly() },
+    { id: 'edit.pasteText', label: 'Keep Text Only', shortcut: 'Mod+Alt+Shift+V', doc: true, run: pasteText, enabled: () => !readOnly() },
+    { id: 'edit.pasteMerge', label: 'Merge Formatting', doc: true, run: () => pasteAs('merge').then(ok => { if (!ok) toast('There is nothing on the Clipboard to paste.') }), enabled: () => !readOnly() },
+    { id: 'edit.pastePicture', label: 'Picture', doc: true, run: () => pasteAs('picture').then(ok => { if (!ok) toast('There is no picture on the Clipboard.') }), enabled: () => !readOnly() },
+    { id: 'edit.pasteSpecial', label: 'Paste Special…', shortcut: isMac() ? 'Mod+Ctrl+V' : 'Mod+Alt+V', doc: true, run: () => useUi.getState().openDialog({ type: 'pasteSpecial' }), enabled: () => !readOnly() },
     docCmd('edit.delete', 'Delete', () => deleteSelection),
     { id: 'edit.selectAll', label: 'Select All', shortcut: 'Mod+A', run: () => { const { state, dispatch } = target('text'); dispatch(state.tr.setSelection(new AllSelection(state.doc))); focusEditor() } },
     uiCmd('edit.find', 'Find', arg => { useUi.getState().set({ showNavigation: true, ...(typeof arg === 'string' ? { findQuery: arg } : {}) }); setTimeout(() => (document.querySelector('.nav-search input') as HTMLInputElement | null)?.select(), 30) }, { shortcut: 'Mod+F' }),
@@ -76,7 +81,7 @@ export function editingCommands(): CommandDef[] {
     uiCmd('edit.goTo', 'Go To…', () => useUi.getState().openDialog({ type: 'find', tab: 'goTo' }), { shortcut: 'Mod+G' }),
     { id: 'edit.formatPainter', label: 'Format Painter', doc: true, checked: () => Boolean(useUi.getState().painter),
       run: arg => { if (useUi.getState().painter) useUi.getState().set({ painter: null }); else copyFormat(arg === 'sticky') } },
-    { id: 'edit.copyFormat', label: 'Copy Formatting', doc: true, run: () => copyFormat(false) },
-    { id: 'edit.pasteFormat', label: 'Paste Formatting', doc: true, run: () => { if (!pasteFormat()) toast('Copy formatting first (Ctrl+Shift+C).') }, enabled: () => !readOnly() && can(core.setParagraphAttrs({ align: null }), 'text') }
+    { id: 'edit.copyFormat', label: 'Copy Formatting', shortcut: 'Mod+Shift+C', doc: true, run: () => copyFormat(false) },
+    { id: 'edit.pasteFormat', label: 'Paste Formatting', shortcut: 'Mod+Shift+V', doc: true, run: () => { if (!pasteFormat()) toast(`Copy formatting first (${shortcutLabel('Mod+Shift+C')}).`) }, enabled: () => !readOnly() && can(core.setParagraphAttrs({ align: null }), 'text') }
   ]
 }

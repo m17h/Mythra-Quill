@@ -6,12 +6,14 @@ import katex from 'katex'
 import { chartSvg, contrastText, shapeSvg, type ChartAttrs, type ShapeAttrs } from './layout/chart'
 
 const PX = 96 / 72
+/** OMML skewed / linear fractions imported from DOCX. */
+export const KATEX_MACROS: Record<string, string> = { '\\sfrac': '{#1}/{#2}', '\\lfrac': '{#1}/{#2}' }
 
 export function renderEquation(el: HTMLElement, latex: string, display: boolean): void {
   el.classList.add('q-equation')
   el.classList.toggle('q-equation-display', display)
   try {
-    katex.render(latex || '\\square', el, { throwOnError: false, displayMode: display, output: 'htmlAndMathml', strict: 'ignore' })
+    katex.render(latex || '\\square', el, { macros: { ...KATEX_MACROS }, throwOnError: false, displayMode: display, output: 'htmlAndMathml', strict: 'ignore' })
   } catch {
     el.textContent = latex
   }
@@ -22,7 +24,7 @@ export function renderShape(el: HTMLElement, attrs: ShapeAttrs & { width?: numbe
   el.className = `q-shape q-shape-${attrs.kind ?? 'rect'}`
   el.style.width = `${W}px`
   el.style.height = `${H}px`
-  applyWrap(el, attrs.wrap, attrs.align)
+  el.style.transform = (attrs as { rotation?: number }).rotation ? `rotate(${(attrs as { rotation?: number }).rotation}deg)` : ''
   el.innerHTML = shapeSvg(attrs, W, H)
   if (attrs.text && attrs.kind !== 'line' && attrs.kind !== 'arrow') {
     const t = document.createElement('span')
@@ -42,14 +44,65 @@ export function renderChart(el: HTMLElement, attrs: ChartAttrs & { wrap?: string
   el.innerHTML = chartSvg(attrs, W, H)
 }
 
-/** CSS float approximation of Word wrap modes. */
-export function applyWrap(el: HTMLElement, wrap: string | undefined | null, align: string | undefined | null): void {
+export interface WrapDetails {
+  /** ObjectPosition (absolute anchor) or null. */
+  position?: { h?: { align?: string | null; offset?: number; relative?: string }; behindText?: boolean; wrapPolygon?: { points: { kind: string; x: number; y: number }[] } } | null
+  distance?: { top: number; right: number; bottom: number; left: number } | null
+  /** Image data URL (tight/through wrap follows the picture's opaque pixels). */
+  src?: string
+  /** Shape kind (tight/through wrap follows the outline). */
+  kind?: string
+  width?: number | null
+  height?: number | null
+}
+
+/** CSS shape-outside for tight / through wrapping. */
+export function wrapShape(d: WrapDetails): string {
+  const poly = d.position?.wrapPolygon?.points
+  if (poly && poly.length >= 3) return `polygon(${poly.map(p => `${p.x}pt ${p.y}pt`).join(', ')})`
+  if (d.src && /^data:image\/(png|gif|webp|svg)/i.test(d.src)) return `url("${d.src}")`
+  switch (d.kind) {
+    case 'ellipse': return 'ellipse(50% 50%)'
+    case 'triangle': return 'polygon(50% 0, 100% 100%, 0 100%)'
+    case 'roundRect': return 'inset(0 round 12%)'
+    default: return ''
+  }
+}
+
+/**
+ * CSS float approximation of Word wrap modes. Anchored objects (`details.position`) are marked with
+ * data-positioned ("absolute" for behind/in-front text, "float" for wrapping modes); the paginator moves
+ * them to their page position.
+ */
+export function applyWrap(el: HTMLElement, wrap: string | undefined | null, align: string | undefined | null, details: WrapDetails = {}): void {
   el.classList.remove('q-float-left', 'q-float-right', 'q-block-left', 'q-block-center', 'q-block-right', 'q-wrap-behind', 'q-wrap-front')
+  el.style.shapeOutside = ''; el.style.shapeMargin = ''; el.style.shapeImageThreshold = ''; el.style.margin = ''
+  delete el.dataset.positioned
+  el.style.position = ''; el.style.left = ''; el.style.top = ''
   if (!wrap || wrap === 'inline') return
   if (wrap === 'topBottom') { el.classList.add(`q-block-${align === 'center' ? 'center' : align === 'right' ? 'right' : 'left'}`); return }
-  el.classList.add(align === 'right' ? 'q-float-right' : 'q-float-left')
-  if (wrap === 'behind') el.classList.add('q-wrap-behind')
-  if (wrap === 'inFront' || wrap === 'front') el.classList.add('q-wrap-front')
+  const pos = details.position
+  const hAlign = pos?.h?.align ?? align
+  el.classList.add(hAlign === 'right' ? 'q-float-right' : 'q-float-left')
+  const behind = wrap === 'behind' || (!!pos?.behindText && (wrap === 'none' || wrap === 'behind'))
+  if (behind) el.classList.add('q-wrap-behind')
+  if (wrap === 'inFront' || wrap === 'front' || wrap === 'none') el.classList.add('q-wrap-front')
+  const d = details.distance
+  if (wrap === 'square' || wrap === 'tight' || wrap === 'through') {
+    // Word default distance from text: 0 top/bottom, 0.13" (9pt) left/right.
+    const m = d ?? { top: 0, right: 9, bottom: 0, left: 9 }
+    el.style.margin = hAlign === 'right' ? `${m.top}pt 0 ${m.bottom}pt ${m.left}pt` : `${m.top}pt ${m.right}pt ${m.bottom}pt 0`
+    if (wrap !== 'square') {
+      const shape = wrapShape(details)
+      if (shape) {
+        el.style.shapeOutside = shape
+        if (shape.startsWith('url(')) el.style.shapeImageThreshold = '0.5'
+        el.style.shapeMargin = `${Math.max(m.left, m.right)}pt`
+        el.style.margin = `${m.top}pt 0 ${m.bottom}pt 0`
+      }
+    }
+  }
+  if (pos) el.dataset.positioned = wrap === 'behind' || wrap === 'inFront' || wrap === 'front' || wrap === 'none' ? 'absolute' : 'float'
 }
 
 export function applyImageAttrs(img: HTMLImageElement, attrs: Record<string, unknown>): void {

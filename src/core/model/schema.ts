@@ -29,7 +29,11 @@ export interface SectionAttrs {
   pageHeight: number
   orientation: 'portrait' | 'landscape'
   margins: Margins
-  columns: { count: number; space: number; separator: boolean }
+  /**
+   * Text columns. equalWidth (default true) uses count/space; otherwise `cols` gives each column width and the
+   * space after it (points), Word w:cols/w:col.
+   */
+  columns: ColumnsDef
   /** How this section starts relative to the previous one. */
   breakType: 'nextPage' | 'continuous' | 'evenPage' | 'oddPage'
   /** Different first page header/footer. */
@@ -39,7 +43,28 @@ export interface SectionAttrs {
   pageNumberStart: number | null
   pageNumberFormat: 'decimal' | 'lowerRoman' | 'upperRoman' | 'lowerLetter' | 'upperLetter'
   vAlign: 'top' | 'center' | 'bottom' | 'both'
+  /** Line numbering in the margin (Word w:lnNumType), or null when off. */
+  lineNumbers: LineNumbering | null
 }
+export interface ColumnsDef { count: number; space: number; separator: boolean; equalWidth?: boolean; cols?: { width: number; space: number }[] | null }
+export interface LineNumbering { countBy: number; start: number; distance: number; restart: 'continuous' | 'newPage' | 'newSection' }
+/** Tracked change on a block (paragraph mark, table row) rather than on text. */
+export interface BlockRevision { type: 'insert' | 'delete'; id: string; author: string; date: string }
+/** Tracked paragraph-property change: `before` holds the paragraph attrs (excluding id/revisions) prior to the change. */
+export interface ParaPropRevision { id: string; author: string; date: string; before: Record<string, unknown> }
+/**
+ * Absolute anchor of a floating object (Word wp:positionH/positionV). Offsets in points relative to `relative`.
+ * When null, a floating object is placed by `align` beside the anchor paragraph.
+ */
+export interface ObjectPosition {
+  h: { relative: 'page' | 'margin' | 'column' | 'character'; offset: number; align?: 'left' | 'center' | 'right' | null }
+  v: { relative: 'page' | 'margin' | 'paragraph' | 'line'; offset: number; align?: 'top' | 'center' | 'bottom' | null }
+  behindText?: boolean
+  /** Preserved Word wrap polygon for tight/through wrapping (wp:wrapPolygon), points relative to the object. */
+  wrapPolygon?: { edited?: string; points: { kind: 'start' | 'lineTo'; x: number; y: number }[] }
+}
+/** Distance from surrounding text for wrapped objects, points. */
+export interface WrapDistance { top: number; right: number; bottom: number; left: number }
 export interface TabStop { pos: number; align: 'left' | 'center' | 'right' | 'decimal' | 'bar' | 'clear'; leader: 'none' | 'dot' | 'hyphen' | 'underscore' | 'middleDot' }
 export interface CommentDef { id: string; author: string; initials?: string; date: string; text: string; parentId?: string | null; resolved: boolean }
 export interface Watermark { text: string; color: string; layout: 'diagonal' | 'horizontal'; opacity: number; font: string }
@@ -76,7 +101,13 @@ const paragraphAttrs = {
   borders: { default: null },
   direction: { default: null },
   /** { lines: number, type: 'drop' | 'margin' } */
-  dropCap: { default: null }
+  dropCap: { default: null },
+  /** Exclude this paragraph from section line numbering (Word w:suppressLineNumbers). */
+  suppressLineNumbers: { default: null },
+  /** BlockRevision for the paragraph mark (tracked split/merge/insert/delete of whole paragraphs). */
+  markRevision: { default: null },
+  /** ParaPropRevision: tracked change of paragraph formatting/style. */
+  propRevision: { default: null }
 } as const
 export type ParagraphAttrName = keyof typeof paragraphAttrs
 export const PARAGRAPH_ATTRS = Object.keys(paragraphAttrs) as ParagraphAttrName[]
@@ -133,7 +164,8 @@ const nodes: Record<string, NodeSpec> = {
       id: { default: null }, pageWidth: { default: 612 }, pageHeight: { default: 792 }, orientation: { default: 'portrait' },
       margins: { default: { top: 72, right: 72, bottom: 72, left: 72, header: 36, footer: 36, gutter: 0 } },
       columns: { default: { count: 1, space: 36, separator: false } }, breakType: { default: 'nextPage' }, titlePage: { default: false },
-      headers: { default: {} }, footers: { default: {} }, pageNumberStart: { default: null }, pageNumberFormat: { default: 'decimal' }, vAlign: { default: 'top' }
+      headers: { default: {} }, footers: { default: {} }, pageNumberStart: { default: null }, pageNumberFormat: { default: 'decimal' }, vAlign: { default: 'top' },
+      lineNumbers: { default: null }
     },
     parseDOM: [{ tag: 'section[data-section]', getAttrs: el => { try { return JSON.parse((el as unknown as El).getAttribute('data-section') || '{}') } catch { return {} } } }],
     toDOM: node => ['section', { 'data-section': JSON.stringify({ ...node.attrs, headers: {}, footers: {} }), class: 'q-section' }, 0]
@@ -170,7 +202,8 @@ const nodes: Record<string, NodeSpec> = {
   table_row: {
     content: 'table_cell*',
     tableRole: 'row',
-    attrs: { height: { default: null }, heightRule: { default: 'auto' }, header: { default: false }, cantSplit: { default: false } },
+    /** revision: BlockRevision for tracked row insertion/deletion. */
+    attrs: { height: { default: null }, heightRule: { default: 'auto' }, header: { default: false }, cantSplit: { default: false }, revision: { default: null } },
     parseDOM: [{ tag: 'tr', getAttrs: el => ({ header: (el as unknown as El).parentElement?.tagName === 'THEAD' }) }],
     toDOM: node => ['tr', node.attrs.height ? { style: `height:${node.attrs.height}pt` } : {}, 0]
   },
@@ -232,14 +265,14 @@ const nodes: Record<string, NodeSpec> = {
      * src: data: URL (images are embedded). width/height in points.
      * wrap 'inline' flows with text; other values float (approximated with CSS float/positioning).
      */
-    attrs: { id: { default: null }, src: { default: '' }, alt: { default: '' }, title: { default: '' }, width: { default: null }, height: { default: null }, wrap: { default: 'inline' }, align: { default: null }, rotation: { default: 0 }, border: { default: null }, crop: { default: null } },
+    attrs: { id: { default: null }, src: { default: '' }, alt: { default: '' }, title: { default: '' }, width: { default: null }, height: { default: null }, wrap: { default: 'inline' }, align: { default: null }, rotation: { default: 0 }, border: { default: null }, crop: { default: null }, position: { default: null }, distance: { default: null } },
     parseDOM: [{ tag: 'img[src]', getAttrs: el => { const e = el as unknown as El; return { src: e.getAttribute('src') ?? '', alt: e.getAttribute('alt') ?? '', title: e.getAttribute('title') ?? '', width: pt(e.style.width) ?? (e.getAttribute('width') ? Number(e.getAttribute('width')) * 0.75 : null), height: pt(e.style.height) ?? (e.getAttribute('height') ? Number(e.getAttribute('height')) * 0.75 : null) } } }],
     toDOM: node => ['img', { src: node.attrs.src, alt: node.attrs.alt, title: node.attrs.title || null, style: [node.attrs.width ? `width:${node.attrs.width}pt` : '', node.attrs.height ? `height:${node.attrs.height}pt` : ''].filter(Boolean).join(';') || null }]
   },
   shape: {
     inline: true, group: 'inline', atom: true, draggable: true,
     /** kind: rect | roundRect | ellipse | line | arrow | triangle | textBox. Sizes in points. */
-    attrs: { id: { default: null }, kind: { default: 'rect' }, width: { default: 144 }, height: { default: 72 }, fill: { default: '#156082' }, stroke: { default: '#0e2841' }, strokeWidth: { default: 1 }, text: { default: '' }, wrap: { default: 'inline' }, align: { default: null } },
+    attrs: { id: { default: null }, kind: { default: 'rect' }, width: { default: 144 }, height: { default: 72 }, fill: { default: '#156082' }, stroke: { default: '#0e2841' }, strokeWidth: { default: 1 }, text: { default: '' }, wrap: { default: 'inline' }, align: { default: null }, rotation: { default: 0 }, position: { default: null }, distance: { default: null } },
     parseDOM: [{ tag: 'span.q-shape', getAttrs: el => { try { return JSON.parse((el as unknown as El).getAttribute('data-shape') || '{}') } catch { return {} } } }],
     toDOM: node => ['span', { class: 'q-shape', 'data-shape': JSON.stringify(node.attrs) }, node.attrs.text]
   },
@@ -269,9 +302,13 @@ const nodes: Record<string, NodeSpec> = {
   },
   bookmark: {
     inline: true, group: 'inline', atom: true, selectable: false,
-    attrs: { name: { default: '' } },
-    parseDOM: [{ tag: 'a[data-bookmark]', getAttrs: el => ({ name: (el as unknown as El).getAttribute('data-bookmark') }) }],
-    toDOM: node => ['a', { 'data-bookmark': node.attrs.name, id: node.attrs.name, class: 'q-bookmark' }]
+    /**
+     * kind: 'point' (collapsed) or 'start'/'end' pair delimiting a range with the same name (Word bookmarkStart/End).
+     * REF fields show the text between start and end.
+     */
+    attrs: { name: { default: '' }, kind: { default: 'point' } },
+    parseDOM: [{ tag: 'a[data-bookmark]', getAttrs: el => ({ name: (el as unknown as El).getAttribute('data-bookmark'), kind: (el as unknown as El).getAttribute('data-kind') || 'point' }) }],
+    toDOM: node => ['a', { 'data-bookmark': node.attrs.name, 'data-kind': node.attrs.kind, ...(node.attrs.kind === 'end' ? {} : { id: node.attrs.name }), class: 'q-bookmark' }]
   },
   equation: {
     inline: true, group: 'inline', atom: true, selectable: true,
@@ -319,6 +356,27 @@ const marks: Record<string, MarkSpec> = {
     excludes: 'insertion',
     parseDOM: [{ tag: 'del', getAttrs: el => ({ id: (el as unknown as El).getAttribute('data-id') ?? '', author: (el as unknown as El).getAttribute('data-author') ?? '', date: (el as unknown as El).getAttribute('datetime') ?? '' }) }],
     toDOM: mark => ['del', { 'data-id': mark.attrs.id, 'data-author': mark.attrs.author, datetime: mark.attrs.date, class: 'q-del' }, 0]
+  },
+  /**
+   * Tracked formatting change: `before` is the list of format marks (JSON) the text had before the change.
+   * Accept = drop this mark; reject = restore `before` on the range.
+   */
+  format_change: {
+    attrs: { id: { default: '' }, author: { default: '' }, date: { default: '' }, before: { default: [] } },
+    inclusive: false,
+    excludes: '',
+    parseDOM: [{ tag: 'span[data-format-change]', getAttrs: el => { try { return JSON.parse((el as unknown as El).getAttribute('data-format-change') || '{}') } catch { return {} } } }],
+    toDOM: mark => ['span', { 'data-format-change': JSON.stringify(mark.attrs), class: 'q-fmt-change' }, 0]
+  },
+  /**
+   * Explicit "off" overrides of inherited run properties (Word <w:b w:val="0"/> etc.).
+   * props: subset of ['bold','italic','underline','strike','caps','small_caps','hidden','vert_align'] forced off even when
+   * the paragraph/character style turns them on. A positive mark of the same name wins over its off entry.
+   */
+  run_off: {
+    attrs: { props: { default: [] } },
+    parseDOM: [{ tag: 'span[data-run-off]', getAttrs: el => ({ props: ((el as unknown as El).getAttribute('data-run-off') || '').split(',').filter(Boolean) }) }],
+    toDOM: mark => ['span', { 'data-run-off': (mark.attrs.props as string[]).join(','), class: 'q-run-off' }, 0]
   },
   char_style: {
     attrs: { styleId: { default: '' } },
@@ -389,6 +447,6 @@ export type QuillSchema = typeof schema
 /** Every mark name, for tools and serialisers. */
 export const MARK_NAMES = Object.keys(marks)
 /** Marks that carry formatting (cleared by "Clear Formatting"); excludes annotations/revisions/links. */
-export const FORMAT_MARKS = ['char_style', 'bold', 'italic', 'underline', 'strike', 'vert_align', 'font_family', 'font_size', 'text_color', 'highlight', 'caps', 'small_caps', 'hidden', 'char_spacing']
+export const FORMAT_MARKS = ['run_off', 'char_style', 'bold', 'italic', 'underline', 'strike', 'vert_align', 'font_family', 'font_size', 'text_color', 'highlight', 'caps', 'small_caps', 'hidden', 'char_spacing']
 export const isFormatMark = (m: Mark): boolean => FORMAT_MARKS.includes(m.type.name)
 export type { PMNode }

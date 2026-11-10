@@ -11,7 +11,7 @@ export function resolveApproval(id: string, approved: boolean): void {
 export function cancelApprovals(): void { for (const id of waiters.keys()) resolveApproval(id, false) }
 export function needsApproval(tool: string, args: Record<string, unknown>): boolean {
   // A model's `confirmed` argument is NEVER a substitute for the real user's renderer decision.
-  if (['delete_blocks', 'create_new_document', 'edit_block', 'replace_text'].includes(tool)) return true
+  if (['sort', 'delete_blocks', 'create_new_document', 'edit_block', 'replace_text'].includes(tool)) return true
   if (tool === 'track_changes' && ['accept', 'reject'].includes(String(args.action))) return true
   if (tool === 'table_operation' && ['set_cell', 'delete_row', 'delete_column', 'delete_table', 'merge'].includes(String(args.action))) return true
   if (['comments', 'notes', 'manage_styles', 'insert_object'].includes(tool) && args.action === 'delete') return true

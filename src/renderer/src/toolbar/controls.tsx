@@ -2,7 +2,8 @@
  * Ribbon building blocks: buttons, split buttons, dropdowns, colour pickers, comboboxes, spinners,
  * groups with dialog launchers. Same design language as Cellar's toolbar/controls.tsx.
  */
-import { useEffect, useRef, useState, type ComponentType, type JSX, type ReactNode } from 'react'
+import { useEffect, useLayoutEffect, useRef, useState, type ComponentType, type CSSProperties, type JSX, type ReactNode } from 'react'
+import { createPortal } from 'react-dom'
 import { ChevronDown, SquareArrowOutDownRight } from 'lucide-react'
 import { getCommand, isChecked, isEnabled, run } from '@renderer/commands/registry'
 import { focusEditor } from '@renderer/commands/focus'
@@ -95,14 +96,46 @@ export function RCombo(props: { value: string; options: string[]; width: number;
   const ref = useRef<HTMLDivElement>(null)
   const listRef = useRef<HTMLUListElement>(null)
   useEffect(() => { if (!focused) setText(props.value) }, [props.value, focused])
-  useEffect(() => {
-    if (!open) return
-    const h = (e: MouseEvent) => { if (!ref.current?.contains(e.target as Node)) setOpen(false) }
+  const [pos, setPos] = useState<CSSProperties | null>(null)
+  // The list is portalled to <body> with fixed positioning so the ribbon (overflow: hidden/auto) neither
+  // clips it nor scrolls to reveal it. Reposition on open, resize and any scroll; close if the anchor leaves view.
+  useLayoutEffect(() => {
+    if (!open) { setPos(null); return }
+    const place = () => {
+      const r = ref.current?.getBoundingClientRect()
+      if (!r || r.width === 0) { setOpen(false); return }
+      // Anchor scrolled out of the (horizontally scrolling) ribbon: close rather than float detached.
+      const clip = ref.current?.closest('.ribbon-body')?.getBoundingClientRect()
+      if (clip && clip.width > 0 && (r.right < clip.left + 4 || r.left > clip.right - 4)) { setOpen(false); return }
+      const below = window.innerHeight - r.bottom - 8, above = r.top - 8
+      const up = below < 200 && above > below
+      const maxHeight = Math.max(80, Math.min(360, up ? above : below))
+      const left = Math.max(4, Math.min(r.left, window.innerWidth - Math.max(r.width, 180) - 4))
+      const maxWidth = window.innerWidth - left - 4
+      setPos(up ? { left, bottom: window.innerHeight - r.top + 2, minWidth: r.width, maxHeight, maxWidth } : { left, top: r.bottom + 2, minWidth: r.width, maxHeight, maxWidth })
+    }
+    place()
+    const h = (e: MouseEvent) => { const t = e.target as Node; if (!ref.current?.contains(t) && !listRef.current?.contains(t)) setOpen(false) }
+    const onScroll = (e: Event) => { if (!listRef.current?.contains(e.target as Node)) place() }
     window.addEventListener('mousedown', h)
-    const i = props.options.indexOf(props.value)
-    requestAnimationFrame(() => (listRef.current?.children[Math.max(0, i)] as HTMLElement | undefined)?.scrollIntoView({ block: 'center' }))
-    return () => window.removeEventListener('mousedown', h)
+    window.addEventListener('resize', place)
+    window.addEventListener('scroll', onScroll, true)
+    return () => { window.removeEventListener('mousedown', h); window.removeEventListener('resize', place); window.removeEventListener('scroll', onScroll, true) }
   }, [open])
+  // Centre the current value inside the list only (never scrollIntoView: it also scrolls the ribbon/page).
+  useEffect(() => {
+    if (!open || !pos) return
+    const list = listRef.current; if (!list) return
+    const item = list.querySelector<HTMLElement>('li.active')
+    if (item) list.scrollTop = Math.max(0, item.offsetTop - (list.clientHeight - item.offsetHeight) / 2)
+  }, [open, pos !== null])
+  useEffect(() => {
+    if (!open || hi < 0) return
+    const list = listRef.current, item = list?.querySelector<HTMLElement>('li.hi')
+    if (!list || !item) return
+    if (item.offsetTop < list.scrollTop) list.scrollTop = item.offsetTop
+    else if (item.offsetTop + item.offsetHeight > list.scrollTop + list.clientHeight) list.scrollTop = item.offsetTop + item.offsetHeight - list.clientHeight
+  }, [hi, open])
   const filtered = focused && text && text !== props.value ? props.options.filter(o => o.toLowerCase().startsWith(text.toLowerCase())) : props.options
   const commit = (v: string) => { setOpen(false); if (v.trim()) props.onCommit(v.trim()); focusEditor() }
   return <div className={`rb-combo ${props.disabled ? 'disabled' : ''}`} style={{ width: props.width }} ref={ref}>
@@ -118,11 +151,11 @@ export function RCombo(props: { value: string; options: string[]; width: number;
         else if (e.key === 'ArrowUp') { e.preventDefault(); setHi(h => Math.max(0, h - 1)) }
       }} />
     <button type="button" className="rb-combo-arrow" tabIndex={-1} aria-label={`${props.label} list`} disabled={props.disabled} onMouseDown={keepFocus} onClick={() => setOpen(o => !o)}><ChevronDown size={10} /></button>
-    {open && <ul className="rb-combo-list" role="listbox" ref={listRef}>
+    {open && pos && createPortal(<ul className="rb-combo-list" role="listbox" ref={listRef} style={pos} onMouseDown={keepFocus}>
       {props.recent?.length && !(focused && text !== props.value) ? <><li className="rb-combo-heading" aria-hidden="true">Recently Used</li>{props.recent.map(o => <li key={`r-${o}`} role="option" aria-selected={false} style={props.fontPreview ? { fontFamily: `"${o}"` } : undefined} onMouseDown={e => { e.preventDefault(); commit(o) }}>{o}</li>)}<li className="rb-combo-heading" aria-hidden="true">All Fonts</li></> : null}
       {filtered.map((o, i) => <li key={o} role="option" aria-selected={o === props.value} className={`${o === props.value ? 'active' : ''} ${i === hi ? 'hi' : ''}`} style={props.fontPreview ? { fontFamily: `"${o}"` } : undefined} onMouseEnter={() => setHi(i)} onMouseDown={e => { e.preventDefault(); commit(o) }}>{o}</li>)}
       {!filtered.length && <li className="rb-combo-heading">No matches — press Enter to use "{text}"</li>}
-    </ul>}
+    </ul>, document.body)}
   </div>
 }
 

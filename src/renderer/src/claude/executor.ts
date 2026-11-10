@@ -15,7 +15,7 @@ export function toolContext(): ToolContext {
     getState: () => useDoc.getState().state,
     dispatch: tr => useDoc.getState().dispatch(tr),
     replaceDocument: doc => { replacingFromTool = true; try { useDoc.getState().setDocument(doc, null) } finally { replacingFromTool = false } },
-    dirty: s.dirty, filePath: s.filePath, layout: s.layout ?? undefined
+    dirty: s.dirty, filePath: s.filePath, fileName: s.filePath ?? documentTitle(s), layout: s.layout ?? undefined
   }
 }
 

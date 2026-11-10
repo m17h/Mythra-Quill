@@ -9,7 +9,8 @@ import { can, docState, exec } from '../focus'
 import { dialogCmd, docCmd, readOnly, selectRange, uiCmd } from './common'
 import { setStyleParts } from './formatting'
 import { useDoc, documentTitle } from '@renderer/state/doc'
-import { toast } from '@renderer/state/ui'
+import { toast, useUi } from '@renderer/state/ui'
+import { lineNumberMode, presetColumns, presetOf, textWidthOf, withLineNumberMode, type ColumnPreset, type LineNumberMode } from '@renderer/dialogs/columnsModel'
 
 const section = (): SectionAttrs | null => (core.sectionAt(docState())?.node.attrs as SectionAttrs | undefined) ?? null
 
@@ -102,7 +103,10 @@ export function findToc(): { id: string; pos: number } | null {
 
 export function fieldContext(): core.FieldContext {
   const { layout } = useDoc.getState()
-  return { numPages: layout?.pageCount, fileName: documentTitle(), now: new Date() }
+  return {
+    numPages: layout?.pageCount, fileName: documentTitle(), now: new Date(),
+    ...(layout ? { pageOfPos: (pos: number) => layout.pageOfPos(pos), ...(layout.displayPageOfPos ? { displayPageOfPos: layout.displayPageOfPos } : {}) } : {})
+  } as core.FieldContext
 }
 
 export function layoutCommands(): CommandDef[] {
@@ -116,6 +120,22 @@ export function layoutCommands(): CommandDef[] {
     dialogCmd('file.pageSetup', 'Page Setup…', { type: 'pageSetup', tab: 'margins' }),
     dialogCmd('file.properties', 'Properties…', { type: 'properties' }),
     docCmd('layout.columnsCount', 'Columns', arg => columnsCommand(Number(arg) || 1), { checked: () => (section()?.columns.count ?? 1) > 1 }),
+    docCmd('layout.columnsPreset', 'Columns', arg => (s, d) => {
+      const p = String(arg) as ColumnPreset
+      const sec = core.sectionAt(s)
+      if (!sec || !['one', 'two', 'three', 'left', 'right'].includes(p)) return false
+      return core.setColumns(presetColumns(p, textWidthOf(sec.node.attrs as SectionAttrs)), 'section')(s, d)
+    }, { checked: () => currentColumnPreset() !== 'one' }),
+    docCmd('layout.lineNumbers', 'Line Numbers', arg => (s, d) => {
+      const sec = core.sectionAt(s)
+      if (!sec) return false
+      return core.setLineNumbers(withLineNumberMode((sec.node.attrs as SectionAttrs).lineNumbers, String(arg ?? 'none') as LineNumberMode), 'section')(s, d)
+    }, { checked: () => lineNumberMode(section()?.lineNumbers) !== 'none' }),
+    docCmd('layout.suppressLineNumbers', 'Suppress for Current Paragraph', () => (s, d) => core.suppressLineNumbers(!core.paragraphAt(s)?.node.attrs.suppressLineNumbers)(s, d), { checked: () => Boolean(core.paragraphAt(docState())?.node.attrs.suppressLineNumbers) }),
+    dialogCmd('layout.lineNumberOptions', 'Line Numbering Options…', { type: 'pageSetup', tab: 'layout' }),
+    dialogCmd('layout.lineNumbersDialog', 'Line Numbers…', { type: 'lineNumbers' }),
+    docCmd('layout.vAlign', 'Vertical Alignment', arg => core.setSectionVAlign((['top', 'center', 'bottom', 'both'].includes(String(arg)) ? arg : 'top') as SectionAttrs['vAlign'], 'section')),
+    { id: 'format.sort', label: 'Sort…', doc: true, run: () => useUi.getState().openDialog({ type: 'sort' }), enabled: () => !readOnly() && (core.isInTable(docState()) || core.selectedParagraphs(docState()).length > 0) },
     docCmd('design.styleSet', 'Style Set', arg => styleSetCommand(String(arg))),
     docCmd('design.paragraphSpacing', 'Paragraph Spacing', arg => {
       const p = SPACING_PRESETS[String(arg)]
@@ -126,7 +146,8 @@ export function layoutCommands(): CommandDef[] {
     docCmd('design.watermarkPreset', 'Watermark', arg => core.setSettings({ watermark: { text: String(arg ?? 'DRAFT'), color: '#c0c0c0', layout: 'diagonal', opacity: 0.5, font: 'Calibri' } })),
     docCmd('design.removeWatermark', 'Remove Watermark', () => core.setSettings({ watermark: null })),
     // References
-    docCmd('references.updateToc', 'Update Table', () => (s, d) => core.updateToc(useDoc.getState().layout?.pageOfPos.bind(useDoc.getState().layout))(s, d)),
+    docCmd('references.updateToc', 'Update Table', () => (s, d) => { const l = useDoc.getState().layout; return core.updateToc(l ? (pos: number) => l.pageOfPos(pos) : undefined, l?.displayPageOfPos)(s, d) }),
+    dialogCmd('references.crossReference', 'Cross-reference…', { type: 'crossReference' }, { enabled: () => !readOnly() && can(core.insertText('x')) }),
     { id: 'references.removeToc', label: 'Remove Table of Contents', doc: true, run: () => { const t = findToc(); if (t) exec(core.deleteBlocks([t.id])) }, enabled: () => !readOnly() && findToc() !== null && can(core.deleteBlocks([findToc()!.id])) },
     uiCmd('references.nextFootnote', 'Next Footnote', () => { noteNear(1) }),
     uiCmd('references.previousFootnote', 'Previous Footnote', () => { noteNear(-1) }),
@@ -134,6 +155,12 @@ export function layoutCommands(): CommandDef[] {
     docCmd('references.updateFields', 'Update Fields', () => (s, d) => core.updateFields(fieldContext())(s, d), { shortcut: 'F9' }),
     { id: 'references.markEntry', label: 'Mark Heading for TOC', doc: true, run: arg => { exec(core.setParagraphAttrs({ outlineLevel: typeof arg === 'number' ? arg : null })) }, enabled: () => !readOnly() && core.paragraphAt(docState()) !== null }
   ]
+}
+
+/** Which Columns preset the current section matches (null for custom layouts). */
+export function currentColumnPreset(): ColumnPreset | null {
+  const s = section()
+  return s ? presetOf(s.columns, textWidthOf(s)) : 'one'
 }
 
 export function hasWatermark(): boolean { return Boolean((docAttrs(docState().doc).settings as unknown as Record<string, unknown>).watermark) }

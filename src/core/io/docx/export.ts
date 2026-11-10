@@ -1,9 +1,12 @@
 ﻿import JSZip from 'jszip'
 import type { Node as PMNode, Mark } from 'prosemirror-model'
 import { schema } from '../../model/schema'
-import { blocksFromJSON, docAttrs, paragraphText } from '../../model/document'
+import { blocksFromJSON, docAttrs } from '../../model/document'
 import { tag, esc, w, xml, wrap, orderedXml } from './xml'
-import { writePara, writeRun, writeBorders, rgb, type Props } from './properties'
+import { drawing, shapeXml, SHAPE_URI } from './drawing'
+import { chartXml, chartWorkbook } from './charts'
+import { latexToOmml } from './math'
+import { revisionAttrs, writePara, writeRun, writeBorders, rgb, type Props } from './properties'
 const REL = 'http://schemas.openxmlformats.org/officeDocument/2006/relationships/'
 const CT = 'application/vnd.openxmlformats-officedocument.wordprocessingml.'
 interface Relationship { id: string; type: string; target: string; external?: boolean }
@@ -11,7 +14,8 @@ export async function exportDocx(doc: PMNode): Promise<Uint8Array> {
   doc.check()
   const zip = new JSZip(), attrs = docAttrs(doc), types = new Map<string, string>(), relationships = new Map<string, Relationship[]>(), nums = new Map(attrs.numbering.map((n, i) => [n.id, i + 1]))
   const comments = new Map(attrs.comments.map((c, i) => [c.id, i])), noteLists: Record<string, { id: number; content: PMNode[] }[]> = { footnote: [], endnote: [] }
-  let imageId = 0, bookmarkId = 0, shapeId = 0, headerId = 0
+  let imageId = 0, bookmarkId = 0, shapeId = 0, headerId = 0, chartId = 0, drawingId = 0
+  const pending: Promise<void>[] = [], bookmarkRanges = new Map<string, number>()
   const commentTotals = new Map<string, Map<string, number>>(), commentSeen = new Map<string, Map<string, number>>()
   const countComments = (parent: PMNode, part: string) => {
     const counts = commentTotals.get(part) ?? new Map<string, number>()
@@ -26,13 +30,19 @@ export async function exportDocx(doc: PMNode): Promise<Uint8Array> {
   const textRun = (text: string, props = '', deleted = false) => run(tag(deleted ? 'w:delText' : 'w:t', { 'xml:space': 'preserve' }, esc(text)), props)
   function markProps(marks: readonly Mark[]): string {
     const p: Props = {}; let extra = ''
+    for (const m of marks) if (m.type.name === 'run_off') for (const prop of m.attrs.props as string[]) {
+      const key = ({ bold: 'bold', italic: 'italic', strike: 'strike', caps: 'caps', small_caps: 'smallCaps', hidden: 'hidden', underline: 'underline', vert_align: 'vertAlign' } as Props)[prop]
+      if (key) p[key] = prop === 'underline' ? 'none' : prop === 'vert_align' ? 'baseline' : false
+      if (prop === 'strike') p.doubleStrike = false
+    }
     for (const m of marks) switch (m.type.name) {
       case 'bold': p.bold = true; break; case 'italic': p.italic = true; break; case 'caps': p.caps = true; break; case 'small_caps': p.smallCaps = true; break; case 'hidden': p.hidden = true; break
       case 'font_family': p.fontFamily = m.attrs.name; break; case 'font_size': p.fontSize = m.attrs.size; break; case 'text_color': p.color = m.attrs.color; break; case 'highlight': p.highlight = m.attrs.color; break; case 'char_spacing': p.charSpacing = m.attrs.value; break; case 'vert_align': p.vertAlign = m.attrs.value; break
-      case 'underline': extra += tag('w:u', { 'w:val': m.attrs.style, 'w:color': m.attrs.color ? rgb(m.attrs.color) : undefined }); break
+      case 'underline': delete p.underline; extra += tag('w:u', { 'w:val': m.attrs.style, 'w:color': m.attrs.color ? rgb(m.attrs.color) : undefined }); break
       case 'strike': p[m.attrs.double ? 'doubleStrike' : 'strike'] = true; break
       case 'char_style': extra += w('rStyle', m.attrs.styleId); break
     }
+    for (const m of marks) if (m.type.name === 'format_change') extra += tag('w:rPrChange', revisionAttrs(m.attrs), tag('w:rPr', {}, markProps((m.attrs.before ?? []).filter((m: Props) => m.type !== 'format_change').map((m: Props) => schema.markFromJSON(m)))))
     return extra + writeRun(p)
   }
   function field(instruction: string, result: string, props = ''): string { return run(tag('w:fldChar', { 'w:fldCharType': 'begin' })) + run(tag('w:instrText', { 'xml:space': 'preserve' }, esc(' ' + instruction + ' '))) + run(tag('w:fldChar', { 'w:fldCharType': 'separate' })) + textRun(result, props) + run(tag('w:fldChar', { 'w:fldCharType': 'end' })) }
@@ -43,12 +53,7 @@ export async function exportDocx(doc: PMNode): Promise<Uint8Array> {
     const filename = `image${id}.${ext}`; zip.file('word/media/' + filename, match[2], { base64: true }); types.set('/word/media/' + filename, mime)
     const rid = rel(part, 'image', 'media/' + filename), cx = Math.max(1, Math.round((a.width ?? 144) * 12700)), cy = Math.max(1, Math.round((a.height ?? 108) * 12700))
     const pic = tag('pic:pic', {}, tag('pic:nvPicPr', {}, tag('pic:cNvPr', { id: 0, name: filename, descr: a.alt }) + tag('pic:cNvPicPr')) + tag('pic:blipFill', {}, tag('a:blip', { 'r:embed': rid }) + (a.crop ? tag('a:srcRect', Object.fromEntries(Object.entries(a.crop).map(([k, v]) => [({ top: 't', right: 'r', bottom: 'b', left: 'l' } as Props)[k] ?? k, Math.round(Number(v) * 1000)]))) : '') + tag('a:stretch', {}, tag('a:fillRect'))) + tag('pic:spPr', {}, tag('a:xfrm', { rot: Math.round((a.rotation ?? 0) * 60000) }, tag('a:off', { x: 0, y: 0 }) + tag('a:ext', { cx, cy })) + tag('a:prstGeom', { prst: 'rect' }, tag('a:avLst')) + (a.border ? tag('a:ln', { w: Math.round((a.border.width ?? .75) * 12700) }, tag('a:solidFill', {}, tag('a:srgbClr', { val: rgb(a.border.color ?? '#000000') })) + tag('a:prstDash', { val: ({ dashed: 'dash', dotted: 'dot' } as Props)[a.border.style] ?? 'solid' })) : '')))
-    const common = tag('wp:extent', { cx, cy }) + tag('wp:effectExtent', { l: 0, t: 0, r: 0, b: 0 })
-    const graphic = tag('wp:docPr', { id, name: filename, descr: a.alt, title: a.title }) + tag('wp:cNvGraphicFramePr', {}, tag('a:graphicFrameLocks', { noChangeAspect: 1 })) + tag('a:graphic', {}, tag('a:graphicData', { uri: 'http://schemas.openxmlformats.org/drawingml/2006/picture' }, pic))
-    if (!a.wrap || a.wrap === 'inline') return run(tag('w:drawing', {}, tag('wp:inline', { distT: 0, distB: 0, distL: 0, distR: 0 }, common + graphic)))
-    const polygon = tag('wp:wrapPolygon', { edited: 0 }, tag('wp:start', { x: 0, y: 0 }) + tag('wp:lineTo', { x: 21600, y: 0 }) + tag('wp:lineTo', { x: 21600, y: 21600 }) + tag('wp:lineTo', { x: 0, y: 21600 }) + tag('wp:lineTo', { x: 0, y: 0 }))
-    const wrapping = ['tight', 'through'].includes(a.wrap) ? tag(a.wrap === 'tight' ? 'wp:wrapTight' : 'wp:wrapThrough', { wrapText: 'bothSides' }, polygon) : a.wrap === 'square' ? tag('wp:wrapSquare', { wrapText: 'bothSides' }) : ['topAndBottom', 'topBottom'].includes(a.wrap) ? tag('wp:wrapTopAndBottom') : tag('wp:wrapNone')
-    return run(tag('w:drawing', {}, tag('wp:anchor', { distT: 0, distB: 0, distL: 114300, distR: 114300, simplePos: 0, relativeHeight: id, behindDoc: a.wrap === 'behind' ? 1 : 0, locked: 0, layoutInCell: 1, allowOverlap: 1 }, tag('wp:simplePos', { x: 0, y: 0 }) + tag('wp:positionH', { relativeFrom: 'column' }, tag('wp:align', {}, esc(a.align ?? 'left'))) + tag('wp:positionV', { relativeFrom: 'paragraph' }, tag('wp:posOffset', {}, '0')) + common + wrapping + graphic)))
+    return run(drawing({ ...a, width: cx / 12700, height: cy / 12700 }, ++drawingId, filename, 'http://schemas.openxmlformats.org/drawingml/2006/picture', pic))
   }
   function inline(n: PMNode, part: string): string {
     const a = n.attrs, props = markProps(n.marks), deleted = n.marks.some(m => m.type.name === 'deletion'); let out = ''
@@ -57,12 +62,16 @@ export async function exportDocx(doc: PMNode): Promise<Uint8Array> {
       case 'tab': out = run(tag('w:tab'), props); break
       case 'hard_break': out = run(tag('w:br', { 'w:type': a.type === 'column' ? 'column' : 'textWrapping' }), props); break
       case 'field': out = field(a.instruction || a.fieldType, a.result ?? '', props); break
-      case 'bookmark': { const id = bookmarkId++; out = tag('w:bookmarkStart', { 'w:id': id, 'w:name': a.name }) + tag('w:bookmarkEnd', { 'w:id': id }); break }
+      case 'bookmark': {
+        if (a.kind === 'end') { const id = bookmarkRanges.get(part + ':' + a.name); if (id != null) { out = tag('w:bookmarkEnd', { 'w:id': id }); bookmarkRanges.delete(part + ':' + a.name) } }
+        else { const id = bookmarkId++; out = tag('w:bookmarkStart', { 'w:id': id, 'w:name': a.name }); if (a.kind === 'start') bookmarkRanges.set(part + ':' + a.name, id); else out += tag('w:bookmarkEnd', { 'w:id': id }) }
+        break
+      }
       case 'footnote': { const kind = a.kind === 'endnote' ? 'endnote' : 'footnote', list = noteLists[kind], id = list.length + 1; list.push({ id, content: blocksFromJSON(a.content) }); out = run(tag(`w:${kind}Reference`, { 'w:id': id }), w('rStyle', 'FootnoteReference')); break }
       case 'image': out = image(n, part); break
-      case 'equation': out = tag('m:oMath', {}, tag('m:r', {}, tag('m:t', {}, esc(a.latex)))); break
-      case 'shape': { const id = ++shapeId; const kind = a.kind === 'ellipse' ? 'v:oval' : a.kind === 'line' || a.kind === 'arrow' ? 'v:line' : a.kind === 'roundRect' ? 'v:roundrect' : 'v:rect'; out = run(tag('w:pict', {}, tag(kind, { id: `quillShape${id}`, style: `width:${a.width}pt;height:${a.height}pt`, fillcolor: a.fill, strokecolor: a.stroke, strokeweight: `${a.strokeWidth}pt`, 'o:allowincell': 't' }, a.text ? tag('v:textbox', {}, tag('w:txbxContent', {}, tag('w:p', {}, textRun(a.text)))) : ''))); break }
-      case 'chart': out = chartFallback(n, part); break
+      case 'equation': out = latexToOmml(a.latex, a.display); break
+      case 'shape': out = run(drawing(a, ++drawingId, 'Shape', SHAPE_URI, shapeXml(a))); break
+      case 'chart': out = chart(n, part); break
     }
     const link = n.marks.find(m => m.type.name === 'link')
     if (link) { const href = String(link.attrs.href); out = tag('w:hyperlink', href.startsWith('#') ? { 'w:anchor': href.slice(1) } : { 'r:id': rel(part, 'hyperlink', href, true), 'w:tooltip': link.attrs.title }, out) }
@@ -75,12 +84,14 @@ export async function exportDocx(doc: PMNode): Promise<Uint8Array> {
     }
     return out
   }
-  // Charts are exported as embedded SVG previews, not editable chart parts.
-  function chartFallback(n: PMNode, part: string): string {
-    const a = n.attrs, width = a.width ?? 360, height = a.height ?? 216, values: number[] = a.series?.[0]?.values ?? [], max = Math.max(1, ...values.map(Math.abs)), bw = (width - 40) / Math.max(1, values.length)
-    const svg = `<svg xmlns="http://www.w3.org/2000/svg" width="${width}" height="${height}" viewBox="0 0 ${width} ${height}"><rect width="100%" height="100%" fill="white"/><text x="20" y="22" font-size="14">${esc(a.title)}</text>${values.map((v, i) => `<rect x="${20 + i * bw}" y="${height - 24 - Math.max(0, v) / max * (height - 60)}" width="${bw * .8}" height="${Math.abs(v) / max * (height - 60)}" fill="#156082"/>`).join('')}</svg>`
-    const chars = 'ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/'; const data = new TextEncoder().encode(svg); let b64 = ''; for (let i = 0; i < data.length; i += 3) { const v = (data[i] << 16) | ((data[i + 1] ?? 0) << 8) | (data[i + 2] ?? 0); b64 += chars[v >>> 18] + chars[(v >>> 12) & 63] + (i + 1 < data.length ? chars[(v >>> 6) & 63] : '=') + (i + 2 < data.length ? chars[v & 63] : '=') }
-    return image(schema.nodes.image.create({ src: 'data:image/svg+xml;base64,' + b64, width, height, alt: a.title || 'Chart' }), part)
+  function chart(n: PMNode, part: string): string {
+    const id = ++chartId, path = 'word/charts/chart' + id + '.xml', workbook = 'Microsoft_Excel_Worksheet' + id + '.xlsx'
+    const rid = rel(part, 'chart', 'charts/chart' + id + '.xml'), dataRel = rel(path, 'package', '../embeddings/' + workbook)
+    addPart(path, chartXml(n.attrs, dataRel), 'application/vnd.openxmlformats-officedocument.drawingml.chart+xml')
+    const embeddedPath = 'word/embeddings/' + workbook
+    types.set('/' + embeddedPath, 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet')
+    pending.push(chartWorkbook(n.attrs).then(bytes => { zip.file(embeddedPath, bytes) }))
+    return run(drawing(n.attrs, ++drawingId, 'Chart ' + id, 'http://schemas.openxmlformats.org/drawingml/2006/chart', tag('c:chart', { 'r:id': rid })))
   }
   function margins(name: string, p?: Props): string { return p ? tag(`w:${name}`, {}, Object.entries(p).map(([k, v]) => tag('w:' + k, { 'w:w': Math.round(Number(v) * 20), 'w:type': 'dxa' })).join('')) : '' }
   function table(n: PMNode, part: string): string {
@@ -95,7 +106,7 @@ export async function exportDocx(doc: PMNode): Promise<Uint8Array> {
       const tc = (ca: Props, body: string, merge?: string) => { let cp = ca.colspan > 1 ? w('gridSpan', ca.colspan) : ''; if (merge) cp += tag('w:vMerge', { 'w:val': merge }); if (ca.background) cp += tag('w:shd', { 'w:val': 'clear', 'w:fill': rgb(ca.background) }); cp += w('vAlign', ca.vAlign) + writeBorders('tcBorders', ca.borders) + margins('tcMar', ca.padding); if (ca.textDirection) cp += w('textDirection', ca.textDirection); return tag('w:tc', {}, tag('w:tcPr', {}, cp) + body) }
       const continuations = () => { while (active.has(col)) { const x = active.get(col)!; cells += tc(x.attrs, tag('w:p'), 'continue'); if (--x.remaining <= 0) active.delete(col); col += x.span } }
       row.forEach(cell => { continuations(); const ca = cell.attrs; cells += tc(ca, blocks(cell, part) + (cell.lastChild?.type.name === 'table' ? tag('w:p') : ''), ca.rowspan > 1 ? 'restart' : undefined); if (ca.rowspan > 1) active.set(col, { remaining: ca.rowspan - 1, span: ca.colspan, attrs: ca }); col += ca.colspan }); continuations()
-      const rp = (ra.height != null ? tag('w:trHeight', { 'w:val': Math.round(ra.height * 20), 'w:hRule': ra.heightRule }) : '') + (ra.header ? w('tblHeader') : '') + (ra.cantSplit ? w('cantSplit') : '')
+      const rp = (ra.revision ? tag(ra.revision.type === 'delete' ? 'w:del' : 'w:ins', revisionAttrs(ra.revision)) : '') + (ra.height != null ? tag('w:trHeight', { 'w:val': Math.round(ra.height * 20), 'w:hRule': ra.heightRule }) : '') + (ra.header ? w('tblHeader') : '') + (ra.cantSplit ? w('cantSplit') : '')
       rows.push(tag('w:tr', {}, (rp ? tag('w:trPr', {}, rp) : '') + cells))
     })
     return tag('w:tbl', {}, tag('w:tblPr', {}, pr) + tag('w:tblGrid', {}, Array.from({ length: Math.max(grid.length, maxCol) }, (_, i) => tag('w:gridCol', { 'w:w': Math.round((grid[i] ?? 96) * 15) })).join('')) + rows.join(''))
@@ -129,7 +140,8 @@ export async function exportDocx(doc: PMNode): Promise<Uint8Array> {
       addPart(part, wrap(kind === 'header' ? 'hdr' : 'ftr', content), CT + kind + '+xml'); out += tag(`w:${kind}Reference`, { 'w:type': variant, 'r:id': rel('word/document.xml', kind, filename) })
     }
     out += w('type', a.breakType) + tag('w:pgSz', { 'w:w': Math.round(a.pageWidth * 20), 'w:h': Math.round(a.pageHeight * 20), 'w:orient': a.orientation }) + tag('w:pgMar', Object.fromEntries(Object.entries(a.margins ?? {}).map(([k, v]) => ['w:' + k, Math.round(Number(v) * 20)])))
-    if (a.columns) out += tag('w:cols', { 'w:num': a.columns.count, 'w:space': Math.round(a.columns.space * 20), 'w:sep': a.columns.separator ? 1 : 0 })
+    if (a.columns) out += tag('w:cols', { 'w:num': a.columns.count, 'w:space': Math.round(a.columns.space * 20), 'w:sep': a.columns.separator ? 1 : 0, 'w:equalWidth': a.columns.equalWidth === false ? 0 : 1 }, a.columns.equalWidth === false ? (a.columns.cols ?? []).map((c: Props) => tag('w:col', { 'w:w': Math.round(c.width * 20), 'w:space': Math.round(c.space * 20) })).join('') : '')
+    if (a.lineNumbers) out += tag('w:lnNumType', { 'w:countBy': a.lineNumbers.countBy, 'w:start': a.lineNumbers.start, 'w:distance': Math.round(a.lineNumbers.distance * 20), 'w:restart': a.lineNumbers.restart })
     if (a.titlePage) out += w('titlePg'); out += tag('w:pgNumType', { 'w:start': a.pageNumberStart, 'w:fmt': a.pageNumberFormat }) + w('vAlign', a.vAlign)
     return tag('w:sectPr', {}, out)
   }
@@ -152,6 +164,7 @@ export async function exportDocx(doc: PMNode): Promise<Uint8Array> {
   addPart('docProps/core.xml', xml(`<cp:coreProperties xmlns:cp="http://schemas.openxmlformats.org/package/2006/metadata/core-properties" xmlns:dc="http://purl.org/dc/elements/1.1/" xmlns:dcterms="http://purl.org/dc/terms/" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance">${core}</cp:coreProperties>`), 'application/vnd.openxmlformats-package.core-properties+xml')
   addPart('docProps/app.xml', xml('<Properties xmlns="http://schemas.openxmlformats.org/officeDocument/2006/extended-properties"><Application>Quill</Application><AppVersion>1.0</AppVersion></Properties>'), 'application/vnd.openxmlformats-officedocument.extended-properties+xml')
   rel('', 'officeDocument', 'word/document.xml'); rel('', 'extended-properties', 'docProps/app.xml'); const coreId = rel('', 'core-properties', 'docProps/core.xml'); relationships.get('')!.find(r => r.id === coreId)!.type = 'http://schemas.openxmlformats.org/package/2006/relationships/metadata/core-properties'
+  await Promise.all(pending)
   for (const [part, list] of relationships) { const p = part.split('/'), filename = p.pop()!; zip.file([...p.filter(Boolean), '_rels', filename + '.rels'].join('/'), xml(tag('Relationships', { xmlns: 'http://schemas.openxmlformats.org/package/2006/relationships' }, list.map(r => tag('Relationship', { Id: r.id, Type: r.type.startsWith('http') ? r.type : REL + r.type, Target: r.target, TargetMode: r.external ? 'External' : undefined })).join('')))) }
   zip.file('[Content_Types].xml', xml(tag('Types', { xmlns: 'http://schemas.openxmlformats.org/package/2006/content-types' }, tag('Default', { Extension: 'rels', ContentType: 'application/vnd.openxmlformats-package.relationships+xml' }) + tag('Default', { Extension: 'xml', ContentType: 'application/xml' }) + [...types].map(([PartName, ContentType]) => tag('Override', { PartName, ContentType })).join(''))))
   return zip.generateAsync({ type: 'uint8array', compression: 'DEFLATE' })

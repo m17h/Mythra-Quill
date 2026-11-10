@@ -27,6 +27,8 @@ export interface EditorViewState {
   activeCommentId: string | null
   /** Track-changes display: all = coloured revisions; simple = final text + change bars; none = as if accepted; original = as if rejected. */
   markup: 'all' | 'simple' | 'none' | 'original'
+  /** View > Split: a second, independently scrollable view of the same document below the main one. */
+  split: boolean
   set(patch: Partial<Omit<EditorViewState, 'set'>>): void
 }
 
@@ -38,6 +40,7 @@ export const useEditorView = create<EditorViewState>(set => ({
   headerFooter: null,
   activeCommentId: null,
   markup: 'all',
+  split: false,
   set: patch => set(s => ({ ...patch, zoom: Math.max(0.1, Math.min(5, patch.zoom ?? s.zoom)) }))
 }))
 

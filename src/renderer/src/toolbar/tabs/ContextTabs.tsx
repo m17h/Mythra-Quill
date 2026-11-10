@@ -2,7 +2,7 @@
 import type { JSX } from 'react'
 import {
   PaintBucket, Grid3x3, TableProperties, MousePointerSquareDashed, Trash2, BetweenHorizontalStart, BetweenHorizontalEnd, BetweenVerticalStart, BetweenVerticalEnd,
-  TableCellsMerge, TableCellsSplit, Columns3, Maximize2, Rows2, FileText, WrapText, MoveHorizontal, RotateCw, ImageOff, ScanText, Square, PaintBucket as Fill, ChartColumn
+  TableCellsMerge, TableCellsSplit, Columns3, Maximize2, Rows2, FileText, WrapText, MoveHorizontal, RotateCw, ImageOff, ScanText, Square, PaintBucket as Fill, ChartColumn, BringToFront, SendToBack, ArrowDownAZ
 } from 'lucide-react'
 import { docState } from '@renderer/commands/focus'
 import { run, isEnabled } from '@renderer/commands/registry'
@@ -79,6 +79,7 @@ export function TableLayoutTab(): JSX.Element {
       <RStack>
         <RButton icon={Rows2} label="Repeat Header Rows" command="table.repeatHeader" showLabel />
         <RButton icon={FileText} label="Convert to Text" command="table.toText" showLabel />
+        <RButton icon={ArrowDownAZ} label="Sort" command="format.sort" showLabel />
       </RStack>
     </RGroup>
   </>
@@ -109,9 +110,13 @@ export function PictureFormatTab(): JSX.Element {
     </RGroup>
     <RGroup label="Accessibility"><RButton icon={ScanText} label="Alt Text" command="picture.altText" large /></RGroup>
     <RGroup label="Arrange">
-      <RDropdown icon={WrapText} label="Wrap Text" large items={menus.wrapMenu} />
       <RDropdown icon={MoveHorizontal} label="Position" large items={menus.positionMenu} />
-      <RDropdown icon={RotateCw} label="Rotate" large items={menus.rotateMenu} />
+      <RDropdown icon={WrapText} label="Wrap Text" large items={menus.wrapMenu} />
+      <RStack>
+        <RButton icon={BringToFront} label="Bring Forward" command="picture.order" arg="front" showLabel />
+        <RButton icon={SendToBack} label="Send Backward" command="picture.order" arg="back" showLabel />
+        <RDropdown icon={RotateCw} label="Rotate" showLabel items={menus.rotateMenu} />
+      </RStack>
     </RGroup>
     <RGroup label="Size">
       <RStack className="rb-spin-stack">

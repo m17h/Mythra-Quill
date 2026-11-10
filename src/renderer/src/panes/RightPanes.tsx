@@ -7,14 +7,17 @@ import { docAttrs } from '@core/model/document'
 import type { CommentDef } from '@core/model/schema'
 import type { StyleDef } from '@core/model/styles'
 import { useDoc } from '@renderer/state/doc'
-import { useUi, toast, type RightPane } from '@renderer/state/ui'
+import { useUi, toast, shortcutLabel, type RightPane } from '@renderer/state/ui'
+import { useSettings } from '@renderer/state/settings'
+import { changeClass, describeChange, summarize } from './revisions'
 import { useEditorView } from '@renderer/editor/viewState'
 import { authorInitials, authorName } from '@renderer/state/settings'
 import { can, docState, exec, focusEditor } from '@renderer/commands/focus'
 import { isEnabled, run } from '@renderer/commands/registry'
-import { selectRange, wordRangeAt } from '@renderer/commands/actions/common'
+import { readOnly, selectRange, wordRangeAt } from '@renderer/commands/actions/common'
 import { stylePreviewCss } from '@renderer/toolbar/galleries'
-import { appExtras } from '@renderer/util/native'
+import { Field } from '@renderer/dialogs/Modal'
+import { addToDictionary, ignoreAll, misspelled, startSpelling, suggestions as suggestFor, useSpelling } from '@renderer/spelling/client'
 
 const TITLES: Record<Exclude<RightPane, null>, string> = { comments: 'Comments', styles: 'Styles', reviewing: 'Revisions', spelling: 'Editor — Spelling' }
 
@@ -50,13 +53,13 @@ export function relativeTime(iso: string, now = Date.now()): string {
   if (s < 86400) return `${Math.floor(s / 3600)} hour${s < 7200 ? '' : 's'} ago`
   return new Date(t).toLocaleDateString(undefined, { month: 'short', day: 'numeric', year: new Date(t).getFullYear() === new Date(now).getFullYear() ? undefined : 'numeric' })
 }
-const avatarColor = (name: string) => `hsl(${[...name].reduce((h, c) => (h * 31 + c.charCodeAt(0)) % 360, 7)} 45% 42%)`
-function Avatar({ c }: { c: CommentDef }): JSX.Element {
+export const avatarColor = (name: string): string => `hsl(${[...name].reduce((h, c) => (h * 31 + c.charCodeAt(0)) % 360, 7)} 45% 42%)`
+export function Avatar({ c }: { c: CommentDef }): JSX.Element {
   const ini = c.initials || c.author.split(/\s+/).map(w => w[0] ?? '').join('').slice(0, 2).toUpperCase() || '?'
   return <span className="avatar" style={{ background: avatarColor(c.author) }} aria-hidden="true">{ini}</span>
 }
 
-function Composer({ placeholder, initial = '', onPost, onCancel, autoFocus }: { placeholder: string; initial?: string; onPost: (text: string) => boolean | void; onCancel: () => void; autoFocus?: boolean }): JSX.Element {
+export function Composer({ placeholder, initial = '', onPost, onCancel, autoFocus }: { placeholder: string; initial?: string; onPost: (text: string) => boolean | void; onCancel: () => void; autoFocus?: boolean }): JSX.Element {
   const [text, setText] = useState(initial)
   const ref = useRef<HTMLTextAreaElement>(null)
   useEffect(() => { if (autoFocus) ref.current?.focus() }, [])
@@ -68,7 +71,7 @@ function Composer({ placeholder, initial = '', onPost, onCancel, autoFocus }: { 
   </div>
 }
 
-function CommentBody({ c, threadId }: { c: CommentDef; threadId: string }): JSX.Element {
+export function CommentBody({ c, threadId }: { c: CommentDef; threadId: string }): JSX.Element {
   const [editing, setEditing] = useState(false)
   return <div className="comment-entry">
     <div className="comment-head"><Avatar c={c} /><div className="comment-meta"><strong>{c.author}</strong><small title={new Date(c.date).toLocaleString()}>{relativeTime(c.date)}</small></div>
@@ -180,24 +183,33 @@ export function describeStyle(s: StyleDef): string {
 // ---------------------------------------------------------------------------
 export function ReviewingPane(): JSX.Element {
   const doc = useDoc(s => s.state.doc)
+  const unit = useSettings(s => s.unit)
+  const sel = useDoc(s => s.state.selection)
   const changes = useMemo(() => core.listChanges(doc), [doc])
   const threads = useMemo(() => core.listComments(doc), [doc])
-  const ins = changes.filter(c => c.kind === 'insertion').length, del = changes.length - ins
+  const sum = summarize(changes)
+  const ro = readOnly()
+  const current = changes.find(c => sel.from <= c.to && sel.to >= c.from)
   return <div className="pane-body reviewing-pane">
-    <div className="review-summary">{changes.length + threads.length} revisions · {ins} insertions · {del} deletions · {threads.length} comments</div>
+    <div className="review-summary">{changes.length + threads.length} revisions · {sum.insertions} insertions · {sum.deletions} deletions · {sum.formatting} formatting{sum.other ? ` · ${sum.other} paragraph/row` : ''} · {threads.length} comments</div>
     <div className="row gap pane-toolbar">
-      <button type="button" className="btn" disabled={!changes.length || !can(core.acceptAllChanges)} onClick={() => exec(core.acceptAllChanges)}>Accept All</button>
-      <button type="button" className="btn" disabled={!changes.length || !can(core.rejectAllChanges)} onClick={() => exec(core.rejectAllChanges)}>Reject All</button>
+      <button type="button" className="btn" disabled={ro || !changes.length || !can(core.acceptAllChanges)} onClick={() => exec(core.acceptAllChanges)}>Accept All</button>
+      <button type="button" className="btn" disabled={ro || !changes.length || !can(core.rejectAllChanges)} onClick={() => exec(core.rejectAllChanges)}>Reject All</button>
     </div>
-    {!changes.length && !threads.length && <p className="pane-empty">No revisions. Turn on Track Changes (Ctrl+Shift+E) to record edits.</p>}
-    {changes.map(c => <div key={`${c.id}-${c.from}`} className={`review-item ${c.kind}`} role="button" tabIndex={0} onClick={() => selectRange(c.from, c.to, false)} onKeyDown={e => { if (e.key === 'Enter') selectRange(c.from, c.to, false) }}>
-      <div className="review-head"><strong>{c.author || 'Unknown'}</strong> <span className="muted">{c.kind === 'insertion' ? 'Inserted' : 'Deleted'}</span><span className="flex" /><small className="muted">{relativeTime(c.date)}</small></div>
-      <div className="review-text">{c.text.length > 160 ? `${c.text.slice(0, 160)}…` : c.text || '(formatting)'}</div>
-      <div className="row gap" onClick={e => e.stopPropagation()}>
-        <button type="button" className="btn small-btn" onClick={() => exec(core.acceptChange(c.id), false)}><Check size={12} /> Accept</button>
-        <button type="button" className="btn small-btn" onClick={() => exec(core.rejectChange(c.id), false)}><X size={12} /> Reject</button>
+    {!changes.length && !threads.length && <p className="pane-empty">No revisions. Turn on Track Changes ({shortcutLabel('Mod+Shift+E')}) to record edits.</p>}
+    {changes.map(c => {
+      const text = c.text.length > 160 ? `${c.text.slice(0, 160)}…` : c.text
+      return <div key={`${c.id}-${c.kind}-${c.from}`} className={`review-item ${changeClass(c.kind)} ${current === c ? 'current' : ''}`} role="button" tabIndex={0} aria-label={`${describeChange(doc, c, unit)} by ${c.author || 'Unknown'}`}
+        onClick={() => selectRange(c.from, c.to, false)} onKeyDown={e => { if (e.key === 'Enter') selectRange(c.from, c.to, false) }}>
+        <div className="review-head"><strong>{c.author || 'Unknown'}</strong><span className="flex" /><small className="muted" title={c.date ? new Date(c.date).toLocaleString() : undefined}>{relativeTime(c.date)}</small></div>
+        <div className="review-desc">{describeChange(doc, c, unit)}</div>
+        {text && <div className="review-text">{text}</div>}
+        <div className="row gap" onClick={e => e.stopPropagation()}>
+          <button type="button" className="btn small-btn" disabled={ro} onClick={() => exec(core.acceptChange(c.id), false)}><Check size={12} /> Accept</button>
+          <button type="button" className="btn small-btn" disabled={ro} onClick={() => exec(core.rejectChange(c.id), false)}><X size={12} /> Reject</button>
+        </div>
       </div>
-    </div>)}
+    })}
     {threads.map(t => <div key={t.def.id} className="review-item comment" role="button" tabIndex={0} onClick={() => selectRange(t.from, t.to, false)}>
       <div className="review-head"><strong>{t.def.author}</strong> <span className="muted">Commented</span></div><div className="review-text">{t.def.text}</div>
     </div>)}
@@ -205,7 +217,7 @@ export function ReviewingPane(): JSX.Element {
 }
 
 // ---------------------------------------------------------------------------
-// Spelling (F7) — uses the Electron spellchecker through the optional preload spell API.
+// Spelling (F7) — bundled Hunspell engine (spelling/client.ts).
 // ---------------------------------------------------------------------------
 export interface WordHit { word: string; from: number; to: number }
 /** Words in a document after `from` (letters with inner apostrophes/hyphens), in order. */
@@ -227,49 +239,83 @@ export function wordsFrom(doc: PMNode, from = 0, limit = 20000): WordHit[] {
   })
   return out
 }
-const ignored = new Set<string>()
 /** Electron reports every word as correct when no dictionary is loaded; probe with nonsense. */
 export function spellcheckerWorks(spell: { isMisspelled(word: string): boolean }): boolean {
   try { return spell.isMisspelled('qzxjvwq') || spell.isMisspelled('xqzvjwpk') } catch { return false }
 }
 
+/** First misspelled word at or after `from` (checked in batches through the Hunspell worker). */
+export async function nextMisspelling(doc: PMNode, from: number, check: (words: string[]) => Promise<Set<string>>, skip: (w: WordHit) => boolean = () => false, batch = 1500): Promise<WordHit | null> {
+  const words = wordsFrom(doc, from).filter(w => !skip(w))
+  for (let k = 0; k < words.length; k += batch) {
+    const chunk = words.slice(k, k + batch)
+    const bad = await check(chunk.map(w => w.word))
+    const hit = chunk.find(w => bad.has(w.word))
+    if (hit) return hit
+  }
+  return null
+}
+
+/**
+ * Editor pane, Spelling (F7). Uses the bundled Hunspell engine (spelling/) in a Web Worker — Electron's
+ * native spellchecker is unreliable on Windows (it reported every word correct), but native underlines
+ * and the right-click menu keep working alongside.
+ */
 export function SpellingPane(): JSX.Element {
-  const spell = appExtras().spell
   const version = useDoc(s => s.version)
+  const status = useSpelling(s => s.status)
+  const message = useSpelling(s => s.message)
   const [hit, setHit] = useState<WordHit | null>(null)
   const [suggestions, setSuggestions] = useState<string[]>([])
   const [choice, setChoice] = useState('')
   const [done, setDone] = useState(false)
-  const findNextMisspelling = (from = docState().selection.from, wrapped = false): void => {
-    if (!spell || !spellcheckerWorks(spell)) return
-    const words = wordsFrom(docState().doc, from)
-    const next = words.find(w => !ignored.has(w.word) && spell.isMisspelled(w.word))
-    if (next) { setHit(next); const s = spell.suggestions(next.word).slice(0, 8); setSuggestions(s); setChoice(s[0] ?? ''); setDone(false); selectRange(next.from, next.to, false); return }
-    if (!wrapped && from > 0) return findNextMisspelling(0, true)
-    setHit(null); setSuggestions([]); setDone(true)
+  const [busy, setBusy] = useState(false)
+  const onceRef = useRef(new Set<string>())
+  const token = useRef(0)
+  const findNext = async (from = docState().selection.from, wrapped = false): Promise<void> => {
+    const t = ++token.current
+    setBusy(true)
+    try {
+      const skip = (w: WordHit) => onceRef.current.has(`${w.word}@${w.from}`)
+      const next = await nextMisspelling(docState().doc, from, misspelled, skip)
+      if (t !== token.current) return
+      if (next) {
+        setHit(next); setDone(false); setSuggestions([]); setChoice('')
+        selectRange(next.from, next.to, false)
+        const s = await suggestFor(next.word)
+        if (t !== token.current) return
+        setSuggestions(s); setChoice(s[0] ?? '')
+        return
+      }
+      if (!wrapped && from > 0) { setBusy(false); return findNext(0, true) }
+      setHit(null); setSuggestions([]); setDone(true)
+    } finally { if (t === token.current) setBusy(false) }
   }
-  useEffect(() => { findNextMisspelling(0) }, [])
-  useEffect(() => { if (hit) { const t = docState().doc.textBetween(hit.from, Math.min(hit.to, docState().doc.content.size)); if (t !== hit.word) findNextMisspelling(hit.from) } }, [version])
-  if (!spell || !spellcheckerWorks(spell)) return <div className="pane-body"><p className="pane-empty">{spell ? 'The spelling dictionary is not loaded for this language yet, so a full spelling pass is not available.' : 'The spelling checker is not available in this build.'}<br /><br />Misspelled words are still underlined as you type; right-click one for suggestions.</p></div>
+  useEffect(() => { void startSpelling().then(ok => { if (ok) void findNext(0) }) }, [])
+  useEffect(() => { if (hit) { const d = docState().doc; const t = hit.to <= d.content.size ? d.textBetween(hit.from, hit.to) : ''; if (t !== hit.word) void findNext(hit.from) } }, [version])
+  if (status === 'error') return <div className="pane-body"><p className="pane-empty">The spelling dictionary could not be loaded{message ? `: ${message}` : ''}.<br /><br />Misspelled words are still underlined as you type; right-click one for suggestions.</p></div>
+  if (status !== 'ready') return <div className="pane-body"><p className="pane-empty"><RotateCcw size={20} className="spin" />Loading the English (United States) dictionary…</p></div>
   const change = (all: boolean) => {
     if (!hit || !choice) return
     if (all) {
       const ranges = wordsFrom(docState().doc).filter(w => w.word === hit.word).reverse()
       for (const r of ranges) exec(core.replaceMatch(r, choice), false)
     } else exec(core.replaceMatch(hit, choice), false)
-    findNextMisspelling(hit.from + choice.length)
+    void findNext(hit.from + choice.length)
   }
   return <div className="pane-body spelling-pane">
-    {done || !hit ? <div className="pane-empty"><Check size={28} color="var(--accent)" /><p>The spelling check is complete. You're good to go!</p><button type="button" className="btn" onClick={() => findNextMisspelling(0)}>Check again</button></div> : <>
+    {done || !hit ? <div className="pane-empty">{busy ? <p>Checking…</p> : <><Check size={28} color="var(--accent)" /><p>The spelling check is complete. You're good to go!</p></>}<button type="button" className="btn" disabled={busy} onClick={() => { onceRef.current.clear(); void findNext(0) }}>Check again</button></div> : <>
       <div className="spell-word"><span className="muted small">Not in Dictionary</span><strong>{hit.word}</strong></div>
       <div className="row gap wrap">
-        <button type="button" className="btn small-btn" onClick={() => findNextMisspelling(hit.to)}>Ignore Once</button>
-        <button type="button" className="btn small-btn" onClick={() => { ignored.add(hit.word); findNextMisspelling(hit.to) }}>Ignore All</button>
-        <button type="button" className="btn small-btn" disabled={!appExtras().addToDictionary} onClick={() => { appExtras().addToDictionary?.(hit.word); ignored.add(hit.word); findNextMisspelling(hit.to) }}>Add to Dictionary</button>
+        <button type="button" className="btn small-btn" onClick={() => { onceRef.current.add(`${hit.word}@${hit.from}`); void findNext(hit.to) }}>Ignore Once</button>
+        <button type="button" className="btn small-btn" onClick={() => { ignoreAll(hit.word); void findNext(hit.to) }}>Ignore All</button>
+        <button type="button" className="btn small-btn" onClick={() => { addToDictionary(hit.word); void findNext(hit.to) }}>Add to Dictionary</button>
       </div>
       <div className="muted small">Suggestions</div>
-      <div className="list-box" role="listbox" style={{ minHeight: 120 }}>{suggestions.length ? suggestions.map(s => <div key={s} role="option" aria-selected={choice === s} className={`list-item ${choice === s ? 'active' : ''}`} onClick={() => setChoice(s)} onDoubleClick={() => { setChoice(s); setTimeout(() => change(false)) }}>{s}</div>) : <div className="list-item muted">(no suggestions)</div>}</div>
+      <div className="list-box" role="listbox" aria-label="Suggestions" style={{ minHeight: 120 }}>{suggestions.length ? suggestions.map(s => <div key={s} role="option" aria-selected={choice === s} className={`list-item ${choice === s ? 'active' : ''}`} onClick={() => setChoice(s)} onDoubleClick={() => { setChoice(s); exec(core.replaceMatch(hit, s), false); void findNext(hit.from + s.length) }}>{s}</div>) : <div className="list-item muted">{busy ? 'Looking for suggestions…' : '(no suggestions)'}</div>}</div>
+      <Field label="Change to:"><input value={choice} onChange={e => setChoice(e.target.value)} aria-label="Change to" spellCheck={false} /></Field>
       <div className="row gap"><button type="button" className="btn primary" disabled={!choice} onClick={() => change(false)}>Change</button><button type="button" className="btn" disabled={!choice} onClick={() => change(true)}>Change All</button></div>
+      <div className="muted small">English (United States) · Hunspell</div>
     </>}
   </div>
 }

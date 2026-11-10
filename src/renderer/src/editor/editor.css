@@ -18,6 +18,9 @@ li.ProseMirror-selectednode { outline: none; }
 /* ---------- layout shell ---------- */
 .q-editor-root { flex: 1; display: flex; flex-direction: column; min-height: 0; min-width: 0; }
 .q-editor-body { flex: 1; display: flex; min-height: 0; }
+.q-split-divider { flex: none; height: 6px; cursor: row-resize; background: var(--surface-2, #f3f3f3); border-top: 1px solid var(--border, #c8c8c8); border-bottom: 1px solid var(--border, #c8c8c8); }
+.q-split-pane { display: flex; min-height: 60px; }
+.q-split-pane > .q-scroll { flex: 1; }
 .q-scroll.editor-scroll { flex: 1; overflow: auto; position: relative; padding: 0; background: var(--canvas, #e6e6e6); }
 .q-canvas { position: relative; width: max-content; min-width: 0; margin: 0 auto; padding: 24px 40px 48px; box-sizing: border-box; }
 .q-canvas.mode-web, .q-canvas.mode-read { width: auto; padding: 0; }
@@ -25,7 +28,7 @@ li.ProseMirror-selectednode { outline: none; }
 .q-measure { position: absolute !important; left: -100000px; top: 0; visibility: hidden; pointer-events: none; zoom: 1; }
 
 /* ---------- document content ---------- */
-.q-editor { font-family: Aptos, Calibri, Carlito, "Segoe UI", sans-serif; font-size: 12pt; line-height: 1.38; color: #000; caret-color: #000; }
+.q-editor { font-family: Aptos, Calibri, Carlito, "Segoe UI", sans-serif; font-size: 12pt; line-height: 1.38; color: #000; caret-color: #000; font-kerning: none; }
 .q-editor p, .q-editor h1, .q-editor h2, .q-editor h3, .q-editor h4, .q-editor h5, .q-editor h6 { margin: 0; font: inherit; font-weight: 400; }
 .q-editor .q-p { min-height: 1em; }
 .q-editor strong { font-weight: 700; }
@@ -145,7 +148,18 @@ section.q-section { display: flow-root; position: relative; z-index: 0; box-sizi
 .q-notes-sep { width: 33%; border-top: 0.75pt solid #000; margin: 6pt 0 4pt; height: 0; }
 .q-note-body .q-p { font-size: 10pt; }
 .q-note-num { font-size: 0.7em; vertical-align: super; line-height: 0; margin-right: 2pt; }
-.q-endnotes { padding-top: 6pt; }
+.q-endnotes-sep { padding-top: 6pt; }
+.q-endnote-page { left: 0; background: #fff; }
+.q-pbw.q-pbw-inline { display: inline-block; width: 100%; vertical-align: top; margin: 0; }
+.q-pbw-spacer { pointer-events: none; }
+.q-pbw[data-cell] .q-zone, .q-pbw-row .q-zone { background: #fff; z-index: 2; }
+.q-pbw[data-cell] .q-gap, .q-pbw-row .q-gap { z-index: 3; }
+/* columns, line numbers */
+.q-editor.q-measuring [data-shift] { left: 0 !important; top: 0 !important; }
+.q-pbw.q-overlay { position: absolute; left: 0; top: 0; width: 0; height: 0; overflow: visible; z-index: 1; }
+.q-col-sep { position: absolute; width: 0; border-left: 0.75pt solid #000; }
+.q-line-num { position: absolute; width: 56px; display: flex; align-items: center; justify-content: flex-end; font: 10pt Aptos, Calibri, Carlito, "Segoe UI", sans-serif; color: #000; line-height: 1; user-select: none; }
+.mode-web .q-overlay, .mode-read .q-overlay { display: none; }
 .q-watermark { z-index: -1; pointer-events: none; }
 .q-watermark > span { position: absolute; left: 50%; top: 0; white-space: nowrap; font-weight: 600; line-height: 1; }
 .q-repeat-header { left: 0; width: 100%; overflow: visible; }
@@ -222,5 +236,22 @@ section.q-section { display: flow-root; position: relative; z-index: 0; box-sizi
 /* ---------- track-changes markup modes (useEditorView.markup) ---------- */
 .markup-simple .q-editor ins.q-ins, .markup-none .q-editor ins.q-ins, .markup-original .q-editor del.q-del { text-decoration: none; color: inherit; }
 .markup-simple .q-editor del.q-del, .markup-none .q-editor del.q-del, .markup-original .q-editor ins.q-ins { display: none; }
-.markup-simple .q-editor .q-p:has(ins.q-ins, del.q-del) { position: relative; }
-.markup-simple .q-editor .q-p:has(ins.q-ins, del.q-del)::before { content: ""; position: absolute; left: -14px; top: 0; bottom: 0; width: 2px; background: #c00000; }
+/* change bars (any tracked change in the paragraph) */
+.markup-all .q-editor .q-rev-bar, .markup-simple .q-editor .q-rev-bar { position: relative; }
+.markup-all .q-editor .q-rev-bar::before, .markup-simple .q-editor .q-rev-bar::before { content: ""; position: absolute; left: calc(-14px - var(--q-ind, 0pt)); top: 0; bottom: 0; width: 1.5px; background: #404040; pointer-events: none; }
+.markup-simple .q-editor .q-rev-bar::before { background: #c00000; width: 2px; }
+/* tracked paragraph marks: coloured pilcrow in All Markup; merged paragraphs in No Markup / Original */
+.markup-all .q-editor .q-p.q-mark-ins::after, .markup-all .q-editor .q-p.q-mark-del::after { content: "¶"; display: inline; color: var(--rev-color, #c00000); font-weight: 400; font-style: normal; font-family: Arial, sans-serif; text-decoration: underline; }
+.markup-all .q-editor .q-p.q-mark-del::after { text-decoration: line-through; }
+.markup-none .q-editor .q-p.q-mark-del, .markup-none .q-editor .q-p.q-merge-after-del,
+.markup-original .q-editor .q-p.q-mark-ins, .markup-original .q-editor .q-p.q-merge-after-ins { display: inline; padding-top: 0 !important; padding-bottom: 0 !important; margin-top: 0 !important; margin-bottom: 0 !important; }
+.markup-none .q-editor .q-p.q-mark-del::after, .markup-original .q-editor .q-p.q-mark-ins::after { content: none; }
+/* tracked table rows */
+.markup-all .q-editor tr.q-row-ins > td { background-image: linear-gradient(color-mix(in srgb, var(--rev-color, #2b579a) 16%, transparent), color-mix(in srgb, var(--rev-color, #2b579a) 16%, transparent)); }
+.markup-all .q-editor tr.q-row-del > td { background-image: linear-gradient(rgba(255, 0, 64, 0.14), rgba(255, 0, 64, 0.14)); text-decoration: line-through; text-decoration-color: var(--rev-color, #c00000); }
+.markup-none .q-editor tr.q-row-del, .markup-simple .q-editor tr.q-row-del, .markup-original .q-editor tr.q-row-ins { display: none; }
+/* tracked formatting: tooltip + change bar; a faint marker in All Markup */
+.markup-all .q-editor .q-fmt-change { text-decoration-thickness: from-font; }
+/* anchored objects */
+.q-object[data-positioned="absolute"] { position: absolute; z-index: 3; }
+.q-object[data-positioned="absolute"].q-wrap-behind { z-index: -1; }

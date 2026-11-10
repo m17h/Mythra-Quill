@@ -15,7 +15,7 @@ function specHtml(spec: DOMOutputSpec, content = ''): string {
 }
 export function exportHtml(doc: PMNode): string {
   const { styles, metadata } = docAttrs(doc)
-  const cssRun = (p: RunProps) => [p.fontFamily ? `font-family:'${p.fontFamily.replace(/[';<>]/g, '')}'` : '', p.fontSize ? `font-size:${p.fontSize}pt` : '', p.bold != null ? `font-weight:${p.bold ? 'bold' : 'normal'}` : '', p.italic != null ? `font-style:${p.italic ? 'italic' : 'normal'}` : '', p.color ? `color:${p.color}` : '', p.highlight ? `background-color:${p.highlight}` : '', p.underline && p.underline !== 'none' ? 'text-decoration:underline' : p.strike || p.doubleStrike ? 'text-decoration:line-through' : '', p.caps ? 'text-transform:uppercase' : '', p.smallCaps ? 'font-variant:small-caps' : '', p.charSpacing != null ? `letter-spacing:${p.charSpacing}pt` : '', p.hidden ? 'display:none' : '', p.vertAlign ? `vertical-align:${p.vertAlign === 'superscript' ? 'super' : 'sub'}` : ''].filter(Boolean).join(';')
+  const cssRun = (p: RunProps) => [p.fontFamily ? `font-family:'${p.fontFamily.replace(/[';<>]/g, '')}'` : '', p.fontSize ? `font-size:${p.fontSize}pt` : '', p.bold != null ? `font-weight:${p.bold ? 'bold' : 'normal'}` : '', p.italic != null ? `font-style:${p.italic ? 'italic' : 'normal'}` : '', p.color ? `color:${p.color}` : '', p.highlight ? `background-color:${p.highlight}` : '', p.underline && p.underline !== 'none' ? 'text-decoration:underline' : p.strike || p.doubleStrike ? 'text-decoration:line-through' : '', p.caps != null ? 'text-transform:' + (p.caps ? 'uppercase' : 'none') : '', p.smallCaps != null ? 'font-variant:' + (p.smallCaps ? 'small-caps' : 'normal') : '', p.charSpacing != null ? `letter-spacing:${p.charSpacing}pt` : '', p.hidden ? 'display:none' : '', p.vertAlign ? `vertical-align:${p.vertAlign === 'superscript' ? 'super' : p.vertAlign === 'subscript' ? 'sub' : 'baseline'}` : ''].filter(Boolean).join(';')
   const cssBorders = (b: Borders | null | undefined) => ['top', 'right', 'bottom', 'left'].map(side => { const edge = b?.[side as keyof Borders]; return edge ? `border-${side}:${edge.width}pt ${edge.style === 'single' || edge.style === 'thick' ? 'solid' : edge.style} ${edge.color}` : '' }).filter(Boolean).join(';')
   const notes: PMNode[] = []
   const render = (n: PMNode, inheritedRun: RunProps = {}, inheritedPara: ParaProps = {}): string => {
@@ -37,12 +37,38 @@ export function exportHtml(doc: PMNode): string {
       })
       const style = [cssBorders(n.attrs.borders ?? t.borders), n.attrs.width ? `width:${n.attrs.width}${n.attrs.widthType === 'pct' ? '%' : 'pt'}` : '', n.attrs.layout === 'fixed' ? 'table-layout:fixed' : ''].filter(Boolean).join(';')
       out = `<table data-style="${esc(n.attrs.styleId)}" style="${esc(style)}"><tbody>${rows.join('')}</tbody></table>`
-    } else { let content = ''; n.forEach(c => { content += render(c, inheritedRun, inheritedPara) }); const fn = n.type.spec.toDOM; if (!fn) return content
-      if (n.type.name === 'paragraph') { const resolved = resolveParagraphStyle(styles, n.attrs.styleId), run = { ...resolved.run, ...inheritedRun }, para = { ...resolved.para, ...inheritedPara }; for (const s of styleChain(styles, n.attrs.styleId)) { Object.assign(run, s.run); Object.assign(para, s.para) } const a = { ...para, ...Object.fromEntries(Object.entries(n.attrs).filter(([, v]) => v != null)) }; const copy = n.type.create(a, n.content); const spec = fn(copy) as unknown as readonly any[]; const attrs = { ...(spec[1] ?? {}) }; attrs.style = [attrs.style ?? '', cssRun(run), cssBorders(a.borders)].filter(Boolean).join(';'); out = specHtml([spec[0], attrs, ...spec.slice(2)] as DOMOutputSpec, content) }
-      else if (n.type.name === 'footnote') { notes.push(n); out = `<sup class="q-note" data-note="${esc(JSON.stringify(n.attrs))}"><a href="#note-${notes.length}">${notes.length}</a></sup>` }
+    } else if (n.type.name === 'paragraph') {
+      const resolved = resolveParagraphStyle(styles, n.attrs.styleId), run = { ...resolved.run, ...inheritedRun }, para = { ...resolved.para, ...inheritedPara }
+      for (const s of styleChain(styles, n.attrs.styleId)) { Object.assign(run, s.run); Object.assign(para, s.para) }
+      const a = { ...para, ...Object.fromEntries(Object.entries(n.attrs).filter(([, v]) => v != null)) }
+      let content = ''; n.forEach(c => { content += render(c, run, para) })
+      const spec = n.type.spec.toDOM!(n.type.create(a, n.content)) as readonly any[], attrs = { ...(spec[1] ?? {}) }
+      // Run styling belongs on leaves: inherited hidden/underline cannot be undone by a descendant CSS span.
+      attrs.style = [attrs.style ?? '', cssBorders(a.borders)].filter(Boolean).join(';')
+      out = specHtml([spec[0], attrs, ...spec.slice(2)] as DOMOutputSpec, content)
+    } else {
+      let content = ''; n.forEach(c => { content += render(c, inheritedRun, inheritedPara) }); const fn = n.type.spec.toDOM; if (!fn) return content
+      if (n.type.name === 'footnote') { notes.push(n); out = '<sup class="q-note" data-note="' + esc(JSON.stringify(n.attrs)) + '"><a href="#note-' + notes.length + '">' + notes.length + '</a></sup>' }
       else out = specHtml(fn(n), content)
     }
-    for (const m of [...n.marks].reverse()) if (m.type.spec.toDOM) { out = specHtml(m.type.spec.toDOM(m, true), out); if (m.type.name === 'char_style') out = `<span style="${esc(cssRun(resolveCharacterStyle(styles, m.attrs.styleId)))}">${out}</span>` }
+    if (n.isInline) {
+      const run: Record<string, any> = { ...inheritedRun }
+      for (const m of n.marks) if (m.type.name === 'char_style') Object.assign(run, resolveCharacterStyle(styles, m.attrs.styleId))
+      for (const m of n.marks) if (m.type.name === 'run_off') for (const prop of m.attrs.props as string[]) {
+        const key = ({ bold: 'bold', italic: 'italic', underline: 'underline', strike: 'strike', caps: 'caps', small_caps: 'smallCaps', hidden: 'hidden', vert_align: 'vertAlign' } as Record<string, string>)[prop]
+        if (key) run[key] = prop === 'underline' ? 'none' : prop === 'vert_align' ? 'baseline' : false
+        if (prop === 'strike') run.doubleStrike = false
+      }
+      for (const m of n.marks) {
+        const key = ({ bold: 'bold', italic: 'italic', caps: 'caps', small_caps: 'smallCaps', hidden: 'hidden' } as Record<string, string>)[m.type.name]
+        if (key) run[key] = true
+        if (m.type.name === 'underline') run.underline = m.attrs.style
+        if (m.type.name === 'strike') run[m.attrs.double ? 'doubleStrike' : 'strike'] = true
+        if (m.type.name === 'vert_align') run.vertAlign = m.attrs.value
+      }
+      const css = cssRun(run); if (css) out = '<span style="' + esc(css) + '">' + out + '</span>'
+    }
+    for (const m of [...n.marks].reverse()) if (m.type.spec.toDOM) out = specHtml(m.type.spec.toDOM(m, true), out)
     return out
   }
   let body = ''; doc.forEach(s => { body += render(s) })

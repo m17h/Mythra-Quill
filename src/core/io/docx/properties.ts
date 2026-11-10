@@ -19,7 +19,7 @@ export function readRun(x?: X): Props {
   for (const [k, n] of Object.entries({ bold: 'b', italic: 'i', strike: 'strike', doubleStrike: 'dstrike', caps: 'caps', smallCaps: 'smallCaps', hidden: 'vanish' })) if (child(x, n)) p[k] = on(child(x, n))
   const font = child(x, 'rFonts'); if (font) p.fontFamily = font.attrs.ascii ?? font.attrs.hAnsi ?? font.attrs.eastAsia
   if (val(x, 'sz')) p.fontSize = Number(val(x, 'sz')) / 2
-  if (child(x, 'u')) p.underline = val(x, 'u') ?? 'single'
+  if (child(x, 'u')) { const u = val(x, 'u') ?? 'single'; p.underline = ['0', 'false', 'off', 'none'].includes(u) ? 'none' : u }
   if (val(x, 'color')) p.color = color(val(x, 'color'))
   if (val(x, 'highlight')) p.highlight = highlightColors[val(x, 'highlight')!] ?? color(val(x, 'highlight'))
   if (child(x, 'shd')?.attrs.fill) p.highlight = color(child(x, 'shd')!.attrs.fill)
@@ -46,7 +46,7 @@ export function readPara(x?: X): Props {
   if (val(x, 'jc')) p.align = ({ both: 'justify', start: 'left', end: 'right' } as Props)[val(x, 'jc')!] ?? val(x, 'jc')
   if (ind) { if (ind.left ?? ind.start) p.indentLeft = Number(ind.left ?? ind.start) / 20; if (ind.right ?? ind.end) p.indentRight = Number(ind.right ?? ind.end) / 20; if (ind.firstLine || ind.hanging) p.indentFirstLine = ind.hanging ? -Number(ind.hanging) / 20 : Number(ind.firstLine) / 20 }
   if (spacing) { if (spacing.before) p.spaceBefore = Number(spacing.before) / 20; if (spacing.after) p.spaceAfter = Number(spacing.after) / 20; if (spacing.line) { p.lineRule = spacing.lineRule ?? 'auto'; p.lineSpacing = Number(spacing.line) / (p.lineRule === 'auto' ? 240 : 20) } }
-  for (const k of ['keepNext', 'keepLines', 'pageBreakBefore', 'widowControl', 'contextualSpacing']) if (child(x, k)) p[k] = on(child(x, k))
+  for (const k of ['keepNext', 'keepLines', 'pageBreakBefore', 'widowControl', 'contextualSpacing', 'suppressLineNumbers']) if (child(x, k)) p[k] = on(child(x, k))
   if (val(x, 'outlineLvl')) p.outlineLevel = Number(val(x, 'outlineLvl'))
   const num = child(x, 'numPr'); if (val(num, 'numId') && val(num, 'numId') !== '0') { p.numId = val(num, 'numId'); p.numLevel = Number(val(num, 'ilvl') ?? 0) }
   if (child(x, 'tabs')) p.tabs = kids(child(x, 'tabs'), 'tab').map(t => ({ pos: Number(t.attrs.pos ?? 0) / 20, align: t.attrs.val ?? 'left', leader: t.attrs.leader ?? 'none' }))
@@ -54,7 +54,16 @@ export function readPara(x?: X): Props {
   if (child(x, 'pBdr')) p.borders = readBorders(child(x, 'pBdr'))
   if (child(x, 'bidi')) p.direction = on(child(x, 'bidi')) ? 'rtl' : 'ltr'
   const frame = child(x, 'framePr'); if (frame?.attrs.dropCap) p.dropCap = { type: frame.attrs.dropCap, lines: Number(frame.attrs.lines ?? 3) }
+  const mark = child(child(x, 'rPr'), 'ins') ?? child(child(x, 'rPr'), 'del')
+  if (mark) p.markRevision = { ...readRevision(mark), type: mark.name === 'ins' ? 'insert' : 'delete' }
+  const change = child(x, 'pPrChange')
+  if (change) p.propRevision = { ...readRevision(change), before: readPara(child(change, 'pPr')) }
   return p
+}
+export const readRevision = (x: X): Props => ({ id: x.attrs.id ?? '', author: x.attrs.author ?? '', date: x.attrs.date ?? '' })
+export function revisionAttrs(p: Props): Props {
+  let hash = 0; for (const c of String(p.id ?? '')) hash = (hash * 31 + c.charCodeAt(0)) >>> 0
+  return { 'w:id': /^[0-9]+$/.test(String(p.id)) ? p.id : hash % 2147483647, 'w:author': p.author ?? '', 'w:date': p.date || undefined }
 }
 export function writePara(p: Props, nums: Map<string, number> = new Map()): string {
   let out = p.styleId ? w('pStyle', p.styleId) : ''
@@ -65,7 +74,7 @@ export function writePara(p: Props, nums: Map<string, number> = new Map()): stri
   const sp: Props = {}; if (p.spaceBefore != null) sp['w:before'] = Math.round(p.spaceBefore * 20); if (p.spaceAfter != null) sp['w:after'] = Math.round(p.spaceAfter * 20)
   if (p.lineSpacing != null) { sp['w:line'] = Math.round(p.lineSpacing * ((p.lineRule ?? 'auto') === 'auto' ? 240 : 20)); sp['w:lineRule'] = p.lineRule ?? 'auto' }
   if (Object.keys(sp).length) out += tag('w:spacing', sp)
-  for (const k of ['keepNext', 'keepLines', 'pageBreakBefore', 'widowControl', 'contextualSpacing']) if (p[k] != null) out += w(k, p[k] ? 1 : 0)
+  for (const k of ['keepNext', 'keepLines', 'pageBreakBefore', 'widowControl', 'contextualSpacing', 'suppressLineNumbers']) if (p[k] != null) out += w(k, p[k] ? 1 : 0)
   if (p.outlineLevel != null) out += w('outlineLvl', p.outlineLevel)
   if (p.numId) out += tag('w:numPr', {}, w('ilvl', p.numLevel ?? 0) + w('numId', nums.get(p.numId) ?? (Number(p.numId) || 1)))
   if (p.tabs) out += tag('w:tabs', {}, p.tabs.map((t: Props) => tag('w:tab', { 'w:val': t.align, 'w:pos': Math.round(t.pos * 20), 'w:leader': t.leader })).join(''))
@@ -73,6 +82,8 @@ export function writePara(p: Props, nums: Map<string, number> = new Map()): stri
   out += writeBorders('pBdr', p.borders)
   if (p.direction) out += w('bidi', p.direction === 'rtl' ? 1 : 0)
   if (p.dropCap) out += tag('w:framePr', { 'w:dropCap': p.dropCap.type, 'w:lines': p.dropCap.lines })
+  if (p.markRevision) out += tag('w:rPr', {}, tag(p.markRevision.type === 'delete' ? 'w:del' : 'w:ins', revisionAttrs(p.markRevision)))
+  if (p.propRevision) out += tag('w:pPrChange', revisionAttrs(p.propRevision), tag('w:pPr', {}, writePara({ ...p.propRevision.before, propRevision: null, markRevision: null }, nums)))
   return out
 }
 export function readStyles(root?: X): StyleSheet {

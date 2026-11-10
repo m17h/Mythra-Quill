@@ -4,7 +4,7 @@ import {
   Palette, Droplet, Stamp, Rows3, PanelsTopLeft, RectangleVertical, FileText, Columns2, FileX2, IndentIncrease, IndentDecrease, ArrowUpToLine, ArrowDownToLine,
   WrapText, TableOfContents, RefreshCw, FileSignature, NotebookPen, ChevronsDown, Captions, Braces, SpellCheck2, Calculator, MessageSquarePlus, MessageSquareX,
   ChevronLeft, ChevronRight, MessagesSquare, MessageSquareCheck, FilePenLine, Eye, PanelRight, Check, X, BookOpen, Monitor, FileType,
-  ZoomIn, Percent, File, MoveHorizontal
+  ZoomIn, Percent, File, MoveHorizontal, ListOrdered, BringToFront, SendToBack, SquareSplitVertical, AlignVerticalSpaceAround, Link2
 } from 'lucide-react'
 import * as core from '@core/commands'
 import { docAttrs } from '@core/model/document'
@@ -18,6 +18,7 @@ import { useSettings } from '@renderer/state/settings'
 import { formatLength, parseLength } from '@renderer/util/units'
 import { useEditorView } from '@renderer/editor/viewState'
 import { markupSupported } from '@renderer/commands/actions/review'
+import { splitViewAvailable } from '@renderer/util/editorBridge'
 import { fontStack } from '@core/model/styles'
 
 function useUnit() { return useSettings(s => s.unit) }
@@ -64,7 +65,11 @@ export function LayoutTab(): JSX.Element {
       <RDropdown icon={RectangleVertical} label="Orientation" large items={menus.orientationMenu} />
       <RDropdown icon={FileText} label="Size" large items={menus.sizeMenu} />
       <RDropdown icon={Columns2} label="Columns" large items={menus.columnsMenu} />
-      <RStack><RDropdown icon={FileX2} label="Breaks" showLabel items={menus.breaksMenu} /></RStack>
+      <RStack>
+        <RDropdown icon={FileX2} label="Breaks" showLabel items={menus.breaksMenu} />
+        <RDropdown icon={ListOrdered} label="Line Numbers" showLabel items={menus.lineNumbersMenu} />
+        <RDropdown icon={AlignVerticalSpaceAround} label="Vertical Alignment" showLabel items={menus.vAlignMenu} title="Vertical alignment of the text on the page (this section)" />
+      </RStack>
     </RGroup>
     <RGroup label="Paragraph" launcher="format.paragraph">
       <RStack className="rb-spin-stack">
@@ -79,8 +84,12 @@ export function LayoutTab(): JSX.Element {
       </RStack>
     </RGroup>
     <RGroup label="Arrange">
+      <RDropdown icon={MoveHorizontal} label="Position" large items={menus.positionMenu} disabled={!isEnabled('picture.positionPreset', 'inline') && !isEnabled('picture.align', 'left')} />
       <RDropdown icon={WrapText} label="Wrap Text" large items={menus.wrapMenu} disabled={!isEnabled('picture.wrap', 'inline')} />
-      <RDropdown icon={MoveHorizontal} label="Position" large items={menus.positionMenu} disabled={!isEnabled('picture.align', 'left')} />
+      <RStack>
+        <RButton icon={BringToFront} label="Bring Forward" command="picture.order" arg="front" showLabel />
+        <RButton icon={SendToBack} label="Send Backward" command="picture.order" arg="back" showLabel />
+      </RStack>
     </RGroup>
   </>
 }
@@ -100,6 +109,7 @@ export function ReferencesTab(): JSX.Element {
     </RGroup>
     <RGroup label="Captions">
       <RButton icon={Captions} label="Insert Caption" command="insert.caption" large />
+      <RStack><RButton icon={Link2} label="Cross-reference" command="references.crossReference" showLabel /></RStack>
     </RGroup>
     <RGroup label="Fields">
       <RButton icon={RefreshCw} label="Update Fields" command="references.updateFields" large />
@@ -158,6 +168,9 @@ export function ViewTab(): JSX.Element {
         <RCheck label="Formatting Marks" command="view.toggleFormattingMarks" />
       </RStack>
     </RGroup>
+    {splitViewAvailable() && <RGroup label="Window">
+      <RButton icon={SquareSplitVertical} label="Split" command="view.split" large />
+    </RGroup>}
     <RGroup label="Zoom">
       <RButton icon={ZoomIn} label="Zoom" command="view.zoom" large />
       <RButton icon={Percent} label="100%" command="view.zoomReset" large />

@@ -117,7 +117,7 @@ export function Backstage(): JSX.Element | null {
     if (!page) return
     const onKey = (e: KeyboardEvent) => { if (e.key === 'Escape' && !useUi.getState().dialog) { e.preventDefault(); close() } }
     window.addEventListener('keydown', onKey)
-    requestAnimationFrame(() => (document.querySelector('.bs-nav button.active') as HTMLElement | null)?.focus())
+    requestAnimationFrame(() => (document.querySelector('.bs-nav button.active') as HTMLElement | null)?.focus({ preventScroll: true }))
     return () => window.removeEventListener('keydown', onKey)
   }, [page])
   if (!page) return null

@@ -25,7 +25,7 @@ export interface RunProps {
   highlight?: string
   caps?: boolean
   smallCaps?: boolean
-  vertAlign?: 'superscript' | 'subscript'
+  vertAlign?: 'superscript' | 'subscript' | 'baseline'
   /** Extra letter spacing in points. */
   charSpacing?: number
   hidden?: boolean

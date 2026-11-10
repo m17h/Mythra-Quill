@@ -218,7 +218,7 @@ describe('document features through tools', () => {
   it('rejects malformed geometry, native objects and protected structural attrs without committing', () => {
     const { call, first, state } = setup('hello'), doc = state().doc
     const section = doc.firstChild!.attrs.id
-    expect(() => call('page_setup', { action: 'set', section, attrs: { columns: { count: 0 } } })).toThrow('Columns')
+    expect(() => call('page_setup', { action: 'set', section, attrs: { columns: { count: 0 } } })).toThrow('columns')
     expect(() => call('page_setup', { action: 'set', section, attrs: { margins: { left: -1 } } })).toThrow('margin')
     expect(() => call('insert_object', { type: 'chart', target: { block: first(), start: 0 }, options: { series: 'wrong' } })).toThrow('chart')
     expect(() => call('insert_object', { type: 'shape', target: { block: first(), start: 0 }, options: { width: -2 } })).toThrow('positive')

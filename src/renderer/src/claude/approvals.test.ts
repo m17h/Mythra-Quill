@@ -2,6 +2,8 @@ import { afterEach, expect, it, vi } from 'vitest'
 import { cancelApprovals, needsApproval, requestApproval, resolveApproval, useApprovals } from './approvals'
 afterEach(() => { cancelApprovals(); vi.useRealTimers() })
 it('identifies destructive operations including batch members', () => {
+  expect(needsApproval('sort', { kind: 'paragraphs' })).toBe(true)
+  expect(needsApproval('apply_operations', { operations: [{ tool: 'sort', args: { kind: 'table' } }] })).toBe(true)
   expect(needsApproval('delete_blocks', {})).toBe(true)
   expect(needsApproval('create_new_document', {})).toBe(true)
   expect(needsApproval('apply_operations', { operations: [{ tool: 'replace_text', args: { all: true } }] })).toBe(true)

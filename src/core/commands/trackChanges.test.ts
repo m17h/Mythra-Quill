@@ -11,7 +11,8 @@ describe('track changes', () => {
     expect(listChanges(s.doc).map(c => c.text).join('')).toBe(' newpaste')
     expect(plainText(s.doc)).toBe('hello new\npaste')
     s = run(s, undo); expect(plainText(s.doc)).toBe('hello'); expect(listChanges(s.doc)).toEqual([])
-    s = run(s, redo); expect(listChanges(s.doc)).toHaveLength(2)
+    s = run(s, redo); expect(listChanges(s.doc).filter(c => c.kind === 'insertion')).toHaveLength(2)
+    expect(listChanges(s.doc).some(c => c.kind === 'paragraph_insert')).toBe(true)
   })
   it('retains deleted text across marked runs and paragraphs; accept/reject are not revisions', () => {
     let s = run(at(setup('hello\nworld'), 4, 12), toggleTrackChanges)

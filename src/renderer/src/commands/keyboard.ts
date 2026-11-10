@@ -32,7 +32,7 @@ export const SHORTCUTS: Shortcut[] = [
   { key: 't', mod: true, command: 'format.hangingIndent' },
   { key: 't', mod: true, shift: true, command: 'format.removeHangingIndent' },
   { key: 'c', mod: true, shift: true, command: 'edit.copyFormat' },
-  { key: 'v', mod: true, shift: true, command: 'edit.pasteFormat', platform: 'mac' },
+  { key: 'v', mod: true, shift: true, command: 'edit.pasteFormat' },
   { key: 'a', mod: true, shift: true, command: 'format.caps' },
   { key: 'k', mod: true, shift: true, command: 'format.smallCaps' },
   { key: 'd', mod: true, shift: true, command: 'format.underline', arg: 'double' },

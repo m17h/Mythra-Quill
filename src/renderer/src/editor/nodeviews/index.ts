@@ -13,7 +13,7 @@ import { requestRelayout } from '../events'
 import { openPopover } from '../popover'
 import { openNoteEditor } from '../noteEditor'
 import { effectiveParagraph, paragraphRender } from '../layout/props'
-import { noteLabel } from '../layout/pure'
+import { authorColor, noteLabel } from '../layout/pure'
 
 const PX = 96 / 72
 type GetPos = () => number | undefined
@@ -120,7 +120,8 @@ class ImageView extends ObjectView {
   body(): HTMLElement { return this.img }
   render(): void {
     applyImageAttrs(this.img, this.node.attrs)
-    applyWrap(this.dom, this.node.attrs.wrap, this.node.attrs.align)
+    const a = this.node.attrs
+    applyWrap(this.dom, a.wrap, a.align, { position: a.position, distance: a.distance, src: a.src, width: a.width, height: a.height })
     const crop = this.node.attrs.crop as { top?: number; right?: number; bottom?: number; left?: number } | null
     this.img.style.clipPath = crop ? `inset(${crop.top ?? 0}% ${crop.right ?? 0}% ${crop.bottom ?? 0}% ${crop.left ?? 0}%)` : ''
   }
@@ -138,7 +139,8 @@ class ShapeView extends ObjectView {
   body(): HTMLElement { return this.inner }
   render(): void {
     renderShape(this.inner, this.node.attrs)
-    applyWrap(this.dom, this.node.attrs.wrap, this.node.attrs.align)
+    const a = this.node.attrs
+    applyWrap(this.dom, a.wrap, a.align, { position: a.position, distance: a.distance, kind: a.kind, width: a.width, height: a.height })
     this.inner.classList.remove('q-float-left', 'q-float-right', 'q-block-left', 'q-block-center', 'q-block-right')
   }
   private editText(): void {
@@ -275,9 +277,9 @@ class TocView implements NodeView {
       }
       if (e.target) {
         p.dataset.target = e.target
-        p.title = 'Ctrl+Click to go to heading'
+        if (a.hyperlinks !== false) p.title = `${isMac() ? 'Cmd' : 'Ctrl'}+Click to follow link`
         p.addEventListener('mousedown', ev => {
-          if (!(ev.ctrlKey || ev.metaKey) && a.hyperlinks === false) return
+          if (!(ev.ctrlKey || ev.metaKey) || a.hyperlinks === false) return
           ev.preventDefault(); ev.stopPropagation()
           jumpToBlock(this.view, e.target!)
         })
@@ -291,9 +293,11 @@ class TocView implements NodeView {
     this.render(decos)
     return true
   }
-  stopEvent(e: Event): boolean { return e.type === 'mousedown' && !!(e.target as HTMLElement).closest?.('.q-toc-entry[data-target]') && ((e as MouseEvent).ctrlKey || (e as MouseEvent).metaKey) }
+  stopEvent(e: Event): boolean { return e.type === 'mousedown' && this.node.attrs.hyperlinks !== false && !!(e.target as HTMLElement).closest?.('.q-toc-entry[data-target]') && ((e as MouseEvent).ctrlKey || (e as MouseEvent).metaKey) }
   ignoreMutation(): boolean { return true }
 }
+
+const isMac = () => typeof navigator !== 'undefined' && /Mac|iPhone|iPad/.test(navigator.platform || navigator.userAgent)
 
 /** Move the cursor to the start of a block (paragraph id) and scroll it into view. */
 export function jumpToBlock(view: EditorView, id: string): boolean {
@@ -370,12 +374,7 @@ export function createNodeViews(opts: { nested?: boolean } = {}): Record<string,
 }
 
 // ---------- mark views ----------
-const AUTHOR_COLORS = ['#c00000', '#2b579a', '#7a3e9d', '#107c10', '#ca5010', '#008272', '#b4009e', '#5c2e91']
-export function authorColor(author: string): string {
-  let h = 0
-  for (let i = 0; i < author.length; i++) h = (h * 31 + author.charCodeAt(i)) >>> 0
-  return AUTHOR_COLORS[h % AUTHOR_COLORS.length]
-}
+export { authorColor }
 const revision = (tag: 'ins' | 'del'): MarkViewConstructor => (mark: Mark) => {
   const el = document.createElement(tag)
   el.className = tag === 'ins' ? 'q-ins' : 'q-del'
