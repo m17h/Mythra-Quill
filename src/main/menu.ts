@@ -1,0 +1,72 @@
+import { app, BrowserWindow, Menu, shell, type MenuItemConstructorOptions } from 'electron'
+import type { AppCommand } from '../shared/appCommands'
+import { getRecentFiles, openInWindow } from './io/session'
+
+const mac = process.platform === 'darwin'
+const labels: Partial<Record<AppCommand, string>> = {
+  'file.new': 'New Document', 'file.open': 'Open…', 'file.save': 'Save', 'file.saveAs': 'Save As…', 'file.exportPdf': 'Export as PDF…', 'file.export': 'Export…',
+  'file.print': 'Print…', 'file.pageSetup': 'Page Setup…', 'file.properties': 'Properties…', 'file.close': 'Close Window',
+  'edit.pasteSpecial': 'Paste Special…', 'edit.pasteText': 'Paste and Match Formatting', 'edit.find': 'Find…', 'edit.replace': 'Replace…', 'edit.goTo': 'Go To…',
+  'view.printLayout': 'Print Layout', 'view.webLayout': 'Web Layout', 'view.readMode': 'Read Mode', 'view.zoomIn': 'Zoom In', 'view.zoomOut': 'Zoom Out', 'view.zoomReset': 'Actual Size',
+  'view.toggleRuler': 'Ruler', 'view.toggleNavigation': 'Navigation Pane', 'view.toggleFormattingMarks': 'Show Formatting Marks', 'view.toggleComments': 'Comments Pane', 'view.toggleClaude': 'Claude Panel',
+  'insert.pageBreak': 'Page Break', 'insert.sectionBreak': 'Section Break…', 'insert.table': 'Table…', 'insert.image': 'Picture…', 'insert.shape': 'Shape', 'insert.chart': 'Chart…', 'insert.link': 'Link…', 'insert.bookmark': 'Bookmark…',
+  'insert.comment': 'New Comment', 'insert.footnote': 'Footnote', 'insert.endnote': 'Endnote', 'insert.header': 'Header', 'insert.footer': 'Footer', 'insert.pageNumber': 'Page Numbers…', 'insert.dateTime': 'Date & Time…',
+  'insert.symbol': 'Symbol…', 'insert.equation': 'Equation', 'insert.horizontalRule': 'Horizontal Line', 'insert.toc': 'Table of Contents', 'insert.caption': 'Caption…', 'insert.field': 'Field…',
+  'format.font': 'Font…', 'format.paragraph': 'Paragraph…', 'format.superscript': 'Superscript', 'format.subscript': 'Subscript', 'format.clear': 'Clear Formatting', 'format.bullets': 'Bullets', 'format.numbering': 'Numbering',
+  'format.alignLeft': 'Align Left', 'format.alignCenter': 'Center', 'format.alignRight': 'Align Right', 'format.justify': 'Justify', 'format.increaseIndent': 'Increase Indent', 'format.decreaseIndent': 'Decrease Indent',
+  'format.growFont': 'Grow Font', 'format.shrinkFont': 'Shrink Font', 'format.styles': 'Styles…', 'format.columns': 'Columns…', 'format.borders': 'Borders and Shading…', 'format.changeCase': 'Change Case',
+  'layout.margins': 'Margins…', 'layout.orientation': 'Orientation', 'layout.size': 'Paper Size…',
+  'review.wordCount': 'Word Count…', 'review.spelling': 'Spelling and Grammar', 'review.trackChanges': 'Track Changes', 'review.acceptChange': 'Accept Change', 'review.rejectChange': 'Reject Change',
+  'review.acceptAll': 'Accept All Changes', 'review.rejectAll': 'Reject All Changes', 'review.nextChange': 'Next Change', 'review.previousChange': 'Previous Change', 'review.nextComment': 'Next Comment', 'review.previousComment': 'Previous Comment',
+  'references.updateToc': 'Update Table of Contents', 'references.updateFields': 'Update Fields',
+  'claude.newChat': 'New Claude Chat', 'claude.focus': 'Ask Claude', 'app.settings': 'Settings…'
+}
+const accelerators: Partial<Record<AppCommand, string>> = {
+  'file.new': 'CmdOrCtrl+N', 'file.open': 'CmdOrCtrl+O', 'file.save': 'CmdOrCtrl+S', 'file.saveAs': 'CmdOrCtrl+Shift+S', 'file.print': 'CmdOrCtrl+P', 'file.close': 'CmdOrCtrl+W',
+  'edit.undo': 'CmdOrCtrl+Z', 'edit.redo': mac ? 'Cmd+Shift+Z' : 'Ctrl+Y', 'edit.cut': 'CmdOrCtrl+X', 'edit.copy': 'CmdOrCtrl+C', 'edit.paste': 'CmdOrCtrl+V', 'edit.selectAll': 'CmdOrCtrl+A',
+  'edit.pasteText': mac ? 'Cmd+Alt+Shift+V' : 'Ctrl+Shift+V', 'edit.find': 'CmdOrCtrl+F', 'edit.replace': mac ? 'Cmd+Shift+H' : 'Ctrl+H', 'edit.goTo': 'CmdOrCtrl+G',
+  'format.bold': 'CmdOrCtrl+B', 'format.italic': 'CmdOrCtrl+I', 'format.underline': 'CmdOrCtrl+U', 'format.superscript': 'CmdOrCtrl+Shift+=', 'format.subscript': 'CmdOrCtrl+=',
+  'format.font': 'CmdOrCtrl+D', 'format.alignLeft': 'CmdOrCtrl+L', 'format.alignCenter': 'CmdOrCtrl+E', 'format.alignRight': 'CmdOrCtrl+R', 'format.justify': 'CmdOrCtrl+J',
+  ...(mac ? {} : { 'format.increaseIndent': 'Ctrl+M', 'format.decreaseIndent': 'Ctrl+Shift+M', 'format.clear': 'Ctrl+Space' }),
+  'format.growFont': 'CmdOrCtrl+]', 'format.shrinkFont': 'CmdOrCtrl+[',
+  'insert.pageBreak': 'CmdOrCtrl+Return', 'insert.link': 'CmdOrCtrl+K', 'insert.comment': 'CmdOrCtrl+Alt+M', 'insert.footnote': 'CmdOrCtrl+Alt+F', 'insert.endnote': 'CmdOrCtrl+Alt+D',
+  'view.zoomIn': 'CmdOrCtrl+Plus', 'view.zoomOut': 'CmdOrCtrl+-', 'view.zoomReset': 'CmdOrCtrl+0', 'view.toggleFormattingMarks': 'CmdOrCtrl+Shift+8', 'view.toggleClaude': 'CmdOrCtrl+Shift+L',
+  'review.trackChanges': 'CmdOrCtrl+Shift+E', 'review.spelling': 'F7', 'review.wordCount': 'CmdOrCtrl+Shift+G', 'app.settings': 'CmdOrCtrl+,'
+}
+const STANDARD_EDIT: AppCommand[] = ['edit.undo', 'edit.redo', 'edit.cut', 'edit.copy', 'edit.paste', 'edit.selectAll', 'edit.delete']
+/** No edit roles: menu clicks and platform-consumed accelerators have one route.
+ * UI MUST check focused editable elements before document actions. On Windows/Linux
+ * registerAccelerator:false lets standard edit keydowns reach the renderer (ProseMirror
+ * and text fields handle them natively). On macOS a consumed menu equivalent arrives ONLY
+ * as app:command; dispatch it to the focused editor/input there. Never run it twice.
+ */
+export function sendCommand(command: AppCommand): void {
+  BrowserWindow.getFocusedWindow()?.webContents.send('app:command', command)
+}
+function item(command: AppCommand): MenuItemConstructorOptions {
+  const word = command.split('.')[1].replace(/([a-z])([A-Z])/g, '$1 $2')
+  return { label: labels[command] ?? word[0].toUpperCase() + word.slice(1), accelerator: accelerators[command], registerAccelerator: !STANDARD_EDIT.includes(command), click: () => sendCommand(command) }
+}
+const sep: MenuItemConstructorOptions = { type: 'separator' }
+const items = (...commands: (AppCommand | '-')[]): MenuItemConstructorOptions[] => commands.map(c => c === '-' ? sep : item(c))
+
+export function installMenu(createWindow: () => BrowserWindow): void {
+  const recent = getRecentFiles()
+  const openRecent: MenuItemConstructorOptions = { label: 'Open Recent', submenu: recent.length ? recent.map(path => ({ label: path, click: () => openInWindow(BrowserWindow.getFocusedWindow() ?? createWindow(), path) })) : [{ label: 'No Recent Files', enabled: false }] }
+  const file: MenuItemConstructorOptions[] = [...items('file.new', 'file.open'), openRecent, sep, ...items('file.save', 'file.saveAs', 'file.exportPdf', 'file.export', '-', 'file.pageSetup', 'file.print', '-', 'file.properties', 'file.close')]
+  const template: MenuItemConstructorOptions[] = []
+  if (mac) template.push({ label: app.name, submenu: [{ role: 'about' }, sep, item('app.settings'), sep, { role: 'services' }, sep, { role: 'hide' }, { role: 'hideOthers' }, { role: 'unhide' }, sep, { role: 'quit' }] })
+  else file.push(sep, { label: 'Exit', accelerator: 'Alt+F4', click: () => app.quit() })
+  template.push(
+    { label: 'File', submenu: file },
+    { label: 'Edit', submenu: [...items('edit.undo', 'edit.redo', '-', 'edit.cut', 'edit.copy', 'edit.paste', 'edit.pasteText', 'edit.pasteSpecial', 'edit.delete', 'edit.selectAll', '-', 'edit.find', 'edit.replace', 'edit.goTo'), ...(!mac ? [sep, item('app.settings')] : [])] },
+    { label: 'View', submenu: [...items('view.printLayout', 'view.webLayout', 'view.readMode', '-', 'view.toggleRuler', 'view.toggleNavigation', 'view.toggleComments', 'view.toggleFormattingMarks', 'view.toggleClaude', '-', 'view.zoomIn', 'view.zoomOut', 'view.zoomReset'), sep, { role: 'togglefullscreen' }, ...(app.isPackaged ? [] : [{ role: 'toggleDevTools' as const }])] },
+    { label: 'Insert', submenu: items('insert.pageBreak', 'insert.sectionBreak', '-', 'insert.table', 'insert.image', 'insert.shape', 'insert.chart', '-', 'insert.link', 'insert.bookmark', 'insert.comment', '-', 'insert.header', 'insert.footer', 'insert.pageNumber', '-', 'insert.footnote', 'insert.endnote', 'insert.caption', 'insert.toc', '-', 'insert.dateTime', 'insert.field', 'insert.symbol', 'insert.equation', 'insert.horizontalRule') },
+    { label: 'Format', submenu: [...items('format.font', 'format.paragraph', 'format.styles', '-', 'format.bold', 'format.italic', 'format.underline', 'format.strike', 'format.superscript', 'format.subscript', 'format.changeCase', 'format.growFont', 'format.shrinkFont', 'format.clear', '-', 'format.bullets', 'format.numbering', 'format.increaseIndent', 'format.decreaseIndent', '-', 'format.alignLeft', 'format.alignCenter', 'format.alignRight', 'format.justify', '-', 'format.borders', 'format.columns'), sep, { label: 'Layout', submenu: items('layout.margins', 'layout.orientation', 'layout.size') }] },
+    { label: 'Review', submenu: items('review.spelling', 'review.wordCount', '-', 'review.trackChanges', 'review.acceptChange', 'review.rejectChange', 'review.acceptAll', 'review.rejectAll', 'review.previousChange', 'review.nextChange', '-', 'insert.comment', 'review.previousComment', 'review.nextComment', '-', 'references.updateToc', 'references.updateFields') },
+    { label: 'Claude', submenu: items('claude.focus', 'claude.newChat', 'view.toggleClaude') },
+    { label: 'Window', submenu: [{ role: 'minimize' }, { role: 'zoom' }, ...(mac ? [sep, { role: 'front' as const }] : []), { label: 'New Window', click: () => createWindow() }] },
+    { label: 'Help', submenu: [{ label: 'Word Processing Help', click: () => { void shell.openExternal('https://support.microsoft.com/word') } }, { label: 'About Quill', click: () => app.showAboutPanel() }] }
+  )
+  Menu.setApplicationMenu(Menu.buildFromTemplate(template))
+}

@@ -1,0 +1,132 @@
+/**
+ * Application layout: title bar (QAT, title, Claude toggle), ribbon, workspace (Navigation pane, editor,
+ * task pane), Claude dock, status bar; plus menus, popups, dialogs and the File backstage.
+ * OWNED BY: chrome agent.
+ */
+import { useEffect, useRef, useState, type JSX } from 'react'
+import { ClaudePanel } from '@renderer/claude/ClaudePanel'
+import { Editor } from '@renderer/editor/Editor'
+import { useFileCommands } from '@renderer/files/useFileCommands'
+import { useUi, isMac, toast } from '@renderer/state/ui'
+import { applyTheme, authorName, useSettings } from '@renderer/state/settings'
+import { registerAllCommands } from '@renderer/commands/actions'
+import { setErrorReporter } from '@renderer/commands/registry'
+import { browserEnv, routeCommand } from '@renderer/commands/router'
+import { handleKeydown } from '@renderer/commands/keyboard'
+import { focusEditor } from '@renderer/commands/focus'
+import { setTrackChangesAuthor } from '@core/commands'
+import { pasteFormat } from '@renderer/commands/actions/editing'
+import { loadEditorBridges } from '@renderer/util/editorBridge'
+import { installEditorContextMenu } from '@renderer/menus/editorMenu'
+import { MenuHost, PopupHost } from '@renderer/menus/Menu'
+import { TitleBar } from '@renderer/titlebar/TitleBar'
+import { Ribbon } from '@renderer/toolbar/Ribbon'
+import { StatusBar } from '@renderer/statusbar/StatusBar'
+import { NavigationPane } from '@renderer/panes/NavigationPane'
+import { RightPaneHost } from '@renderer/panes/RightPanes'
+import { Dialogs } from '@renderer/dialogs/Dialogs'
+import { Backstage } from '@renderer/backstage/Backstage'
+
+registerAllCommands()
+
+function FileCommands(): null { useFileCommands(); return null }
+
+/**
+ * Mounted the first time the user opens Claude, then kept mounted while hidden so closing the panel
+ * never drops the chat, a reply that is still streaming, or tool calls in flight.
+ */
+function ClaudeDock({ open }: { open: boolean }): JSX.Element {
+  const width = useUi(s => s.claudeWidth)
+  const drag = useRef<{ x: number; w: number } | null>(null)
+  return <>
+    <div hidden={!open} className="dock-resizer" role="separator" aria-orientation="vertical" aria-label="Resize Claude panel" title="Drag to resize · double-click to collapse"
+      onPointerDown={e => { drag.current = { x: e.clientX, w: width }; (e.target as HTMLElement).setPointerCapture(e.pointerId) }}
+      onPointerMove={e => { const d = drag.current; if (!d) return; useUi.getState().set({ claudeWidth: Math.round(Math.max(260, Math.min(window.innerWidth * 0.7, d.w + d.x - e.clientX))) }) }}
+      onPointerUp={() => { drag.current = null; localStorage.setItem('quill.claudeWidth', String(useUi.getState().claudeWidth)) }}
+      onDoubleClick={() => useUi.getState().set({ showClaude: false })} />
+    <aside className="claude-dock" hidden={!open} style={{ width, ...(open ? {} : { display: 'none' }) }} aria-label="Claude"><ClaudePanel /></aside>
+  </>
+}
+
+/** Route one command id from the native menu or a 'quill:command' event. */
+export function handleAppCommand(id: string, arg?: unknown): void {
+  const result = routeCommand(id, browserEnv(), arg)
+  if (result === 'unknown') console.warn(`Unhandled command: ${id}`)
+}
+
+export function App(): JSX.Element {
+  const showClaude = useUi(s => s.showClaude)
+  const showNavigation = useUi(s => s.showNavigation)
+  const theme = useSettings(s => s.theme)
+  const [claudeMounted, setClaudeMounted] = useState(showClaude)
+  useEffect(() => { if (showClaude) setClaudeMounted(true) }, [showClaude])
+  useEffect(() => { applyTheme(theme) }, [theme])
+  useEffect(() => {
+    const w = Number(localStorage.getItem('quill.claudeWidth')); if (w > 0) useUi.getState().set({ claudeWidth: w })
+    setErrorReporter((_id, message) => toast(message, 6000))
+    setTrackChangesAuthor(authorName())
+    void loadEditorBridges()
+    const mq = window.matchMedia?.('(prefers-color-scheme: dark)')
+    const onScheme = () => applyTheme()
+    mq?.addEventListener?.('change', onScheme)
+    return () => mq?.removeEventListener?.('change', onScheme)
+  }, [])
+
+  // Native menu commands + ribbon/component 'quill:command' events (file.* belong to useFileCommands).
+  useEffect(() => {
+    const off = window.api?.app?.onCommand?.(c => handleAppCommand(c))
+    const custom = (e: Event) => {
+      const d = (e as CustomEvent<string | { id: string; arg?: unknown }>).detail
+      const id = typeof d === 'string' ? d : d?.id
+      if (typeof id === 'string' && !id.startsWith('file.')) handleAppCommand(id, typeof d === 'string' ? undefined : d.arg)
+      else if (id === 'file.pageSetup' || id === 'file.properties') handleAppCommand(id)
+    }
+    window.addEventListener('quill:command', custom)
+    return () => { off?.(); window.removeEventListener('quill:command', custom) }
+  }, [])
+
+  // Keyboard: Word shortcuts that are not menu accelerators; Esc closes transient UI.
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => {
+      if (handleKeydown(e, isMac())) return
+      if (e.key === 'Escape' && !e.defaultPrevented) {
+        const ui = useUi.getState()
+        if (ui.menu || ui.popup) { ui.set({ menu: null, popup: null }); focusEditor() }
+        else if (ui.painter) { ui.set({ painter: null }); toast('Format Painter off.') }
+      }
+    }
+    window.addEventListener('keydown', onKey)
+    return () => window.removeEventListener('keydown', onKey)
+  }, [])
+
+  // Format painter: apply on the next mouse-up in the document.
+  useEffect(() => {
+    const onUp = (e: MouseEvent) => {
+      if (!useUi.getState().painter || e.button !== 0) return
+      if (!(e.target as HTMLElement).closest?.('.ProseMirror')) return
+      setTimeout(() => pasteFormat(), 0)
+    }
+    window.addEventListener('mouseup', onUp)
+    return () => window.removeEventListener('mouseup', onUp)
+  }, [])
+
+  useEffect(() => installEditorContextMenu(), [])
+  const painter = useUi(s => s.painter)
+
+  return <div className={`app ${painter ? 'painting' : ''}`}>
+    <FileCommands />
+    <TitleBar />
+    <Ribbon />
+    <div className="main">
+      {showNavigation && <NavigationPane />}
+      <div className="workspace"><Editor /></div>
+      <RightPaneHost />
+      {claudeMounted && <ClaudeDock open={showClaude} />}
+    </div>
+    <StatusBar />
+    <MenuHost />
+    <PopupHost />
+    <Dialogs />
+    <Backstage />
+  </div>
+}

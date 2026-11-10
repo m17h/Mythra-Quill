@@ -1,0 +1,36 @@
+import { ipcRenderer, webFrame } from 'electron'
+import type { AppCommand } from '../shared/appCommands'
+
+export interface ContextMenuInfo { misspelledWord: string; suggestions: string[]; x: number; y: number; isEditable: boolean; selectionText: string }
+export interface DirtyQuery { id: string; action: 'query' | 'save' }
+export interface DirtyResponse { dirty: boolean; saved?: boolean }
+export interface DocumentState { path: string | null; dirty: boolean; title?: string }
+
+function listen<T>(channel: string, cb: (value: T) => void): () => void {
+  const handler = (_event: Electron.IpcRendererEvent, value: T) => cb(value)
+  ipcRenderer.on(channel, handler)
+  return () => ipcRenderer.removeListener(channel, handler)
+}
+export const appApi = {
+  onContextMenu: (cb: (info: ContextMenuInfo) => void): (() => void) => listen('app:context-menu', cb),
+  replaceMisspelling: (word: string): void => ipcRenderer.send('app:replace-misspelling', word),
+  addToDictionary: (word: string): void => ipcRenderer.send('app:add-to-dictionary', word),
+  spell: { isMisspelled: (word: string): boolean => webFrame.isWordMisspelled(word), suggestions: (word: string): string[] => webFrame.getWordSuggestions(word) },
+  saveRecovery: (bytes: Uint8Array): Promise<void> => ipcRenderer.invoke('app:save-recovery', bytes),
+  onRecovery: (cb: (path: string) => void): (() => void) => listen('app:restore-recovery', cb),
+  onCommand: (cb: (command: AppCommand) => void): (() => void) => listen('app:command', cb),
+  setTitle: (state: DocumentState): void => ipcRenderer.send('app:document-state', state),
+  onDirtyQuery: (cb: (query: DirtyQuery) => void): (() => void) => listen('app:dirty-query', cb),
+  respondDirtyQuery: (id: string, response: DirtyResponse): void => ipcRenderer.send('app:dirty-response', id, response),
+  onOpenFile: (cb: (path: string) => void): (() => void) => {
+    const off = listen('app:open-file', cb)
+    ipcRenderer.send('app:files-ready')
+    return off
+  },
+  confirmReplace: (): Promise<boolean> => ipcRenderer.invoke('app:confirm-replace'),
+  newWindow: (): Promise<void> => ipcRenderer.invoke('app:new-window'),
+  close: (): void => ipcRenderer.send('app:close'),
+  print: (): Promise<void> => ipcRenderer.invoke('app:print'),
+  showError: (message: string): Promise<void> => ipcRenderer.invoke('app:show-error', message)
+}
+

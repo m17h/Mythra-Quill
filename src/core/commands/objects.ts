@@ -1,0 +1,55 @@
+import type { Command } from 'prosemirror-state'
+import { schema } from '../model/schema'
+import { newId } from '../model/document'
+import { insertInline } from './insert'
+import { ancestorOfType, paragraphAt } from './query'
+/** Attribute payloads (including JSON imported by tools) are data, never executable markup. */
+export function assertObjectAttrs(node: import('prosemirror-model').Node): void {
+  const a = node.attrs, type = node.type.name
+  if (['image', 'shape', 'chart'].includes(type)) for (const key of ['width', 'height']) if (a[key] !== null && (typeof a[key] !== 'number' || !Number.isFinite(a[key]) || a[key] <= 0 || a[key] > 10000)) throw new Error(`${type} ${key} must be positive points <=10000.`)
+  if (type === 'shape') {
+    if (!['rect', 'roundRect', 'ellipse', 'line', 'arrow', 'triangle', 'textBox'].includes(a.kind) || typeof a.text !== 'string' || typeof a.fill !== 'string' || typeof a.stroke !== 'string' || typeof a.strokeWidth !== 'number' || !Number.isFinite(a.strokeWidth) || a.strokeWidth < 0 || a.strokeWidth > 100) throw new Error('Invalid shape kind, text, colors or stroke width.')
+  }
+  if (type === 'chart') {
+    if (!['column', 'bar', 'line', 'pie', 'area', 'scatter'].includes(a.chartType) || typeof a.title !== 'string' || typeof a.legend !== 'boolean' || !Array.isArray(a.categories) || a.categories.length > 5000 || a.categories.some((v: unknown) => typeof v !== 'string') || !Array.isArray(a.series) || a.series.length > 100) throw new Error('Invalid chart type/categories/series; maximum 100 series and 5000 categories.')
+    for (const series of a.series) if (!series || typeof series.name !== 'string' || !Array.isArray(series.values) || series.values.length > 5000 || series.values.some((n: unknown) => typeof n !== 'number' || !Number.isFinite(n))) throw new Error('Each chart series needs a name and up to 5000 finite numeric values.')
+  }
+  if (type === 'equation' && (typeof a.latex !== 'string' || a.latex.length > 10000 || typeof a.display !== 'boolean')) throw new Error('Equation needs LaTeX (<=10000 characters) and a boolean display option.')
+  if (type === 'field' && (typeof a.fieldType !== 'string' || typeof a.instruction !== 'string' || typeof a.result !== 'string' || (a.format !== null && typeof a.format !== 'string'))) throw new Error('Field type, instruction, result and format must be text.')
+}
+export const setNodeAttrsAt = (pos: number, patch: Record<string, unknown>): Command => (state, dispatch) => {
+  const node = state.doc.nodeAt(pos)
+  if (!node || node.isText) return false
+  for (const key of Object.keys(patch)) if (!Object.hasOwn(node.attrs, key)) throw new Error(`Unknown ${node.type.name} attribute: ${key}`)
+  assertObjectAttrs(node.type.create({ ...node.attrs, ...patch }, node.content, node.marks))
+  if (node.type.name === 'bookmark' && patch.name !== undefined) {
+    if (typeof patch.name !== 'string' || !/^[\p{L}_][\p{L}\p{N}_-]{0,39}$/u.test(patch.name)) throw new Error('Invalid bookmark name.')
+    let duplicate = false
+    state.doc.descendants((n, at) => { if (at !== pos && n.type.name === 'bookmark' && n.attrs.name.toLowerCase() === String(patch.name).toLowerCase()) duplicate = true })
+    if (duplicate) throw new Error(`Bookmark already exists: ${patch.name}`)
+  }
+  if (dispatch) dispatch(state.tr.setNodeMarkup(pos, undefined, { ...node.attrs, ...patch }))
+  return true
+}
+export const insertBookmark = (name: string): Command => (state, dispatch) => {
+  if (!/^[\p{L}_][\p{L}\p{N}_-]{0,39}$/u.test(name)) throw new Error('Bookmark must begin with a letter or underscore and contain at most 40 letters, digits, underscores or hyphens.')
+  let exists = false
+  state.doc.descendants(n => { if (n.type.name === 'bookmark' && n.attrs.name.toLowerCase() === name.toLowerCase()) exists = true })
+  if (exists) throw new Error(`Bookmark already exists: ${name}`)
+  return insertInline(schema.nodes.bookmark.create({ name }))(state, dispatch)
+}
+export const insertCaption = (label: 'Figure' | 'Table' | 'Equation', text: string, position: 'above' | 'below'): Command => (state, dispatch) => {
+  const block = ancestorOfType(state, 'table') ?? paragraphAt(state)
+  if (!block) return false
+  let number = 1
+  state.doc.nodesBetween(0, position === 'above' ? block.pos : block.pos + block.node.nodeSize, n => { if (n.type.name === 'field' && n.attrs.fieldType === 'SEQ' && n.attrs.instruction === `SEQ ${label}`) number++ })
+  const paragraph = schema.nodes.paragraph.create({ id: newId('p'), styleId: 'Caption' }, [schema.text(`${label} `), schema.nodes.field.create({ fieldType: 'SEQ', instruction: `SEQ ${label}`, result: String(number) }), ...(text ? [schema.text(`: ${text}`)] : [])])
+  if (dispatch) dispatch(state.tr.insert(position === 'above' ? block.pos : block.pos + block.node.nodeSize, paragraph))
+  return true
+}
+export const insertShape = (kind: string, opts: Record<string, unknown> = {}): Command => {
+  if (!['rect', 'roundRect', 'ellipse', 'line', 'arrow', 'triangle', 'textBox'].includes(kind)) throw new Error(`Unknown shape: ${kind}`)
+  const node = schema.nodes.shape.create({ ...opts, kind, id: newId('shape') }); assertObjectAttrs(node); return insertInline(node)
+}
+export const insertChart = (opts: Record<string, unknown> = {}): Command => { const node = schema.nodes.chart.create({ ...opts, id: newId('chart') }); assertObjectAttrs(node); return insertInline(node) }
+export const insertEquation = (latex: string, display = false): Command => { const node = schema.nodes.equation.create({ latex, display }); assertObjectAttrs(node); return insertInline(node) }

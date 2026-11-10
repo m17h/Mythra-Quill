@@ -1,0 +1,141 @@
+/** File tab backstage view: Info, New, Open, Save, Save As, Export, Print, Close, Options. */
+import { useEffect, useMemo, useState, type JSX } from 'react'
+import { ArrowLeft, FileDown, FileText, FilePlus, FolderOpen, Info, Printer, Save, SaveAll, Settings, X, FileCode, FileType2, Hash } from 'lucide-react'
+import { docAttrs, documentStats } from '@core/model/document'
+import { documentTitle, useDoc } from '@renderer/state/doc'
+import { useUi, type BackstagePage, toast } from '@renderer/state/ui'
+import { fileCommand } from '@renderer/util/native'
+import { exec, focusEditorSoon } from '@renderer/commands/focus'
+import * as core from '@core/commands'
+import { run } from '@renderer/commands/registry'
+import { SettingsForm } from '@renderer/dialogs/DocumentDialogs'
+import { TEMPLATES } from './templates'
+import { useSettings } from '@renderer/state/settings'
+
+const close = () => { useUi.getState().set({ backstage: null }); focusEditorSoon() }
+const file = (id: string, arg?: unknown) => { close(); fileCommand(id, arg) }
+
+async function newFromTemplate(id: string): Promise<void> {
+  const t = TEMPLATES.find(x => x.id === id)
+  if (!t) return
+  const api = window.api?.app
+  if (api && useDoc.getState().dirty && !await api.confirmReplace()) return
+  if (!api && useDoc.getState().dirty && !window.confirm('Replace the current document? Unsaved changes will be lost.')) return
+  useDoc.getState().setDocument(t.build(), null)
+  close()
+}
+
+function TemplatePreview({ id }: { id: string }): JSX.Element {
+  const lines: Record<string, string[]> = { blank: [], letter: ['s', 's', 's', '', 'm', '', 'l', 'l', 'l', 'm'], report: ['T', 't', '', 'h', 'l', 'l', 'h', 'l', 'g'], resume: ['T', 's', 'h', 'l', 'l', 'h', 'm', 'l', 'h', 'l'], memo: ['T', 'm', 'm', 'm', 'r', 'l', 'l', 'l'] }
+  return <div className="tpl-page" aria-hidden="true">{(lines[id] ?? []).map((k, i) => <i key={i} className={`tpl-${k || 'gap'}`} />)}</div>
+}
+
+function InfoPage(): JSX.Element {
+  const doc = useDoc(s => s.state.doc)
+  const path = useDoc(s => s.filePath)
+  const layout = useDoc(s => s.layout)
+  const meta = docAttrs(doc).metadata
+  const stats = useMemo(() => documentStats(doc), [doc])
+  const [title, setTitle] = useState(meta.title)
+  const [author, setAuthor] = useState(meta.author || useSettings.getState().userName)
+  const comments = core.listComments(doc).length, changes = core.listChanges(doc).length
+  const save = () => { if (title !== meta.title || author !== meta.author) exec(core.setMetadata({ title, author }), false) }
+  return <div className="bs-page">
+    <h1>Info</h1>
+    <div className="bs-path">{path ?? 'This document has not been saved yet.'}</div>
+    <div className="bs-info-grid">
+      <div className="bs-cards">
+        <section className="bs-card"><h3>Inspect Document</h3><p>Before sharing, be aware that this document contains:</p>
+          <ul><li>{comments} comment{comments === 1 ? '' : 's'}</li><li>{changes} tracked change{changes === 1 ? '' : 's'}</li><li>Document properties and author name</li></ul>
+          <div className="row gap"><button type="button" className="btn" disabled={!comments} onClick={() => { close(); run('review.reviewingPane') }}>Review</button><button type="button" className="btn" disabled={!changes} onClick={() => { close(); run('review.acceptAll') }}>Accept All Changes</button></div>
+        </section>
+        <section className="bs-card"><h3>Document Settings</h3><div className="row gap"><button type="button" className="btn" onClick={() => { close(); run('layout.pageSetup') }}>Page Setup…</button><button type="button" className="btn" onClick={() => { close(); run('file.properties') }}>Advanced Properties…</button></div></section>
+      </div>
+      <aside className="bs-props">
+        <h3>Properties</h3>
+        <dl>
+          <dt>Size</dt><dd>{stats.characters.toLocaleString()} characters</dd>
+          <dt>Pages</dt><dd>{layout?.pageCount ?? 1}</dd><dt>Words</dt><dd>{stats.words.toLocaleString()}</dd>
+          <dt>Title</dt><dd><input aria-label="Title" value={title} placeholder="Add a title" onChange={e => setTitle(e.target.value)} onBlur={save} /></dd>
+          <dt>Author</dt><dd><input aria-label="Author" value={author} placeholder="Add an author" onChange={e => setAuthor(e.target.value)} onBlur={save} /></dd>
+          <dt>Created</dt><dd>{new Date(meta.created).toLocaleString()}</dd><dt>Last Modified</dt><dd>{new Date(meta.modified).toLocaleString()}</dd>
+        </dl>
+      </aside>
+    </div>
+  </div>
+}
+
+function NewPage(): JSX.Element {
+  return <div className="bs-page"><h1>New</h1>
+    <div className="tpl-grid">
+      <button type="button" className="tpl" onClick={() => file('file.new')}><TemplatePreview id="blank" /><span>Blank document</span></button>
+      {TEMPLATES.map(t => <button type="button" key={t.id} className="tpl" title={t.description} onClick={() => void newFromTemplate(t.id).catch(e => toast(String(e)))}><TemplatePreview id={t.id} /><span>{t.name}</span><small>{t.description}</small></button>)}
+    </div>
+    <p className="muted small">Blank documents open in a new window. Templates replace the document in this window (you'll be asked to save changes first).</p>
+  </div>
+}
+
+function OpenPage(): JSX.Element {
+  const [recent, setRecent] = useState<string[] | null>(null)
+  useEffect(() => {
+    const recentFn = window.api?.files?.recent
+    if (!recentFn) { setRecent([]); return }
+    void recentFn().then(setRecent).catch(() => setRecent([]))
+  }, [])
+  const name = (p: string) => p.split(/[\\/]/).at(-1) ?? p
+  return <div className="bs-page"><h1>Open</h1>
+    <div className="row gap"><button type="button" className="bs-big" onClick={() => file('file.open')}><FolderOpen size={22} /><span>Browse…</span></button></div>
+    <h3>Recent</h3>
+    <div className="bs-recent" role="list">
+      {recent === null ? <p className="muted">Loading…</p> : recent.length ? recent.map(p => <button type="button" role="listitem" key={p} className="bs-recent-item" onClick={() => file('file.open', p)}><FileText size={18} /><span><strong>{name(p)}</strong><small>{p}</small></span></button>) : <p className="muted">You haven't opened any files recently.</p>}
+    </div>
+  </div>
+}
+
+function ExportPage(): JSX.Element {
+  const items: [string, string, string, typeof FileDown][] = [['pdf', 'PDF', 'Preserves layout and formatting; widely shared and printed.', FileDown], ['docx', 'Word Document (.docx)', 'Save a copy for Microsoft Word and compatible apps.', FileType2], ['html', 'Web Page (.html)', 'Publish as a single web page.', FileCode], ['md', 'Markdown (.md)', 'Plain text with lightweight formatting.', Hash], ['txt', 'Plain Text (.txt)', 'Text only, without formatting.', FileText]]
+  return <div className="bs-page"><h1>Export</h1>
+    <div className="bs-export">{items.map(([fmt, label, desc, I]) => <button type="button" key={fmt} className="bs-export-item" onClick={() => fmt === 'pdf' ? file('file.exportPdf') : file('file.export', fmt)}><I size={26} /><span><strong>{label}</strong><small>{desc}</small></span></button>)}</div>
+  </div>
+}
+
+function PrintPage(): JSX.Element {
+  const layout = useDoc(s => s.layout)
+  return <div className="bs-page"><h1>Print</h1>
+    <div className="row gap"><button type="button" className="bs-big primary" onClick={() => file('file.print')}><Printer size={26} /><span>Print</span></button></div>
+    <p className="muted">{layout?.pageCount ?? 1} page{(layout?.pageCount ?? 1) === 1 ? '' : 's'} · The system print dialog lets you choose the printer, copies and page range.</p>
+    <div className="row gap"><button type="button" className="btn" onClick={() => { close(); run('layout.pageSetup') }}>Page Setup…</button><button type="button" className="btn" onClick={() => file('file.exportPdf')}>Save as PDF…</button></div>
+  </div>
+}
+
+const NAV: [BackstagePage | 'save' | 'saveAs' | 'close', string, typeof Info][] = [['info', 'Info', Info], ['new', 'New', FilePlus], ['open', 'Open', FolderOpen], ['save', 'Save', Save], ['saveAs', 'Save As', SaveAll], ['export', 'Export', FileDown], ['print', 'Print', Printer], ['close', 'Close', X]]
+
+export function Backstage(): JSX.Element | null {
+  const page = useUi(s => s.backstage)
+  const title = useDoc(s => documentTitle(s))
+  useEffect(() => {
+    if (!page) return
+    const onKey = (e: KeyboardEvent) => { if (e.key === 'Escape' && !useUi.getState().dialog) { e.preventDefault(); close() } }
+    window.addEventListener('keydown', onKey)
+    requestAnimationFrame(() => (document.querySelector('.bs-nav button.active') as HTMLElement | null)?.focus())
+    return () => window.removeEventListener('keydown', onKey)
+  }, [page])
+  if (!page) return null
+  return <div className="backstage" role="dialog" aria-modal="true" aria-label={`File — ${title}`}>
+    <nav className="bs-nav">
+      <button type="button" className="bs-back" aria-label="Back to document" onClick={close}><ArrowLeft size={18} /></button>
+      {NAV.map(([id, label, I]) => <button type="button" key={id} className={page === id ? 'active' : ''} aria-current={page === id ? 'page' : undefined}
+        onClick={() => { if (id === 'save') file('file.save'); else if (id === 'saveAs') file('file.saveAs'); else if (id === 'close') file('file.close'); else useUi.getState().set({ backstage: id }) }}><I size={16} />{label}</button>)}
+      <span className="flex" />
+      <button type="button" className={page === 'settings' ? 'active' : ''} onClick={() => useUi.getState().set({ backstage: 'settings' })}><Settings size={16} />Options</button>
+    </nav>
+    <main className="bs-main">
+      {page === 'info' && <InfoPage />}
+      {page === 'new' && <NewPage />}
+      {page === 'open' && <OpenPage />}
+      {page === 'export' && <ExportPage />}
+      {page === 'print' && <PrintPage />}
+      {page === 'settings' && <div className="bs-page"><h1>Options</h1><SettingsForm /></div>}
+    </main>
+  </div>
+}

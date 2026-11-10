@@ -1,0 +1,139 @@
+/** Design, Layout and References tab commands. */
+import * as core from '@core/commands'
+import { docAttrs } from '@core/model/document'
+import { MARGIN_PRESETS, PAPER_SIZES, type PaperSize } from '@core/model/units'
+import type { Margins, SectionAttrs } from '@core/model/schema'
+import type { Command } from 'prosemirror-state'
+import type { CommandDef } from '../registry'
+import { can, docState, exec } from '../focus'
+import { dialogCmd, docCmd, readOnly, selectRange, uiCmd } from './common'
+import { setStyleParts } from './formatting'
+import { useDoc, documentTitle } from '@renderer/state/doc'
+import { toast } from '@renderer/state/ui'
+
+const section = (): SectionAttrs | null => (core.sectionAt(docState())?.node.attrs as SectionAttrs | undefined) ?? null
+
+export function marginsCommand(preset: string): Command {
+  return (state, dispatch) => {
+    const p = MARGIN_PRESETS[preset as keyof typeof MARGIN_PRESETS]
+    const sec = core.sectionAt(state)
+    if (!p || !sec) return false
+    const m = sec.node.attrs.margins as Margins
+    return core.setSectionAttrs({ margins: { ...m, top: p.top, bottom: p.bottom, left: p.left, right: p.right } })(state, dispatch)
+  }
+}
+export function orientationCommand(o?: 'portrait' | 'landscape'): Command {
+  return (state, dispatch) => {
+    const sec = core.sectionAt(state)
+    if (!sec) return false
+    const a = sec.node.attrs as SectionAttrs
+    const target = o ?? (a.orientation === 'portrait' ? 'landscape' : 'portrait')
+    if (target === a.orientation) return core.setSectionAttrs({})(state, dispatch)
+    const [w, h] = [a.pageWidth, a.pageHeight]
+    const swap = (target === 'landscape') === (w < h)
+    return core.setSectionAttrs({ orientation: target, pageWidth: swap ? h : w, pageHeight: swap ? w : h })(state, dispatch)
+  }
+}
+export function paperCommand(size: string): Command {
+  return (state, dispatch) => {
+    const p = PAPER_SIZES[size as PaperSize]
+    const sec = core.sectionAt(state)
+    if (!p || !sec) return false
+    const landscape = sec.node.attrs.orientation === 'landscape'
+    return core.setSectionAttrs({ pageWidth: landscape ? p.height : p.width, pageHeight: landscape ? p.width : p.height })(state, dispatch)
+  }
+}
+export function columnsCommand(count: number): Command {
+  return (state, dispatch) => {
+    const sec = core.sectionAt(state)
+    if (!sec) return false
+    const c = sec.node.attrs.columns as SectionAttrs['columns']
+    return core.setSectionAttrs({ columns: { ...c, count: Math.max(1, Math.min(13, count)) } })(state, dispatch)
+  }
+}
+
+/** Design > Document Formatting style sets: fonts/colours for Normal + headings + Title. */
+export const STYLE_SETS: Record<string, { label: string; body: string; heading: string; color: string; titleSize?: number }> = {
+  default: { label: 'Default (Aptos)', body: 'Aptos', heading: 'Aptos Display', color: '#0f4761' },
+  classic: { label: 'Classic', body: 'Times New Roman', heading: 'Times New Roman', color: '#000000' },
+  modern: { label: 'Modern', body: 'Segoe UI', heading: 'Segoe UI Semibold', color: '#185abd' },
+  elegant: { label: 'Elegant', body: 'Georgia', heading: 'Georgia', color: '#7b3f00' },
+  minimal: { label: 'Minimal', body: 'Arial', heading: 'Arial', color: '#404040' },
+  technical: { label: 'Technical', body: 'Calibri', heading: 'Cambria', color: '#1f3864' }
+}
+export function styleSetCommand(key: string): Command {
+  return (state, dispatch) => {
+    const set = STYLE_SETS[key]
+    if (!set) return false
+    if (!dispatch) return can(core.updateStyle('Normal', {}))
+    let s = state
+    const step = (cmd: Command) => { cmd(s, tr => { dispatch(tr); s = useDoc.getState().state }) }
+    step(setStyleParts('Normal', { run: { fontFamily: set.body } }))
+    for (const id of ['Heading1', 'Heading2', 'Heading3', 'Heading4', 'Title']) step(setStyleParts(id, { run: { fontFamily: id === 'Heading1' || id === 'Heading2' || id === 'Title' ? set.heading : set.body, ...(id === 'Title' ? {} : { color: set.color }) } }))
+    return true
+  }
+}
+export const SPACING_PRESETS: Record<string, { label: string; before: number; after: number; line: number }> = {
+  none: { label: 'No Paragraph Space', before: 0, after: 0, line: 1 },
+  compact: { label: 'Compact', before: 0, after: 4, line: 1 },
+  tight: { label: 'Tight', before: 0, after: 6, line: 1.15 },
+  open: { label: 'Open', before: 0, after: 10, line: 1.15 },
+  default: { label: 'Default', before: 0, after: 8, line: 1.15 },
+  relaxed: { label: 'Relaxed', before: 0, after: 6, line: 1.5 },
+  double: { label: 'Double', before: 0, after: 8, line: 2 }
+}
+
+function noteNear(dir: 1 | -1): boolean {
+  const state = docState()
+  const notes = core.listNotes(state.doc)
+  const pos = state.selection.from
+  const target = dir > 0 ? notes.find(n => n.pos > pos) : [...notes].reverse().find(n => n.pos < pos - 1)
+  if (!target) { toast(dir > 0 ? 'No more notes after the cursor.' : 'No notes before the cursor.'); return false }
+  selectRange(target.pos + 1)
+  return true
+}
+
+/** The TOC block at or nearest after the cursor (or the first one). */
+export function findToc(): { id: string; pos: number } | null {
+  let found: { id: string; pos: number } | null = null
+  docState().doc.descendants((n, pos) => { if (!found && n.type.name === 'toc') found = { id: n.attrs.id as string, pos }; return !found })
+  return found
+}
+
+export function fieldContext(): core.FieldContext {
+  const { layout } = useDoc.getState()
+  return { numPages: layout?.pageCount, fileName: documentTitle(), now: new Date() }
+}
+
+export function layoutCommands(): CommandDef[] {
+  return [
+    docCmd('layout.marginsPreset', 'Margins', arg => marginsCommand(String(arg))),
+    dialogCmd('layout.margins', 'Custom Margins…', { type: 'pageSetup', tab: 'margins' }),
+    docCmd('layout.orientation', 'Orientation', arg => orientationCommand(arg === 'portrait' || arg === 'landscape' ? arg : undefined), { checked: () => section()?.orientation === 'landscape' }),
+    docCmd('layout.paper', 'Size', arg => paperCommand(String(arg))),
+    dialogCmd('layout.size', 'More Paper Sizes…', { type: 'pageSetup', tab: 'paper' }),
+    dialogCmd('layout.pageSetup', 'Page Setup…', { type: 'pageSetup', tab: 'margins' }),
+    dialogCmd('file.pageSetup', 'Page Setup…', { type: 'pageSetup', tab: 'margins' }),
+    dialogCmd('file.properties', 'Properties…', { type: 'properties' }),
+    docCmd('layout.columnsCount', 'Columns', arg => columnsCommand(Number(arg) || 1), { checked: () => (section()?.columns.count ?? 1) > 1 }),
+    docCmd('design.styleSet', 'Style Set', arg => styleSetCommand(String(arg))),
+    docCmd('design.paragraphSpacing', 'Paragraph Spacing', arg => {
+      const p = SPACING_PRESETS[String(arg)]
+      return p ? setStyleParts('Normal', { para: { spaceBefore: p.before, spaceAfter: p.after, lineSpacing: p.line, lineRule: 'auto' } }) : () => false
+    }),
+    docCmd('design.pageColor', 'Page Color', arg => core.setSettings({ pageColor: typeof arg === 'string' ? arg : null })),
+    dialogCmd('design.watermark', 'Custom Watermark…', { type: 'watermark' }, { enabled: () => !readOnly() && can(core.setSettings({})) }),
+    docCmd('design.watermarkPreset', 'Watermark', arg => core.setSettings({ watermark: { text: String(arg ?? 'DRAFT'), color: '#c0c0c0', layout: 'diagonal', opacity: 0.5, font: 'Calibri' } })),
+    docCmd('design.removeWatermark', 'Remove Watermark', () => core.setSettings({ watermark: null })),
+    // References
+    docCmd('references.updateToc', 'Update Table', () => (s, d) => core.updateToc(useDoc.getState().layout?.pageOfPos.bind(useDoc.getState().layout))(s, d)),
+    { id: 'references.removeToc', label: 'Remove Table of Contents', doc: true, run: () => { const t = findToc(); if (t) exec(core.deleteBlocks([t.id])) }, enabled: () => !readOnly() && findToc() !== null && can(core.deleteBlocks([findToc()!.id])) },
+    uiCmd('references.nextFootnote', 'Next Footnote', () => { noteNear(1) }),
+    uiCmd('references.previousFootnote', 'Previous Footnote', () => { noteNear(-1) }),
+    docCmd('references.convertNotes', 'Convert All Footnotes to Endnotes', arg => arg === 'toFootnotes' ? core.convertNotes('endnote', 'footnote') : core.convertNotes('footnote', 'endnote')),
+    docCmd('references.updateFields', 'Update Fields', () => (s, d) => core.updateFields(fieldContext())(s, d), { shortcut: 'F9' }),
+    { id: 'references.markEntry', label: 'Mark Heading for TOC', doc: true, run: arg => { exec(core.setParagraphAttrs({ outlineLevel: typeof arg === 'number' ? arg : null })) }, enabled: () => !readOnly() && core.paragraphAt(docState()) !== null }
+  ]
+}
+
+export function hasWatermark(): boolean { return Boolean((docAttrs(docState().doc).settings as unknown as Record<string, unknown>).watermark) }

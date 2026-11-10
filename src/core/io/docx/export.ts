@@ -1,0 +1,165 @@
+﻿import JSZip from 'jszip'
+import type { Node as PMNode, Mark } from 'prosemirror-model'
+import { schema } from '../../model/schema'
+import { blocksFromJSON, docAttrs, paragraphText } from '../../model/document'
+import { tag, esc, w, xml, wrap, orderedXml } from './xml'
+import { writePara, writeRun, writeBorders, rgb, type Props } from './properties'
+const REL = 'http://schemas.openxmlformats.org/officeDocument/2006/relationships/'
+const CT = 'application/vnd.openxmlformats-officedocument.wordprocessingml.'
+interface Relationship { id: string; type: string; target: string; external?: boolean }
+export async function exportDocx(doc: PMNode): Promise<Uint8Array> {
+  doc.check()
+  const zip = new JSZip(), attrs = docAttrs(doc), types = new Map<string, string>(), relationships = new Map<string, Relationship[]>(), nums = new Map(attrs.numbering.map((n, i) => [n.id, i + 1]))
+  const comments = new Map(attrs.comments.map((c, i) => [c.id, i])), noteLists: Record<string, { id: number; content: PMNode[] }[]> = { footnote: [], endnote: [] }
+  let imageId = 0, bookmarkId = 0, shapeId = 0, headerId = 0
+  const commentTotals = new Map<string, Map<string, number>>(), commentSeen = new Map<string, Map<string, number>>()
+  const countComments = (parent: PMNode, part: string) => {
+    const counts = commentTotals.get(part) ?? new Map<string, number>()
+    parent.descendants(n => { for (const m of n.marks) if (m.type.name === 'comment') counts.set(m.attrs.id, (counts.get(m.attrs.id) ?? 0) + 1) })
+    commentTotals.set(part, counts)
+  }
+  countComments(doc, 'word/document.xml')
+  const anchorName = (id: string) => String(id).startsWith('_quill_') ? String(id) : '_quill_' + String(id).replace(/[^a-zA-Z0-9_]/g, '_').slice(0, 32)
+  const addPart = (path: string, body: string, type: string) => { zip.file(path, orderedXml(body)); types.set('/' + path, type) }
+  const rel = (part: string, kind: string, target: string, external = false) => { const list = relationships.get(part) ?? []; const found = list.find(r => r.type === kind && r.target === target && r.external === external); if (found) return found.id; const id = 'rId' + (list.length + 1); list.push({ id, type: kind, target, external }); relationships.set(part, list); return id }
+  const run = (body: string, props = '') => tag('w:r', {}, (props ? tag('w:rPr', {}, props) : '') + body)
+  const textRun = (text: string, props = '', deleted = false) => run(tag(deleted ? 'w:delText' : 'w:t', { 'xml:space': 'preserve' }, esc(text)), props)
+  function markProps(marks: readonly Mark[]): string {
+    const p: Props = {}; let extra = ''
+    for (const m of marks) switch (m.type.name) {
+      case 'bold': p.bold = true; break; case 'italic': p.italic = true; break; case 'caps': p.caps = true; break; case 'small_caps': p.smallCaps = true; break; case 'hidden': p.hidden = true; break
+      case 'font_family': p.fontFamily = m.attrs.name; break; case 'font_size': p.fontSize = m.attrs.size; break; case 'text_color': p.color = m.attrs.color; break; case 'highlight': p.highlight = m.attrs.color; break; case 'char_spacing': p.charSpacing = m.attrs.value; break; case 'vert_align': p.vertAlign = m.attrs.value; break
+      case 'underline': extra += tag('w:u', { 'w:val': m.attrs.style, 'w:color': m.attrs.color ? rgb(m.attrs.color) : undefined }); break
+      case 'strike': p[m.attrs.double ? 'doubleStrike' : 'strike'] = true; break
+      case 'char_style': extra += w('rStyle', m.attrs.styleId); break
+    }
+    return extra + writeRun(p)
+  }
+  function field(instruction: string, result: string, props = ''): string { return run(tag('w:fldChar', { 'w:fldCharType': 'begin' })) + run(tag('w:instrText', { 'xml:space': 'preserve' }, esc(' ' + instruction + ' '))) + run(tag('w:fldChar', { 'w:fldCharType': 'separate' })) + textRun(result, props) + run(tag('w:fldChar', { 'w:fldCharType': 'end' })) }
+  function image(n: PMNode, part: string): string {
+    const a = n.attrs, match = /^data:([^;,]+);base64,([\s\S]+)$/.exec(a.src)
+    if (!match) return textRun(a.alt || '[Image]') // Never fetch external URLs during export.
+    const mime = match[1], ext = ({ 'image/jpeg': 'jpeg', 'image/png': 'png', 'image/gif': 'gif', 'image/svg+xml': 'svg', 'image/webp': 'webp', 'image/bmp': 'bmp', 'image/tiff': 'tiff', 'image/emf': 'emf', 'image/wmf': 'wmf' } as Props)[mime] ?? 'bin', id = ++imageId
+    const filename = `image${id}.${ext}`; zip.file('word/media/' + filename, match[2], { base64: true }); types.set('/word/media/' + filename, mime)
+    const rid = rel(part, 'image', 'media/' + filename), cx = Math.max(1, Math.round((a.width ?? 144) * 12700)), cy = Math.max(1, Math.round((a.height ?? 108) * 12700))
+    const pic = tag('pic:pic', {}, tag('pic:nvPicPr', {}, tag('pic:cNvPr', { id: 0, name: filename, descr: a.alt }) + tag('pic:cNvPicPr')) + tag('pic:blipFill', {}, tag('a:blip', { 'r:embed': rid }) + (a.crop ? tag('a:srcRect', Object.fromEntries(Object.entries(a.crop).map(([k, v]) => [({ top: 't', right: 'r', bottom: 'b', left: 'l' } as Props)[k] ?? k, Math.round(Number(v) * 1000)]))) : '') + tag('a:stretch', {}, tag('a:fillRect'))) + tag('pic:spPr', {}, tag('a:xfrm', { rot: Math.round((a.rotation ?? 0) * 60000) }, tag('a:off', { x: 0, y: 0 }) + tag('a:ext', { cx, cy })) + tag('a:prstGeom', { prst: 'rect' }, tag('a:avLst')) + (a.border ? tag('a:ln', { w: Math.round((a.border.width ?? .75) * 12700) }, tag('a:solidFill', {}, tag('a:srgbClr', { val: rgb(a.border.color ?? '#000000') })) + tag('a:prstDash', { val: ({ dashed: 'dash', dotted: 'dot' } as Props)[a.border.style] ?? 'solid' })) : '')))
+    const common = tag('wp:extent', { cx, cy }) + tag('wp:effectExtent', { l: 0, t: 0, r: 0, b: 0 })
+    const graphic = tag('wp:docPr', { id, name: filename, descr: a.alt, title: a.title }) + tag('wp:cNvGraphicFramePr', {}, tag('a:graphicFrameLocks', { noChangeAspect: 1 })) + tag('a:graphic', {}, tag('a:graphicData', { uri: 'http://schemas.openxmlformats.org/drawingml/2006/picture' }, pic))
+    if (!a.wrap || a.wrap === 'inline') return run(tag('w:drawing', {}, tag('wp:inline', { distT: 0, distB: 0, distL: 0, distR: 0 }, common + graphic)))
+    const polygon = tag('wp:wrapPolygon', { edited: 0 }, tag('wp:start', { x: 0, y: 0 }) + tag('wp:lineTo', { x: 21600, y: 0 }) + tag('wp:lineTo', { x: 21600, y: 21600 }) + tag('wp:lineTo', { x: 0, y: 21600 }) + tag('wp:lineTo', { x: 0, y: 0 }))
+    const wrapping = ['tight', 'through'].includes(a.wrap) ? tag(a.wrap === 'tight' ? 'wp:wrapTight' : 'wp:wrapThrough', { wrapText: 'bothSides' }, polygon) : a.wrap === 'square' ? tag('wp:wrapSquare', { wrapText: 'bothSides' }) : ['topAndBottom', 'topBottom'].includes(a.wrap) ? tag('wp:wrapTopAndBottom') : tag('wp:wrapNone')
+    return run(tag('w:drawing', {}, tag('wp:anchor', { distT: 0, distB: 0, distL: 114300, distR: 114300, simplePos: 0, relativeHeight: id, behindDoc: a.wrap === 'behind' ? 1 : 0, locked: 0, layoutInCell: 1, allowOverlap: 1 }, tag('wp:simplePos', { x: 0, y: 0 }) + tag('wp:positionH', { relativeFrom: 'column' }, tag('wp:align', {}, esc(a.align ?? 'left'))) + tag('wp:positionV', { relativeFrom: 'paragraph' }, tag('wp:posOffset', {}, '0')) + common + wrapping + graphic)))
+  }
+  function inline(n: PMNode, part: string): string {
+    const a = n.attrs, props = markProps(n.marks), deleted = n.marks.some(m => m.type.name === 'deletion'); let out = ''
+    switch (n.type.name) {
+      case 'text': out = textRun(n.text!, props, deleted); break
+      case 'tab': out = run(tag('w:tab'), props); break
+      case 'hard_break': out = run(tag('w:br', { 'w:type': a.type === 'column' ? 'column' : 'textWrapping' }), props); break
+      case 'field': out = field(a.instruction || a.fieldType, a.result ?? '', props); break
+      case 'bookmark': { const id = bookmarkId++; out = tag('w:bookmarkStart', { 'w:id': id, 'w:name': a.name }) + tag('w:bookmarkEnd', { 'w:id': id }); break }
+      case 'footnote': { const kind = a.kind === 'endnote' ? 'endnote' : 'footnote', list = noteLists[kind], id = list.length + 1; list.push({ id, content: blocksFromJSON(a.content) }); out = run(tag(`w:${kind}Reference`, { 'w:id': id }), w('rStyle', 'FootnoteReference')); break }
+      case 'image': out = image(n, part); break
+      case 'equation': out = tag('m:oMath', {}, tag('m:r', {}, tag('m:t', {}, esc(a.latex)))); break
+      case 'shape': { const id = ++shapeId; const kind = a.kind === 'ellipse' ? 'v:oval' : a.kind === 'line' || a.kind === 'arrow' ? 'v:line' : a.kind === 'roundRect' ? 'v:roundrect' : 'v:rect'; out = run(tag('w:pict', {}, tag(kind, { id: `quillShape${id}`, style: `width:${a.width}pt;height:${a.height}pt`, fillcolor: a.fill, strokecolor: a.stroke, strokeweight: `${a.strokeWidth}pt`, 'o:allowincell': 't' }, a.text ? tag('v:textbox', {}, tag('w:txbxContent', {}, tag('w:p', {}, textRun(a.text)))) : ''))); break }
+      case 'chart': out = chartFallback(n, part); break
+    }
+    const link = n.marks.find(m => m.type.name === 'link')
+    if (link) { const href = String(link.attrs.href); out = tag('w:hyperlink', href.startsWith('#') ? { 'w:anchor': href.slice(1) } : { 'r:id': rel(part, 'hyperlink', href, true), 'w:tooltip': link.attrs.title }, out) }
+    for (const m of n.marks) if (m.type.name === 'insertion' || m.type.name === 'deletion') out = tag(m.type.name === 'insertion' ? 'w:ins' : 'w:del', { 'w:id': /^\d+$/.test(m.attrs.id) ? m.attrs.id : ++shapeId, 'w:author': m.attrs.author, 'w:date': m.attrs.date || undefined }, out)
+    for (const m of n.marks) if (m.type.name === 'comment' && comments.has(m.attrs.id)) {
+      const id = comments.get(m.attrs.id), seen = commentSeen.get(part) ?? new Map<string, number>(), count = (seen.get(m.attrs.id) ?? 0) + 1
+      seen.set(m.attrs.id, count); commentSeen.set(part, seen)
+      if (count === 1) out = tag('w:commentRangeStart', { 'w:id': id }) + out
+      if (count === (commentTotals.get(part)?.get(m.attrs.id) ?? 1)) out += tag('w:commentRangeEnd', { 'w:id': id }) + run(tag('w:commentReference', { 'w:id': id }))
+    }
+    return out
+  }
+  // Charts are exported as embedded SVG previews, not editable chart parts.
+  function chartFallback(n: PMNode, part: string): string {
+    const a = n.attrs, width = a.width ?? 360, height = a.height ?? 216, values: number[] = a.series?.[0]?.values ?? [], max = Math.max(1, ...values.map(Math.abs)), bw = (width - 40) / Math.max(1, values.length)
+    const svg = `<svg xmlns="http://www.w3.org/2000/svg" width="${width}" height="${height}" viewBox="0 0 ${width} ${height}"><rect width="100%" height="100%" fill="white"/><text x="20" y="22" font-size="14">${esc(a.title)}</text>${values.map((v, i) => `<rect x="${20 + i * bw}" y="${height - 24 - Math.max(0, v) / max * (height - 60)}" width="${bw * .8}" height="${Math.abs(v) / max * (height - 60)}" fill="#156082"/>`).join('')}</svg>`
+    const chars = 'ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/'; const data = new TextEncoder().encode(svg); let b64 = ''; for (let i = 0; i < data.length; i += 3) { const v = (data[i] << 16) | ((data[i + 1] ?? 0) << 8) | (data[i + 2] ?? 0); b64 += chars[v >>> 18] + chars[(v >>> 12) & 63] + (i + 1 < data.length ? chars[(v >>> 6) & 63] : '=') + (i + 2 < data.length ? chars[v & 63] : '=') }
+    return image(schema.nodes.image.create({ src: 'data:image/svg+xml;base64,' + b64, width, height, alt: a.title || 'Chart' }), part)
+  }
+  function margins(name: string, p?: Props): string { return p ? tag(`w:${name}`, {}, Object.entries(p).map(([k, v]) => tag('w:' + k, { 'w:w': Math.round(Number(v) * 20), 'w:type': 'dxa' })).join('')) : '' }
+  function table(n: PMNode, part: string): string {
+    const a = n.attrs, grid: number[] = []; let maxCol = 0
+    const occupiedUntil = new Map<number, number>(); let rowIndex = 0
+    n.forEach(row => { let col = 0; row.forEach(cell => { while ((occupiedUntil.get(col) ?? 0) > rowIndex) col++; const widths = cell.attrs.colwidth; for (let i = 0; i < cell.attrs.colspan; i++) { if (widths?.[i]) grid[col + i] ??= widths[i]; occupiedUntil.set(col + i, rowIndex + cell.attrs.rowspan) } col += cell.attrs.colspan }); maxCol = Math.max(maxCol, col); rowIndex++ })
+    const look: Props = {}; if (a.look) for (const [key, attr, inverse] of [['firstRow', 'firstRow', false], ['lastRow', 'lastRow', false], ['firstCol', 'firstColumn', false], ['lastCol', 'lastColumn', false], ['bandedRows', 'noHBand', true], ['bandedCols', 'noVBand', true]] as const) look['w:' + attr] = (inverse ? !a.look[key] : a.look[key]) ? 1 : 0
+    const pr = w('tblStyle', a.styleId) + tag('w:tblW', { 'w:type': a.widthType ?? 'auto', 'w:w': a.width == null ? 0 : Math.round(a.width * (a.widthType === 'pct' ? 50 : 20)) }) + w('jc', a.align) + tag('w:tblInd', { 'w:w': Math.round((a.indent ?? 0) * 20), 'w:type': 'dxa' }) + tag('w:tblLayout', { 'w:type': a.layout === 'fixed' ? 'fixed' : 'autofit' }) + writeBorders('tblBorders', a.borders) + margins('tblCellMar', a.cellMargins) + tag('w:tblLook', look)
+    const active = new Map<number, { remaining: number; span: number; attrs: Props }>(); const rows: string[] = []
+    n.forEach(row => {
+      let col = 0, cells = ''; const ra = row.attrs
+      const tc = (ca: Props, body: string, merge?: string) => { let cp = ca.colspan > 1 ? w('gridSpan', ca.colspan) : ''; if (merge) cp += tag('w:vMerge', { 'w:val': merge }); if (ca.background) cp += tag('w:shd', { 'w:val': 'clear', 'w:fill': rgb(ca.background) }); cp += w('vAlign', ca.vAlign) + writeBorders('tcBorders', ca.borders) + margins('tcMar', ca.padding); if (ca.textDirection) cp += w('textDirection', ca.textDirection); return tag('w:tc', {}, tag('w:tcPr', {}, cp) + body) }
+      const continuations = () => { while (active.has(col)) { const x = active.get(col)!; cells += tc(x.attrs, tag('w:p'), 'continue'); if (--x.remaining <= 0) active.delete(col); col += x.span } }
+      row.forEach(cell => { continuations(); const ca = cell.attrs; cells += tc(ca, blocks(cell, part) + (cell.lastChild?.type.name === 'table' ? tag('w:p') : ''), ca.rowspan > 1 ? 'restart' : undefined); if (ca.rowspan > 1) active.set(col, { remaining: ca.rowspan - 1, span: ca.colspan, attrs: ca }); col += ca.colspan }); continuations()
+      const rp = (ra.height != null ? tag('w:trHeight', { 'w:val': Math.round(ra.height * 20), 'w:hRule': ra.heightRule }) : '') + (ra.header ? w('tblHeader') : '') + (ra.cantSplit ? w('cantSplit') : '')
+      rows.push(tag('w:tr', {}, (rp ? tag('w:trPr', {}, rp) : '') + cells))
+    })
+    return tag('w:tbl', {}, tag('w:tblPr', {}, pr) + tag('w:tblGrid', {}, Array.from({ length: Math.max(grid.length, maxCol) }, (_, i) => tag('w:gridCol', { 'w:w': Math.round((grid[i] ?? 96) * 15) })).join('')) + rows.join(''))
+  }
+  function block(n: PMNode, part: string, sect = '', prefix = ''): string {
+    const a = n.attrs
+    if (n.type.name === 'paragraph') { let content = prefix; n.forEach(c => { content += inline(c, part) }); if (a.id) { const id = bookmarkId++; content = tag('w:bookmarkStart', { 'w:id': id, 'w:name': anchorName(a.id) }) + content + tag('w:bookmarkEnd', { 'w:id': id }) } return tag('w:p', {}, tag('w:pPr', {}, writePara(a, nums) + sect) + content) }
+    if (n.type.name === 'table') return table(n, part)
+    if (n.type.name === 'page_break') return tag('w:p', {}, run(tag('w:br', { 'w:type': 'page' })))
+    if (n.type.name === 'horizontal_rule') return tag('w:p', {}, tag('w:pPr', {}, writeBorders('pBdr', { bottom: { style: 'single', width: .5, color: '#000000' } })))
+    if (n.type.name === 'toc') {
+      const entries = a.entries as Props[], instruction = `TOC \\o "1-${a.levels}"${a.hyperlinks ? ' \\h' : ''}${a.showPageNumbers ? '' : ' \\n "1-9"'} \\z \\u`
+      const begin = run(tag('w:fldChar', { 'w:fldCharType': 'begin' })) + run(tag('w:instrText', { 'xml:space': 'preserve' }, esc(' ' + instruction + ' '))) + run(tag('w:fldChar', { 'w:fldCharType': 'separate' }))
+      const cached = (entries.length ? entries : [{ text: '', level: 1 }]).map((e, i) => { const value = textRun(e.text) + (a.showPageNumbers ? run(tag('w:tab')) + textRun(e.page == null ? '' : String(e.page)) : ''); return tag('w:p', {}, tag('w:pPr', {}, w('pStyle', 'TOC' + e.level)) + (i === 0 ? begin : '') + (a.hyperlinks && e.target ? tag('w:hyperlink', { 'w:anchor': anchorName(e.target) }, value) : value) + (i === Math.max(entries.length, 1) - 1 ? run(tag('w:fldChar', { 'w:fldCharType': 'end' })) : '')) }).join('')
+      return (a.title ? tag('w:p', {}, tag('w:pPr', {}, w('pStyle', 'TOCHeading')) + textRun(a.title)) : '') + cached
+    }
+    return ''
+  }
+  function blocks(parent: PMNode, part: string): string { let s = ''; parent.forEach(c => { s += block(c, part) }); return s }
+  function watermark(): string {
+    const wm = attrs.settings.watermark; if (!wm?.text) return ''
+    const shape = tag('v:shapetype', { id: '_x0000_t136', coordsize: '21600,21600', 'o:spt': 136, adj: 10800, path: 'm@7,l@8,m@5,21600l@6,21600e' }, tag('v:path', { textpathok: 't' }) + tag('v:textpath', { on: 't', fitshape: 't' })) + tag('v:shape', { id: 'PowerPlusWaterMarkObjectQuill', type: '#_x0000_t136', style: `position:absolute;width:468pt;height:117pt;rotation:${wm.layout === 'diagonal' ? 315 : 0};z-index:-251654144;mso-position-horizontal:center;mso-position-horizontal-relative:margin;mso-position-vertical:center;mso-position-vertical-relative:margin`, fillcolor: wm.color, stroked: 'f', 'o:allowincell': 'f' }, tag('v:fill', { opacity: wm.opacity }) + tag('v:textpath', { style: `font-family:${wm.font};font-size:1pt`, string: wm.text }) + tag('o:lock', { 'v:ext': 'edit', text: 't', shapetype: 't' }))
+    return tag('w:p', {}, run(tag('w:pict', {}, shape)))
+  }
+  let sectionIndex = 0
+  function section(a: Props): string {
+    const firstSection = sectionIndex++ === 0
+    let out = ''
+    for (const [kind, key] of [['header', 'headers'], ['footer', 'footers']]) for (const [variant, json] of Object.entries({ ...(firstSection && kind === 'header' && attrs.settings.watermark ? { default: [] } : {}), ...(a[key] ?? {}) })) {
+      const filename = `${kind}${++headerId}.xml`, part = 'word/' + filename, content = blocksFromJSON(json as Props[]).map(n => block(n, part)).join('') + (kind === 'header' && variant === 'default' ? watermark() : '')
+      addPart(part, wrap(kind === 'header' ? 'hdr' : 'ftr', content), CT + kind + '+xml'); out += tag(`w:${kind}Reference`, { 'w:type': variant, 'r:id': rel('word/document.xml', kind, filename) })
+    }
+    out += w('type', a.breakType) + tag('w:pgSz', { 'w:w': Math.round(a.pageWidth * 20), 'w:h': Math.round(a.pageHeight * 20), 'w:orient': a.orientation }) + tag('w:pgMar', Object.fromEntries(Object.entries(a.margins ?? {}).map(([k, v]) => ['w:' + k, Math.round(Number(v) * 20)])))
+    if (a.columns) out += tag('w:cols', { 'w:num': a.columns.count, 'w:space': Math.round(a.columns.space * 20), 'w:sep': a.columns.separator ? 1 : 0 })
+    if (a.titlePage) out += w('titlePg'); out += tag('w:pgNumType', { 'w:start': a.pageNumberStart, 'w:fmt': a.pageNumberFormat }) + w('vAlign', a.vAlign)
+    return tag('w:sectPr', {}, out)
+  }
+  let body = ''; doc.forEach((s, _offset, i) => { const sp = section(s.attrs); s.forEach((b, _o, j) => { body += block(b, 'word/document.xml', i < doc.childCount - 1 && j === s.childCount - 1 && b.type.name === 'paragraph' ? sp : '') }); if (i === doc.childCount - 1) body += sp; else if (s.lastChild?.type.name !== 'paragraph') body += tag('w:p', {}, tag('w:pPr', {}, sp)) })
+  addPart('word/document.xml', wrap('document', (attrs.settings.pageColor ? tag('w:background', { 'w:color': rgb(attrs.settings.pageColor) }) : '') + tag('w:body', {}, body)), CT + 'document.main+xml')
+  let styles = tag('w:docDefaults', {}, tag('w:rPrDefault', {}, tag('w:rPr', {}, writeRun(attrs.styles.defaults.run) + tag('w:lang', { 'w:val': attrs.settings.language }))) + tag('w:pPrDefault', {}, tag('w:pPr', {}, writePara(attrs.styles.defaults.para, nums))))
+  for (const s of attrs.styles.styles) { let content = w('name', s.name) + (s.basedOn ? w('basedOn', s.basedOn) : '') + (s.next ? w('next', s.next) : '') + (s.quick ? w('qFormat') : '') + (s.hidden ? w('hidden') : '') + (s.priority != null ? w('uiPriority', s.priority) : '') + tag('w:pPr', {}, writePara(s.para ?? {}, nums)) + tag('w:rPr', {}, writeRun(s.run ?? {}))
+    if (s.table) { const t = s.table; content += tag('w:tblPr', {}, writeBorders('tblBorders', t.borders) + margins('tblCellMar', t.cellMargins)); if (t.fill) content += tag('w:tcPr', {}, tag('w:shd', { 'w:fill': rgb(t.fill), 'w:val': 'clear' })); for (const [type, fill, r] of [['firstRow', t.headerFill, { bold: t.headerBold, color: t.headerColor }], ['band1Horz', t.bandFill, {}], ['firstCol', undefined, { bold: t.firstColBold }]] as const) if (fill || Object.values(r).some(v => v != null)) content += tag('w:tblStylePr', { 'w:type': type }, tag('w:rPr', {}, writeRun(r)) + (fill ? tag('w:tcPr', {}, tag('w:shd', { 'w:val': 'clear', 'w:fill': rgb(fill) })) : '')) }
+    styles += tag('w:style', { 'w:type': s.type, 'w:styleId': s.id, 'w:customStyle': s.builtin ? undefined : 1, 'w:default': s.id === 'Normal' ? 1 : undefined }, content)
+  }
+  addPart('word/styles.xml', wrap('styles', styles), CT + 'styles+xml'); rel('word/document.xml', 'styles', 'styles.xml')
+  let numbering = ''; attrs.numbering.forEach((n, i) => { const levels = n.levels.map((l, k) => tag('w:lvl', { 'w:ilvl': k }, w('start', l.start) + w('numFmt', l.format) + w('lvlText', l.text) + w('lvlJc', l.align ?? 'left') + w('suff', l.suffix ?? 'tab') + tag('w:pPr', {}, writePara({ indentLeft: l.indent, indentFirstLine: -l.hanging })) + (l.font ? tag('w:rPr', {}, writeRun({ fontFamily: l.font })) : ''))).join(''); numbering += tag('w:abstractNum', { 'w:abstractNumId': i }, w('multiLevelType', n.kind === 'multilevel' ? 'multilevel' : 'hybridMultilevel') + (n.name ? w('name', n.name) : '') + levels) }); attrs.numbering.forEach((_, i) => { numbering += tag('w:num', { 'w:numId': i + 1 }, w('abstractNumId', i)) })
+  addPart('word/numbering.xml', wrap('numbering', numbering), CT + 'numbering+xml'); rel('word/document.xml', 'numbering', 'numbering.xml')
+  addPart('word/settings.xml', wrap('settings', (attrs.settings.pageColor ? w('displayBackgroundShape') : '') + w('defaultTabStop', Math.round(attrs.settings.defaultTabStop * 20)) + (attrs.settings.evenAndOddHeaders ? w('evenAndOddHeaders') : '') + (attrs.settings.trackChanges ? w('trackRevisions') : '') + w('updateFields', 1)), CT + 'settings+xml'); rel('word/document.xml', 'settings', 'settings.xml')
+  const fonts = new Set([attrs.styles.defaults.run.fontFamily ?? 'Aptos']); doc.descendants(n => { for (const m of n.marks) if (m.type.name === 'font_family') fonts.add(m.attrs.name) }); for (const s of attrs.styles.styles) if (s.run?.fontFamily) fonts.add(s.run.fontFamily)
+  addPart('word/fontTable.xml', wrap('fonts', [...fonts].map(name => tag('w:font', { 'w:name': name })).join('')), CT + 'fontTable+xml'); rel('word/document.xml', 'fontTable', 'fontTable.xml')
+  for (const kind of ['footnote', 'endnote']) if (noteLists[kind].length) { const part = `word/${kind}s.xml`; let notes = [-1, 0].map((id, i) => tag(`w:${kind}`, { 'w:type': i ? 'continuationSeparator' : 'separator', 'w:id': id }, tag('w:p', {}, run(tag(i ? 'w:continuationSeparator' : 'w:separator'))))).join(''); for (let i = 0; i < noteLists[kind].length && i < 10000; i++) { const note = noteLists[kind][i]; notes += tag(`w:${kind}`, { 'w:id': note.id }, (note.content[0]?.type.name !== 'paragraph' ? tag('w:p', {}, run(tag('w:' + kind + 'Ref'))) : '') + note.content.map((n, j) => block(n, part, '', j === 0 ? run(tag('w:' + kind + 'Ref')) : '')).join('')) } addPart(part, wrap(kind + 's', notes), CT + kind + 's+xml'); rel('word/document.xml', kind + 's', kind + 's.xml') }
+  if (attrs.comments.length) { let content = '', extended = ''; attrs.comments.forEach((c, i) => { const pid = (i + 1).toString(16).toUpperCase().padStart(8, '0'); content += tag('w:comment', { 'w:id': i, 'w:author': c.author, 'w:initials': c.initials, 'w:date': c.date || undefined }, tag('w:p', { 'w14:paraId': pid }, textRun(c.text))); extended += tag('w15:commentEx', { 'w15:paraId': pid, 'w15:done': c.resolved ? 1 : 0, 'w15:paraIdParent': c.parentId && comments.has(c.parentId) ? (comments.get(c.parentId)! + 1).toString(16).toUpperCase().padStart(8, '0') : undefined }) }); addPart('word/comments.xml', wrap('comments', content), CT + 'comments+xml'); rel('word/document.xml', 'comments', 'comments.xml'); addPart('word/commentsExtended.xml', xml(`<w15:commentsEx xmlns:w15="http://schemas.microsoft.com/office/word/2012/wordml">${extended}</w15:commentsEx>`), 'application/vnd.ms-word.commentsExtended+xml'); const rid = rel('word/document.xml', 'commentsExtended', 'commentsExtended.xml'); relationships.get('word/document.xml')!.find(r => r.id === rid)!.type = 'http://schemas.microsoft.com/office/2011/relationships/commentsExtended' }
+  const meta = attrs.metadata; const core = Object.entries({ 'dc:title': meta.title, 'dc:subject': meta.subject, 'dc:creator': meta.author, 'cp:keywords': meta.keywords, 'dc:description': meta.description, 'cp:lastModifiedBy': meta.lastModifiedBy, 'cp:revision': meta.revision }).map(([k, v]) => tag(k, {}, esc(v))).join('') + ['created', 'modified'].map(k => tag('dcterms:' + k, { 'xsi:type': 'dcterms:W3CDTF' }, esc((meta as unknown as Props)[k]))).join('')
+  addPart('docProps/core.xml', xml(`<cp:coreProperties xmlns:cp="http://schemas.openxmlformats.org/package/2006/metadata/core-properties" xmlns:dc="http://purl.org/dc/elements/1.1/" xmlns:dcterms="http://purl.org/dc/terms/" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance">${core}</cp:coreProperties>`), 'application/vnd.openxmlformats-package.core-properties+xml')
+  addPart('docProps/app.xml', xml('<Properties xmlns="http://schemas.openxmlformats.org/officeDocument/2006/extended-properties"><Application>Quill</Application><AppVersion>1.0</AppVersion></Properties>'), 'application/vnd.openxmlformats-officedocument.extended-properties+xml')
+  rel('', 'officeDocument', 'word/document.xml'); rel('', 'extended-properties', 'docProps/app.xml'); const coreId = rel('', 'core-properties', 'docProps/core.xml'); relationships.get('')!.find(r => r.id === coreId)!.type = 'http://schemas.openxmlformats.org/package/2006/relationships/metadata/core-properties'
+  for (const [part, list] of relationships) { const p = part.split('/'), filename = p.pop()!; zip.file([...p.filter(Boolean), '_rels', filename + '.rels'].join('/'), xml(tag('Relationships', { xmlns: 'http://schemas.openxmlformats.org/package/2006/relationships' }, list.map(r => tag('Relationship', { Id: r.id, Type: r.type.startsWith('http') ? r.type : REL + r.type, Target: r.target, TargetMode: r.external ? 'External' : undefined })).join('')))) }
+  zip.file('[Content_Types].xml', xml(tag('Types', { xmlns: 'http://schemas.openxmlformats.org/package/2006/content-types' }, tag('Default', { Extension: 'rels', ContentType: 'application/vnd.openxmlformats-package.relationships+xml' }) + tag('Default', { Extension: 'xml', ContentType: 'application/xml' }) + [...types].map(([PartName, ContentType]) => tag('Override', { PartName, ContentType })).join(''))))
+  return zip.generateAsync({ type: 'uint8array', compression: 'DEFLATE' })
+}
+
+
+
+
+
+
+

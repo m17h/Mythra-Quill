@@ -1,0 +1,74 @@
+import { app, BrowserWindow, session, shell } from 'electron'
+import { join, resolve } from 'node:path'
+import { registerClaudeIpc } from './claude'
+import { attachSession, bypassAllClose, confirmDiscard, loadRecentFiles, openInWindow, registerFileIpc, supportedFile, findRecoveries, restoreInWindow } from './io/session'
+import { installMenu } from './menu'
+import { initialBounds, rememberBounds } from './windows/bounds'
+
+const earlyFiles: string[] = []
+let bootstrapped = false
+let quitting = false
+let quitApproved = false
+function argvFiles(argv: string[], cwd = process.cwd()): string[] {
+  return argv.slice(app.isPackaged ? 1 : 2).filter(a => !a.startsWith('-') && supportedFile(a)).map(a => resolve(cwd, a))
+}
+function createWindow(): BrowserWindow {
+  const win = new BrowserWindow({
+    ...initialBounds(), minWidth: 900, minHeight: 600, title: 'Document1 \u2014 Quill', show: false,
+    backgroundColor: '#e8e8e8',
+    webPreferences: { preload: join(import.meta.dirname, '../preload/index.mjs'), sandbox: false, contextIsolation: true, nodeIntegration: false, spellcheck: true }
+  })
+  attachSession(win); rememberBounds(win)
+  win.on('ready-to-show', () => win.show())
+  win.webContents.on('context-menu', (_event, p) => win.webContents.send('app:context-menu', { misspelledWord: p.misspelledWord, suggestions: p.dictionarySuggestions ?? [], x: p.x, y: p.y, isEditable: p.isEditable, selectionText: p.selectionText }))
+  win.webContents.setWindowOpenHandler(({ url }) => { if (/^(https?:|mailto:|tel:)/i.test(url)) void shell.openExternal(url).catch(() => {}); return { action: 'deny' } })
+  win.webContents.on('will-navigate', (event, url) => { if (url !== win.webContents.getURL()) event.preventDefault() })
+  if (process.env.ELECTRON_RENDERER_URL) void win.loadURL(process.env.ELECTRON_RENDERER_URL)
+  else void win.loadFile(join(import.meta.dirname, '../renderer/index.html'))
+  return win
+}
+function openFiles(paths: string[]): void {
+  for (const path of paths) {
+    if (!bootstrapped) earlyFiles.push(path)
+    else openInWindow(createWindow(), path)
+  }
+}
+app.setName('Quill')
+if (!app.requestSingleInstanceLock()) app.quit()
+else {
+  app.on('second-instance', (_event, argv, cwd) => {
+    const paths = argvFiles(argv, cwd)
+    if (paths.length) openFiles(paths)
+    else { const win = BrowserWindow.getAllWindows()[0]; if (win) { if (win.isMinimized()) win.restore(); win.show(); win.focus() } }
+  })
+  app.on('open-file', (event, path) => { event.preventDefault(); if (supportedFile(path)) openFiles([path]) })
+  app.on('before-quit', event => {
+    if (quitApproved) return
+    event.preventDefault()
+    if (quitting) return
+    quitting = true
+    void (async () => {
+      for (const win of BrowserWindow.getAllWindows()) if (!win.isDestroyed() && !await confirmDiscard(win)) { quitting = false; return }
+      quitApproved = true; bypassAllClose(); app.quit()
+    })().catch(() => { quitting = false })
+  })
+  void app.whenReady().then(async () => {
+    // Only the top-level app may request local font enumeration. All other permissions denied.
+    session.defaultSession.setPermissionRequestHandler((contents, permission, callback, details) => { callback(String(permission) === 'local-fonts' && !!BrowserWindow.fromWebContents(contents) && details.isMainFrame) })
+    session.defaultSession.setPermissionCheckHandler((contents, permission, _origin, details) => String(permission) === 'local-fonts' && details.isMainFrame && !!contents && !!BrowserWindow.fromWebContents(contents))
+    if (process.platform !== 'darwin') { const available = session.defaultSession.availableSpellCheckerLanguages; const locale = app.getLocale(); const languages = [locale, 'en-US'].filter((lang, i, list) => available.includes(lang) && list.indexOf(lang) === i); if (languages.length) session.defaultSession.setSpellCheckerLanguages(languages) }
+    const recoveries = await findRecoveries()
+    registerClaudeIpc()
+    registerFileIpc(createWindow)
+    await loadRecentFiles(() => installMenu(createWindow))
+    installMenu(createWindow)
+    bootstrapped = true
+    const win = createWindow()
+    recoveries.forEach((path, i) => restoreInWindow(i === 0 ? win : createWindow(), path))
+    for (const [i, path] of [...argvFiles(process.argv), ...earlyFiles.splice(0)].entries()) openInWindow(i === 0 && !recoveries.length ? win : createWindow(), path)
+    app.on('activate', () => { if (!BrowserWindow.getAllWindows().length) createWindow() })
+  })
+  app.on('window-all-closed', () => { if (process.platform !== 'darwin') app.quit() })
+}
+
+

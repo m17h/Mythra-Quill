@@ -1,0 +1,104 @@
+# Quill — Architecture & Team Contract
+
+Quill is a desktop word processor (goal: near feature parity with Microsoft Word) with one key
+difference: users plug in their own installed Claude Code (via the Claude Agent SDK) so Claude can
+create and manage documents with full access to the app's features. Quill is the sibling of
+**Cellar** (spreadsheet, `../Spreadsheet`) in one suite: same stack, same layout, same Claude
+integration model. When in doubt, do what Cellar does. Never modify the Cellar project.
+
+**Must run on Windows and macOS.** Use `path.join`, `app.getPath()`, `CmdOrCtrl` accelerators,
+`e.metaKey || e.ctrlKey` (see `modKey` in `state/ui.ts`) for shortcuts, no Windows-only/mac-only APIs
+without a fallback, no hard-coded path separators.
+
+## Stack
+Electron 45 + electron-vite 6 + Vite 8 + React 19 + TypeScript 7 + zustand 5 + vitest 5.
+Editor: ProseMirror (`prosemirror-*`, `prosemirror-tables`). DOCX: `jszip` + `fast-xml-parser`.
+Markdown: `markdown-it` / `prosemirror-markdown`. Math: `katex`. Claude: `@anthropic-ai/claude-agent-sdk` + `zod` 4.
+Icons: `lucide-react`. Chat markdown: `react-markdown` + `remark-gfm`. `jsdom` is available for DOM tests
+(`// @vitest-environment jsdom` at the top of a test file).
+
+Scripts: `npm run typecheck`, `npm test`, `npm run build`, `npm run verify` (all three) — keep verify green.
+Path aliases: `@core/*` -> `src/core/*`, `@renderer/*` -> `src/renderer/src/*`.
+
+## Layout
+```
+src/core/            Pure TypeScript. No DOM lib, no Node APIs. Runs in renderer AND tests.
+  model/             Schema, styles, numbering, units, document helpers, EditorState factory (LEAD)
+  commands/          Document operations as ProseMirror commands (UI and Claude both call these)
+  io/                docx / html / markdown / txt import & export
+  api/               Claude tool implementations (JSON in -> commands/transactions -> JSON out)
+src/shared/          Types shared by main/preload/renderer (appCommands.ts = menu command ids)
+src/main/            Electron main (window, menu, dialogs, fs, printing/PDF, Claude Agent SDK)
+  claude/            Agent SDK session + in-process MCP server whose tools forward to the renderer
+  io/                File dialogs, read/save/export IPC, recent files, dirty-close protocol
+src/preload/         contextBridge -> window.api (one file per namespace)
+src/renderer/src/    React UI
+  state/doc.ts       Zustand doc store: EditorState, view, file path, dirty, layout (LEAD contract)
+  editor/            ProseMirror view, pagination/print layout, node views, rulers, header/footer editing
+  claude/            Claude chat panel + renderer-side tool executor
+  files/             Renderer side of open/save/export
+  (everything else)  Ribbon, dialogs, panes, menus, status bar, keyboard, styles
+```
+
+## The document model (src/core/model — read schema.ts first)
+- `doc(attrs: styles, numbering, comments, settings, metadata) > section+ > block+`.
+  Block = `paragraph | table | page_break | horizontal_rule | toc`.
+  Inline = `text | hard_break | tab | image | shape | chart | footnote | field | bookmark | equation`.
+- **Headings are paragraphs** with `styleId` `Heading1..9` (like Word). **Lists are paragraph attrs**
+  `numId` + `numLevel` referencing `doc.attrs.numbering` (like OOXML `w:numPr`); labels come from
+  `computeListLabels(doc)`.
+- **Direct formatting vs styles:** paragraph attrs and marks are direct formatting; `null` attr = inherit.
+  Effective values: `resolveParagraphStyle(styles, styleId)` then direct attrs then marks.
+  `formattingAt(state)` (commands/query.ts) gives the effective formatting at the selection.
+- **Units: points everywhere** (`units.ts`). Exception: `table_cell.colwidth` is CSS px at zoom 1
+  (prosemirror-tables requirement). Renderer: 1pt = 4/3 px at zoom 1.
+- Sections hold page setup + headers/footers as block JSON (`HeaderFooterSet`); a missing variant
+  inherits from the previous section (Word "Link to Previous"). Footnote bodies are block JSON in the
+  footnote node's `content` attr. Comment bodies live in `doc.attrs.comments`; the `comment` mark anchors them.
+- Track changes: `insertion` / `deletion` marks with `{ id, author, date }`; `doc.attrs.settings.trackChanges`.
+- Every paragraph/table/section/toc has a unique `id` attr maintained by `blockIdPlugin` — stable handles
+  for comments, TOC targets, cross-references and Claude tools.
+- Attrs are JSON values. **Never mutate attrs in place**; build new objects. Doc-level attrs change via
+  `tr.setDocAttribute(name, value)` (undoable).
+
+## Core rules
+1. **The EditorState in `useDoc` (renderer) is the single source of truth.** Main never holds a copy.
+2. **Mutate only through transactions**, preferably via `src/core/commands`. Everything (ribbon,
+   keyboard, dialogs, Claude) goes through the same commands, so behaviour is identical.
+3. One user action = one transaction where possible. **One Claude tool call = one transaction = one
+   undo step**, tagged `tr.setMeta(ORIGIN, 'claude')` (use `commitClaude` in core/api).
+4. Non-undoable bookkeeping (e.g. refreshing TOC page numbers, field results) uses
+   `tr.setMeta('addToHistory', false)`.
+5. `src/core` must not import `prosemirror-view` APIs that need a DOM, React, Electron or Node.
+6. Positions are ProseMirror positions internally; tools/UI talk about block ids, text and page numbers.
+
+## Seams between modules (contracts)
+- `useDoc` (`renderer/src/state/doc.ts`): `state`, `dispatch(tr)`, `setDocument(doc, path)`, `view`,
+  `setView`, `layout` (`LayoutInfo` published by the paginator), `tick`/`version`/`generation`,
+  `runCommand(cmd)` helper.
+- `editorPlugins()` — `renderer/src/editor/plugins.ts`: view-layer plugins added to every state
+  (must be importable without a DOM at module load).
+- `<Editor />` — `renderer/src/editor/Editor.tsx`: mounts the view; chrome places it in the workspace.
+- `createEditorState(doc, extraPlugins)` + `corePluginFactories` — `core/model/state.ts`.
+- `executeTool(ctx, name, args)` / `toolRegistry` — `core/api`; `ToolContext` is the renderer bridge.
+- `importDocument(bytes, format)` / `exportDocx(doc)` etc. — `core/io/index.ts`.
+- `<ClaudePanel />` — `renderer/src/claude/ClaudePanel.tsx` (right dock, mounted lazily, kept mounted).
+- `window.api.<namespace>` — `src/preload/index.ts` aggregates `src/preload/<namespace>.ts`.
+- Menu -> renderer: IPC `app:command` with an `AppCommand` id from `src/shared/appCommands.ts`
+  (append-only). Ribbon buttons may dispatch `window.dispatchEvent(new CustomEvent('quill:command', { detail: id }))`.
+- **Keyboard routing:** menu accelerators (registered) arrive as `app:command` and the keydown never
+  reaches the page. Standard edit commands (undo/redo/cut/copy/paste/selectAll/delete) are NOT
+  registered, so keydown reaches the focused element on Windows; on macOS they arrive as
+  `app:command` only. The chrome's command handler must route `edit.*` to the focused ProseMirror view
+  (history undo/redo etc.) or to a focused text input (native execCommand) — never both.
+
+## Ownership
+| Area | Owner |
+|---|---|
+| `src/core/model/**`, `src/renderer/src/state/doc.ts`, `docs/ARCHITECTURE.md`, `package.json` | lead (additive changes OK if needed; report them) |
+| `src/core/commands/**` (beyond query/format/insert basics), `src/core/api/**`, `src/main/claude/**`, `src/preload/claude.ts`, `src/renderer/src/claude/**` | document-ops + Claude agent |
+| `src/renderer/src/editor/**` | editor agent |
+| `src/renderer/src/**` except `editor/`, `claude/`, `files/`, `state/doc.ts`; `src/renderer/index.html` | chrome agent |
+| `src/core/io/**`, `src/main/io/**`, `src/main/index.ts`, `src/main/menu.ts`, `src/main/windows/**`, `src/preload/index.ts`, `src/preload/files.ts`, `src/preload/app.ts`, `src/renderer/src/files/**`, `electron-builder.yml`, `build/**` | shell/IO agent |
+
+Adding a dependency: ask the lead (package.json is shared). Each agent writes vitest tests for its area.

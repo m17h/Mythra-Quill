@@ -1,0 +1,54 @@
+appId: com.morgangermani.quill
+productName: Quill
+directories:
+  buildResources: build
+  output: dist
+files:
+  - out/main/**/*
+  - out/preload/**/*
+  - out/renderer/**/*
+  - package.json
+asar: true
+asarUnpack:
+  - node_modules/@anthropic-ai/claude-agent-sdk/**
+  - node_modules/@anthropic-ai/claude-agent-sdk-*/**
+fileAssociations:
+  - ext: docx
+    name: Word Document
+    description: Word Document
+    mimeType: application/vnd.openxmlformats-officedocument.wordprocessingml.document
+    role: Editor
+  - ext: md
+    name: Markdown Document
+    mimeType: text/markdown
+    role: Editor
+  - ext: txt
+    name: Text Document
+    mimeType: text/plain
+    role: Editor
+win:
+  icon: build/icon.png
+  target:
+    - target: nsis
+      arch: [x64, arm64]
+nsis:
+  oneClick: false
+  allowToChangeInstallationDirectory: true
+  perMachine: false
+mac:
+  icon: build/icon.png
+  target:
+    - target: dmg
+      arch: [x64, arm64]
+    - target: zip
+      arch: [x64, arm64]
+  category: public.app-category.productivity
+  hardenedRuntime: true
+  entitlements: build/entitlements.mac.plist
+  entitlementsInherit: build/entitlements.mac.inherit.plist
+  extendInfo:
+    NSDocumentsFolderUsageDescription: Quill opens and saves your documents.
+    NSDownloadsFolderUsageDescription: Quill opens documents you download.
+    NSDesktopFolderUsageDescription: Quill opens and saves documents on your Desktop.
+dmg:
+  title: Quill

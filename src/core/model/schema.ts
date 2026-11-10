@@ -1,0 +1,394 @@
+/**
+ * Quill document schema (ProseMirror). Word-faithful, flat structure:
+ *
+ *   doc(attrs: styles, numbering, comments, settings, metadata)
+ *     section+ (page size, margins, columns, headers/footers)   — a Word section
+ *       block+  = paragraph | table | page_break | horizontal_rule | toc
+ *
+ * - Headings are paragraphs with styleId 'Heading1'..'Heading9' (like Word), not separate nodes.
+ * - Lists are paragraph attrs numId/numLevel (see numbering.ts), not nested list nodes.
+ * - Paragraph attrs and formatting marks are DIRECT formatting; `null` = inherit from style.
+ * - Lengths in points (see units.ts). EXCEPTION: table_cell.colwidth is CSS px at zoom 1
+ *   because prosemirror-tables' column resizing reads and writes it.
+ * - Every attr value must be JSON-serialisable; never mutate attrs objects in place.
+ *
+ * toDOM/parseDOM here are the canonical HTML mapping used for clipboard and HTML import/export.
+ * The editor may override rendering with node views and decorations.
+ */
+import { Schema, type DOMOutputSpec, type Mark, type Node as PMNode, type NodeSpec, type MarkSpec, type TagParseRule } from 'prosemirror-model'
+import { fontStack } from './styles'
+
+// ----- attribute types (exported for commands, IO, tools) -----
+export interface Margins { top: number; right: number; bottom: number; left: number; header: number; footer: number; gutter: number }
+export type BlockJSON = Record<string, unknown>
+/** Header/footer variants of a section. `undefined` key = inherit from the previous section (Word "Link to Previous"). */
+export interface HeaderFooterSet { default?: BlockJSON[]; first?: BlockJSON[]; even?: BlockJSON[] }
+export interface SectionAttrs {
+  id: string
+  pageWidth: number
+  pageHeight: number
+  orientation: 'portrait' | 'landscape'
+  margins: Margins
+  columns: { count: number; space: number; separator: boolean }
+  /** How this section starts relative to the previous one. */
+  breakType: 'nextPage' | 'continuous' | 'evenPage' | 'oddPage'
+  /** Different first page header/footer. */
+  titlePage: boolean
+  headers: HeaderFooterSet
+  footers: HeaderFooterSet
+  pageNumberStart: number | null
+  pageNumberFormat: 'decimal' | 'lowerRoman' | 'upperRoman' | 'lowerLetter' | 'upperLetter'
+  vAlign: 'top' | 'center' | 'bottom' | 'both'
+}
+export interface TabStop { pos: number; align: 'left' | 'center' | 'right' | 'decimal' | 'bar' | 'clear'; leader: 'none' | 'dot' | 'hyphen' | 'underscore' | 'middleDot' }
+export interface CommentDef { id: string; author: string; initials?: string; date: string; text: string; parentId?: string | null; resolved: boolean }
+export interface Watermark { text: string; color: string; layout: 'diagonal' | 'horizontal'; opacity: number; font: string }
+export interface DocSettings {
+  trackChanges: boolean; defaultTabStop: number; evenAndOddHeaders: boolean; language: string
+  /** Page background colour (#rrggbb) or null for white. */
+  pageColor?: string | null
+  /** Text watermark drawn behind page content, or null. */
+  watermark?: Watermark | null
+}
+export interface DocMetadata { title: string; subject: string; author: string; keywords: string; description: string; created: string; modified: string; lastModifiedBy: string; revision: number }
+
+const paragraphAttrs = {
+  id: { default: null },
+  styleId: { default: 'Normal' },
+  align: { default: null },
+  indentLeft: { default: null },
+  indentRight: { default: null },
+  indentFirstLine: { default: null },
+  spaceBefore: { default: null },
+  spaceAfter: { default: null },
+  lineSpacing: { default: null },
+  lineRule: { default: null },
+  keepNext: { default: null },
+  keepLines: { default: null },
+  pageBreakBefore: { default: null },
+  widowControl: { default: null },
+  outlineLevel: { default: null },
+  contextualSpacing: { default: null },
+  numId: { default: null },
+  numLevel: { default: 0 },
+  tabs: { default: null },
+  shading: { default: null },
+  borders: { default: null },
+  direction: { default: null },
+  /** { lines: number, type: 'drop' | 'margin' } */
+  dropCap: { default: null }
+} as const
+export type ParagraphAttrName = keyof typeof paragraphAttrs
+export const PARAGRAPH_ATTRS = Object.keys(paragraphAttrs) as ParagraphAttrName[]
+
+function paragraphStyle(attrs: Record<string, unknown>): string {
+  const s: string[] = []
+  if (attrs.align) s.push(`text-align:${attrs.align}`)
+  const n = (k: string) => typeof attrs[k] === 'number' ? attrs[k] as number : null
+  if (n('indentLeft') !== null) s.push(`margin-left:${n('indentLeft')}pt`)
+  if (n('indentRight') !== null) s.push(`margin-right:${n('indentRight')}pt`)
+  if (n('indentFirstLine') !== null) s.push(`text-indent:${n('indentFirstLine')}pt`)
+  if (n('spaceBefore') !== null) s.push(`margin-top:${n('spaceBefore')}pt`)
+  if (n('spaceAfter') !== null) s.push(`margin-bottom:${n('spaceAfter')}pt`)
+  if (n('lineSpacing') !== null) s.push(`line-height:${attrs.lineRule === 'exact' || attrs.lineRule === 'atLeast' ? `${n('lineSpacing')}pt` : n('lineSpacing')}`)
+  if (typeof attrs.shading === 'string') s.push(`background-color:${attrs.shading}`)
+  if (attrs.direction === 'rtl') s.push('direction:rtl')
+  return s.join(';')
+}
+const pt = (v: string | undefined): number | null => {
+  if (!v) return null
+  const m = /^(-?[\d.]+)(pt|px|in|cm|mm|em)?$/.exec(v.trim())
+  if (!m) return null
+  const x = Number(m[1]), unit = m[2] ?? 'px'
+  return unit === 'pt' ? x : unit === 'px' ? x * 0.75 : unit === 'in' ? x * 72 : unit === 'cm' ? x * 72 / 2.54 : unit === 'mm' ? x * 72 / 25.4 : x * 12
+}
+function parseParagraph(el: El, styleId: string): Record<string, unknown> {
+  const st = el.style
+  const align = st.textAlign || el.getAttribute('align')
+  return {
+    id: el.getAttribute('data-id') || null,
+    styleId: el.getAttribute('data-style') || styleId,
+    align: align === 'center' || align === 'right' || align === 'justify' ? align : align === 'left' || align === 'start' ? 'left' : null,
+    indentLeft: pt(st.marginLeft), indentRight: pt(st.marginRight), indentFirstLine: pt(st.textIndent),
+    spaceBefore: pt(st.marginTop), spaceAfter: pt(st.marginBottom),
+    numId: el.getAttribute('data-num-id') || null, numLevel: Number(el.getAttribute('data-num-level') ?? 0) || 0,
+    direction: st.direction === 'rtl' || el.getAttribute('dir') === 'rtl' ? 'rtl' : null
+  }
+}
+
+/** Minimal DOM element shape used by parse rules (core stays free of the DOM lib). */
+interface El { getAttribute(name: string): string | null; style: Record<string, string>; tagName: string; parentElement: El | null; classList: { contains(c: string): boolean }; textContent: string | null }
+
+const headingRules: TagParseRule[] = [1, 2, 3, 4, 5, 6].map(level => ({ tag: `h${level}`, getAttrs: el => parseParagraph(el as unknown as El, `Heading${level}`) }))
+
+const nodes: Record<string, NodeSpec> = {
+  doc: {
+    content: 'section+',
+    attrs: { styles: { default: null }, numbering: { default: null }, comments: { default: [] }, settings: { default: null }, metadata: { default: null } }
+  },
+  section: {
+    content: 'block+',
+    isolating: true,
+    attrs: {
+      id: { default: null }, pageWidth: { default: 612 }, pageHeight: { default: 792 }, orientation: { default: 'portrait' },
+      margins: { default: { top: 72, right: 72, bottom: 72, left: 72, header: 36, footer: 36, gutter: 0 } },
+      columns: { default: { count: 1, space: 36, separator: false } }, breakType: { default: 'nextPage' }, titlePage: { default: false },
+      headers: { default: {} }, footers: { default: {} }, pageNumberStart: { default: null }, pageNumberFormat: { default: 'decimal' }, vAlign: { default: 'top' }
+    },
+    parseDOM: [{ tag: 'section[data-section]', getAttrs: el => { try { return JSON.parse((el as unknown as El).getAttribute('data-section') || '{}') } catch { return {} } } }],
+    toDOM: node => ['section', { 'data-section': JSON.stringify({ ...node.attrs, headers: {}, footers: {} }), class: 'q-section' }, 0]
+  },
+  paragraph: {
+    group: 'block',
+    content: 'inline*',
+    attrs: paragraphAttrs,
+    parseDOM: [{ tag: 'p', getAttrs: el => parseParagraph(el as unknown as El, 'Normal') }, ...headingRules,
+      { tag: 'blockquote', getAttrs: el => parseParagraph(el as unknown as El, 'Quote') }, { tag: 'pre', preserveWhitespace: 'full', getAttrs: el => parseParagraph(el as unknown as El, 'NoSpacing') },
+      { tag: 'li', getAttrs: el => ({ ...parseParagraph(el as unknown as El, 'ListParagraph'), numId: (el as unknown as El).parentElement?.tagName === 'OL' ? 'decimal' : 'bullet', numLevel: Math.max(0, listDepth(el as unknown as El) - 1) }) }],
+    toDOM: node => {
+      const level = /^Heading([1-6])$/.exec(node.attrs.styleId)?.[1]
+      const attrs: Record<string, string> = { 'data-style': node.attrs.styleId }
+      const style = paragraphStyle(node.attrs); if (style) attrs.style = style
+      if (node.attrs.id) attrs['data-id'] = node.attrs.id
+      if (node.attrs.numId) { attrs['data-num-id'] = node.attrs.numId; attrs['data-num-level'] = String(node.attrs.numLevel) }
+      return [level ? `h${level}` : 'p', attrs, 0]
+    }
+  },
+  table: {
+    group: 'block',
+    content: 'table_row+',
+    tableRole: 'table',
+    isolating: true,
+    attrs: {
+      id: { default: null }, styleId: { default: 'TableGrid' }, width: { default: null }, widthType: { default: 'auto' }, align: { default: 'left' }, indent: { default: 0 },
+      layout: { default: 'autofit' }, borders: { default: null }, cellMargins: { default: null },
+      look: { default: { firstRow: true, lastRow: false, firstCol: true, lastCol: false, bandedRows: true, bandedCols: false } }
+    },
+    parseDOM: [{ tag: 'table', getAttrs: el => ({ id: (el as unknown as El).getAttribute('data-id') || null, styleId: (el as unknown as El).getAttribute('data-style') || 'TableGrid' }) }],
+    toDOM: node => ['table', { 'data-style': node.attrs.styleId, ...(node.attrs.id ? { 'data-id': node.attrs.id } : {}), class: 'q-table' }, ['tbody', 0]]
+  },
+  table_row: {
+    content: 'table_cell*',
+    tableRole: 'row',
+    attrs: { height: { default: null }, heightRule: { default: 'auto' }, header: { default: false }, cantSplit: { default: false } },
+    parseDOM: [{ tag: 'tr', getAttrs: el => ({ header: (el as unknown as El).parentElement?.tagName === 'THEAD' }) }],
+    toDOM: node => ['tr', node.attrs.height ? { style: `height:${node.attrs.height}pt` } : {}, 0]
+  },
+  table_cell: {
+    content: 'block+',
+    tableRole: 'cell',
+    isolating: true,
+    attrs: {
+      colspan: { default: 1 }, rowspan: { default: 1 }, colwidth: { default: null }, background: { default: null }, vAlign: { default: 'top' },
+      borders: { default: null }, padding: { default: null }, textDirection: { default: null }
+    },
+    parseDOM: [{ tag: 'td', getAttrs: cellAttrs }, { tag: 'th', getAttrs: cellAttrs }],
+    toDOM: node => {
+      const a: Record<string, string> = {}
+      if (node.attrs.colspan !== 1) a.colspan = String(node.attrs.colspan)
+      if (node.attrs.rowspan !== 1) a.rowspan = String(node.attrs.rowspan)
+      if (node.attrs.colwidth) a['data-colwidth'] = (node.attrs.colwidth as number[]).join(',')
+      const style = [node.attrs.background ? `background-color:${node.attrs.background}` : '', node.attrs.vAlign !== 'top' ? `vertical-align:${node.attrs.vAlign === 'center' ? 'middle' : node.attrs.vAlign}` : ''].filter(Boolean).join(';')
+      if (style) a.style = style
+      return ['td', a, 0]
+    }
+  },
+  page_break: {
+    group: 'block', atom: true, selectable: true,
+    parseDOM: [{ tag: 'div.q-page-break' }, { tag: 'hr.q-page-break' }],
+    toDOM: () => ['div', { class: 'q-page-break', style: 'break-after:page' }]
+  },
+  horizontal_rule: {
+    group: 'block', atom: true, selectable: true,
+    parseDOM: [{ tag: 'hr' }],
+    toDOM: () => ['hr']
+  },
+  toc: {
+    group: 'block', atom: true, selectable: true, draggable: false,
+    /** entries: { text, level (1-9), target (paragraph id), page (number|null) }[] — refreshed by updateToc. */
+    attrs: { id: { default: null }, levels: { default: 3 }, title: { default: 'Contents' }, entries: { default: [] }, hyperlinks: { default: true }, showPageNumbers: { default: true }, leader: { default: 'dot' } },
+    parseDOM: [{ tag: 'nav.q-toc', getAttrs: el => { try { return JSON.parse((el as unknown as El).getAttribute('data-toc') || '{}') } catch { return {} } } }],
+    toDOM: node => {
+      const entries = (node.attrs.entries as { text: string; level: number; page?: number | null }[]).map(e => ['p', { style: `margin-left:${(e.level - 1) * 12}pt` }, `${e.text}${e.page ? `\t${e.page}` : ''}`] as DOMOutputSpec)
+      return ['nav', { class: 'q-toc', 'data-toc': JSON.stringify(node.attrs) }, ['p', { class: 'q-toc-title' }, node.attrs.title ?? ''], ...entries]
+    }
+  },
+  text: { group: 'inline' },
+  hard_break: {
+    inline: true, group: 'inline', selectable: false,
+    /** 'line' = Shift+Enter; 'column' = column break. */
+    attrs: { type: { default: 'line' } },
+    parseDOM: [{ tag: 'br', getAttrs: el => ({ type: (el as unknown as El).getAttribute('data-type') === 'column' ? 'column' : 'line' }) }],
+    toDOM: node => ['br', node.attrs.type === 'line' ? {} : { 'data-type': node.attrs.type }]
+  },
+  tab: {
+    inline: true, group: 'inline', atom: true, selectable: false,
+    parseDOM: [{ tag: 'span.q-tab' }],
+    toDOM: () => ['span', { class: 'q-tab' }, '\t']
+  },
+  image: {
+    inline: true, group: 'inline', atom: true, draggable: true,
+    /**
+     * src: data: URL (images are embedded). width/height in points.
+     * wrap 'inline' flows with text; other values float (approximated with CSS float/positioning).
+     */
+    attrs: { id: { default: null }, src: { default: '' }, alt: { default: '' }, title: { default: '' }, width: { default: null }, height: { default: null }, wrap: { default: 'inline' }, align: { default: null }, rotation: { default: 0 }, border: { default: null }, crop: { default: null } },
+    parseDOM: [{ tag: 'img[src]', getAttrs: el => { const e = el as unknown as El; return { src: e.getAttribute('src') ?? '', alt: e.getAttribute('alt') ?? '', title: e.getAttribute('title') ?? '', width: pt(e.style.width) ?? (e.getAttribute('width') ? Number(e.getAttribute('width')) * 0.75 : null), height: pt(e.style.height) ?? (e.getAttribute('height') ? Number(e.getAttribute('height')) * 0.75 : null) } } }],
+    toDOM: node => ['img', { src: node.attrs.src, alt: node.attrs.alt, title: node.attrs.title || null, style: [node.attrs.width ? `width:${node.attrs.width}pt` : '', node.attrs.height ? `height:${node.attrs.height}pt` : ''].filter(Boolean).join(';') || null }]
+  },
+  shape: {
+    inline: true, group: 'inline', atom: true, draggable: true,
+    /** kind: rect | roundRect | ellipse | line | arrow | triangle | textBox. Sizes in points. */
+    attrs: { id: { default: null }, kind: { default: 'rect' }, width: { default: 144 }, height: { default: 72 }, fill: { default: '#156082' }, stroke: { default: '#0e2841' }, strokeWidth: { default: 1 }, text: { default: '' }, wrap: { default: 'inline' }, align: { default: null } },
+    parseDOM: [{ tag: 'span.q-shape', getAttrs: el => { try { return JSON.parse((el as unknown as El).getAttribute('data-shape') || '{}') } catch { return {} } } }],
+    toDOM: node => ['span', { class: 'q-shape', 'data-shape': JSON.stringify(node.attrs) }, node.attrs.text]
+  },
+  chart: {
+    inline: true, group: 'inline', atom: true, draggable: true,
+    /** chartType: column | bar | line | pie | area | scatter. series: { name, values: number[] }[]. Sizes in points. */
+    attrs: { id: { default: null }, chartType: { default: 'column' }, title: { default: '' }, categories: { default: [] }, series: { default: [] }, width: { default: 360 }, height: { default: 216 }, legend: { default: true } },
+    parseDOM: [{ tag: 'span.q-chart', getAttrs: el => { try { return JSON.parse((el as unknown as El).getAttribute('data-chart') || '{}') } catch { return {} } } }],
+    toDOM: node => ['span', { class: 'q-chart', 'data-chart': JSON.stringify(node.attrs) }, node.attrs.title || 'Chart']
+  },
+  footnote: {
+    inline: true, group: 'inline', atom: true, selectable: true,
+    /** content: BlockJSON[] (paragraphs) — the note body. Numbers are computed from document order per kind. */
+    attrs: { id: { default: null }, kind: { default: 'footnote' }, content: { default: [] } },
+    parseDOM: [{ tag: 'sup.q-note', getAttrs: el => { try { return JSON.parse((el as unknown as El).getAttribute('data-note') || '{}') } catch { return {} } } }],
+    toDOM: node => ['sup', { class: 'q-note', 'data-note': JSON.stringify(node.attrs) }, '*']
+  },
+  field: {
+    inline: true, group: 'inline', atom: true, selectable: true,
+    /**
+     * fieldType: PAGE | NUMPAGES | SECTIONPAGES | DATE | TIME | AUTHOR | TITLE | FILENAME | REF | PAGEREF | SEQ | NUMWORDS | OTHER.
+     * instruction: raw Word field code (e.g. 'DATE \\@ "MMMM d, yyyy"'); result: last computed display text.
+     */
+    attrs: { fieldType: { default: 'OTHER' }, instruction: { default: '' }, format: { default: null }, result: { default: '' } },
+    parseDOM: [{ tag: 'span.q-field', getAttrs: el => ({ fieldType: (el as unknown as El).getAttribute('data-field') || 'OTHER', instruction: (el as unknown as El).getAttribute('data-instruction') || '', result: el.textContent ?? '' }) }],
+    toDOM: node => ['span', { class: 'q-field', 'data-field': node.attrs.fieldType, 'data-instruction': node.attrs.instruction }, node.attrs.result || ' ']
+  },
+  bookmark: {
+    inline: true, group: 'inline', atom: true, selectable: false,
+    attrs: { name: { default: '' } },
+    parseDOM: [{ tag: 'a[data-bookmark]', getAttrs: el => ({ name: (el as unknown as El).getAttribute('data-bookmark') }) }],
+    toDOM: node => ['a', { 'data-bookmark': node.attrs.name, id: node.attrs.name, class: 'q-bookmark' }]
+  },
+  equation: {
+    inline: true, group: 'inline', atom: true, selectable: true,
+    /** latex source; display = own line (Word "display" math). */
+    attrs: { latex: { default: '' }, display: { default: false } },
+    parseDOM: [{ tag: 'span.q-equation', getAttrs: el => ({ latex: (el as unknown as El).getAttribute('data-latex') ?? el.textContent ?? '', display: (el as unknown as El).getAttribute('data-display') === 'true' }) }],
+    toDOM: node => ['span', { class: 'q-equation', 'data-latex': node.attrs.latex, 'data-display': String(node.attrs.display) }, node.attrs.latex]
+  }
+}
+
+function listDepth(el: El): number { let d = 0; for (let p: El | null = el; p; p = p.parentElement) if (p.tagName === 'OL' || p.tagName === 'UL') d++; return d }
+function cellAttrs(dom: unknown): Record<string, unknown> {
+  const el = dom as El
+  const widths = el.getAttribute('data-colwidth')
+  const colwidth = widths && /^\d+(,\d+)*$/.test(widths) ? widths.split(',').map(Number) : null
+  return { colspan: Number(el.getAttribute('colspan') || 1), rowspan: Number(el.getAttribute('rowspan') || 1), colwidth, background: el.style.backgroundColor || null }
+}
+
+const span = (style: string): DOMOutputSpec => ['span', { style }, 0]
+const marks: Record<string, MarkSpec> = {
+  /** Annotation and revision marks first so they wrap formatting marks in the DOM. */
+  link: {
+    attrs: { href: { default: '' }, title: { default: null } },
+    inclusive: false,
+    parseDOM: [{ tag: 'a[href]', getAttrs: el => ({ href: (el as unknown as El).getAttribute('href'), title: (el as unknown as El).getAttribute('title') }) }],
+    toDOM: mark => ['a', { href: mark.attrs.href, title: mark.attrs.title }, 0]
+  },
+  comment: {
+    attrs: { id: { default: '' } },
+    inclusive: false,
+    excludes: '',
+    parseDOM: [{ tag: 'span[data-comment]', getAttrs: el => ({ id: (el as unknown as El).getAttribute('data-comment') }) }],
+    toDOM: mark => ['span', { 'data-comment': mark.attrs.id, class: 'q-comment' }, 0]
+  },
+  insertion: {
+    attrs: { id: { default: '' }, author: { default: '' }, date: { default: '' } },
+    inclusive: false,
+    excludes: 'deletion',
+    parseDOM: [{ tag: 'ins', getAttrs: el => ({ id: (el as unknown as El).getAttribute('data-id') ?? '', author: (el as unknown as El).getAttribute('data-author') ?? '', date: (el as unknown as El).getAttribute('datetime') ?? '' }) }],
+    toDOM: mark => ['ins', { 'data-id': mark.attrs.id, 'data-author': mark.attrs.author, datetime: mark.attrs.date, class: 'q-ins' }, 0]
+  },
+  deletion: {
+    attrs: { id: { default: '' }, author: { default: '' }, date: { default: '' } },
+    inclusive: false,
+    excludes: 'insertion',
+    parseDOM: [{ tag: 'del', getAttrs: el => ({ id: (el as unknown as El).getAttribute('data-id') ?? '', author: (el as unknown as El).getAttribute('data-author') ?? '', date: (el as unknown as El).getAttribute('datetime') ?? '' }) }],
+    toDOM: mark => ['del', { 'data-id': mark.attrs.id, 'data-author': mark.attrs.author, datetime: mark.attrs.date, class: 'q-del' }, 0]
+  },
+  char_style: {
+    attrs: { styleId: { default: '' } },
+    parseDOM: [{ tag: 'span[data-char-style]', getAttrs: el => ({ styleId: (el as unknown as El).getAttribute('data-char-style') }) }],
+    toDOM: mark => ['span', { 'data-char-style': mark.attrs.styleId }, 0]
+  },
+  bold: {
+    parseDOM: [{ tag: 'strong' }, { tag: 'b', getAttrs: el => (el as unknown as El).style.fontWeight !== 'normal' && null }, { style: 'font-weight', getAttrs: v => /^(bold(er)?|[6-9]\d\d)$/.test(v) && null }],
+    toDOM: () => ['strong', 0]
+  },
+  italic: {
+    parseDOM: [{ tag: 'em' }, { tag: 'i' }, { style: 'font-style=italic' }],
+    toDOM: () => ['em', 0]
+  },
+  underline: {
+    attrs: { style: { default: 'single' }, color: { default: null } },
+    parseDOM: [{ tag: 'u' }, { style: 'text-decoration-line', getAttrs: v => v.includes('underline') ? {} : false }, { style: 'text-decoration', getAttrs: v => v.includes('underline') ? {} : false }],
+    toDOM: mark => {
+      const map: Record<string, string> = { single: 'solid', words: 'solid', thick: 'solid', double: 'double', dotted: 'dotted', dashed: 'dashed', dotDash: 'dashed', wave: 'wavy' }
+      return ['u', { style: `text-decoration-style:${map[mark.attrs.style] ?? 'solid'}${mark.attrs.style === 'thick' ? ';text-decoration-thickness:2px' : ''}${mark.attrs.color ? `;text-decoration-color:${mark.attrs.color}` : ''}` }, 0]
+    }
+  },
+  strike: {
+    attrs: { double: { default: false } },
+    parseDOM: [{ tag: 's' }, { tag: 'strike' }, { style: 'text-decoration-line', getAttrs: v => v.includes('line-through') ? {} : false }, { style: 'text-decoration', getAttrs: v => v.includes('line-through') ? {} : false }],
+    toDOM: mark => ['s', mark.attrs.double ? { style: 'text-decoration-style:double' } : {}, 0]
+  },
+  vert_align: {
+    attrs: { value: { default: 'superscript' } },
+    parseDOM: [{ tag: 'sup', getAttrs: el => (el as unknown as El).classList.contains('q-note') ? false : { value: 'superscript' } }, { tag: 'sub', getAttrs: () => ({ value: 'subscript' }) }],
+    toDOM: mark => [mark.attrs.value === 'subscript' ? 'sub' : 'sup', 0]
+  },
+  font_family: {
+    attrs: { name: { default: '' } },
+    parseDOM: [{ style: 'font-family', getAttrs: v => ({ name: v.split(',')[0].trim().replace(/^["']|["']$/g, '') }) }],
+    toDOM: mark => span(`font-family:${fontStack(mark.attrs.name)}`)
+  },
+  font_size: {
+    /** Points. */
+    attrs: { size: { default: 12 } },
+    parseDOM: [{ style: 'font-size', getAttrs: v => { const size = pt(v); return size ? { size: Math.round(size * 2) / 2 } : false } }],
+    toDOM: mark => span(`font-size:${mark.attrs.size}pt`)
+  },
+  text_color: {
+    attrs: { color: { default: '#000000' } },
+    parseDOM: [{ style: 'color', getAttrs: v => ({ color: v }) }],
+    toDOM: mark => span(`color:${mark.attrs.color}`)
+  },
+  highlight: {
+    /** Word highlight colours are a fixed palette, stored as #rrggbb. */
+    attrs: { color: { default: '#ffff00' } },
+    parseDOM: [{ tag: 'mark', getAttrs: el => ({ color: (el as unknown as El).style.backgroundColor || '#ffff00' }) }, { style: 'background-color', getAttrs: v => v && v !== 'transparent' && !/^(initial|inherit)$/.test(v) ? { color: v } : false }],
+    toDOM: mark => ['mark', { style: `background-color:${mark.attrs.color}` }, 0]
+  },
+  caps: { parseDOM: [{ style: 'text-transform=uppercase' }], toDOM: () => span('text-transform:uppercase') },
+  small_caps: { parseDOM: [{ style: 'font-variant=small-caps' }], toDOM: () => span('font-variant:small-caps') },
+  hidden: { parseDOM: [{ tag: 'span.q-hidden' }], toDOM: () => ['span', { class: 'q-hidden' }, 0] },
+  char_spacing: {
+    attrs: { value: { default: 0 } },
+    parseDOM: [{ style: 'letter-spacing', getAttrs: v => { const s = pt(v); return s ? { value: s } : false } }],
+    toDOM: mark => span(`letter-spacing:${mark.attrs.value}pt`)
+  }
+}
+
+export const schema = new Schema({ nodes, marks })
+export type QuillSchema = typeof schema
+
+/** Every mark name, for tools and serialisers. */
+export const MARK_NAMES = Object.keys(marks)
+/** Marks that carry formatting (cleared by "Clear Formatting"); excludes annotations/revisions/links. */
+export const FORMAT_MARKS = ['char_style', 'bold', 'italic', 'underline', 'strike', 'vert_align', 'font_family', 'font_size', 'text_color', 'highlight', 'caps', 'small_caps', 'hidden', 'char_spacing']
+export const isFormatMark = (m: Mark): boolean => FORMAT_MARKS.includes(m.type.name)
+export type { PMNode }

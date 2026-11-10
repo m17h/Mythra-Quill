@@ -1,0 +1,30 @@
+import { afterEach, expect, it, vi } from 'vitest'
+import { cancelApprovals, needsApproval, requestApproval, resolveApproval, useApprovals } from './approvals'
+afterEach(() => { cancelApprovals(); vi.useRealTimers() })
+it('identifies destructive operations including batch members', () => {
+  expect(needsApproval('delete_blocks', {})).toBe(true)
+  expect(needsApproval('create_new_document', {})).toBe(true)
+  expect(needsApproval('apply_operations', { operations: [{ tool: 'replace_text', args: { all: true } }] })).toBe(true)
+  expect(needsApproval('insert_paragraphs', {})).toBe(false)
+  expect(needsApproval('track_changes', { action: 'accept', id: 'revision' })).toBe(true)
+  expect(needsApproval('track_changes', { action: 'reject', all: true })).toBe(true)
+  expect(needsApproval('track_changes', { action: 'list' })).toBe(false)
+  expect(needsApproval('table_operation', { action: 'merge' })).toBe(true)
+  expect(needsApproval('table_operation', { action: 'set_cell' })).toBe(true)
+  expect(needsApproval('table_operation', { action: 'add_row_after' })).toBe(false)
+  expect(needsApproval('notes', { action: 'delete' })).toBe(true)
+  expect(needsApproval('headers_footers', { action: 'set' })).toBe(true)
+  expect(needsApproval('manage_styles', { action: 'delete' })).toBe(true)
+})
+it('requires a real renderer decision, never a model-provided consent flag', async () => {
+  const pending = requestApproval({ requestId: 'x', sessionId: 's', tool: 'delete_blocks', args: { confirmed: true, ids: ['p-1'] }, deadline: Date.now() + 60000 })
+  expect(useApprovals.getState().items).toHaveLength(1); resolveApproval('x', false); expect(await pending).toBe(false)
+  expect(useApprovals.getState().items).toHaveLength(0)
+})
+it('expires safely and supports stop/new-document cancellation', async () => {
+  vi.useFakeTimers()
+  const pending = requestApproval({ requestId: 'x', sessionId: 's', tool: 'delete_blocks', args: {}, deadline: Date.now() + 1000 })
+  await vi.advanceTimersByTimeAsync(1001); expect(await pending).toBe(false)
+  const pending2 = requestApproval({ requestId: 'y', sessionId: 's', tool: 'delete_blocks', args: {}, deadline: Date.now() + 10000 })
+  cancelApprovals(); expect(await pending2).toBe(false)
+})

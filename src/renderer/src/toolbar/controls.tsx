@@ -1,0 +1,201 @@
+/**
+ * Ribbon building blocks: buttons, split buttons, dropdowns, colour pickers, comboboxes, spinners,
+ * groups with dialog launchers. Same design language as Cellar's toolbar/controls.tsx.
+ */
+import { useEffect, useRef, useState, type ComponentType, type JSX, type ReactNode } from 'react'
+import { ChevronDown, SquareArrowOutDownRight } from 'lucide-react'
+import { getCommand, isChecked, isEnabled, run } from '@renderer/commands/registry'
+import { focusEditor } from '@renderer/commands/focus'
+import { closePopup, openMenuAt, openPopupAt, shortcutLabel, useUi, type MenuItem } from '@renderer/state/ui'
+
+export type Icon = ComponentType<{ size?: number; strokeWidth?: number; color?: string; className?: string }>
+
+export function tip(label: string, command?: string, extra?: string): string {
+  const sc = command ? getCommand(command)?.shortcut : undefined
+  return `${label}${sc ? ` (${shortcutLabel(sc)})` : ''}${extra ? `\n${extra}` : ''}`
+}
+const keepFocus = (e: { preventDefault(): void }) => e.preventDefault()
+
+export function RButton(props: {
+  icon?: Icon; label: string; command?: string; arg?: unknown; onClick?: () => void; active?: boolean
+  large?: boolean; showLabel?: boolean; disabled?: boolean; title?: string; children?: ReactNode; className?: string
+}): JSX.Element {
+  const { icon: I, label, command, arg, onClick, large, showLabel } = props
+  const disabled = props.disabled ?? (command ? !isEnabled(command, arg) : false)
+  const active = props.active ?? (command && arg === undefined ? isChecked(command) : false)
+  return <button type="button" className={`rb-btn ${large ? 'rb-large' : ''} ${active ? 'active' : ''} ${props.className ?? ''}`}
+    aria-label={label} aria-pressed={props.active !== undefined || (command && getCommand(command)?.checked) ? Boolean(active) : undefined}
+    title={props.title ?? tip(label, command)} disabled={disabled} onMouseDown={keepFocus}
+    onClick={() => { if (onClick) onClick(); else if (command) { run(command, arg); if (!useUi.getState().dialog) focusEditor() } }}>
+    {I && <I size={large ? 24 : 16} strokeWidth={1.6} />}
+    {props.children}
+    {(showLabel || large) && <span className="rb-label">{label}</span>}
+  </button>
+}
+
+/** Button opening a menu (items) or a custom popup (popup). */
+export function RDropdown(props: { icon?: Icon; label: string; items?: () => MenuItem[]; popup?: () => ReactNode; large?: boolean; showLabel?: boolean; title?: string; disabled?: boolean; children?: ReactNode; className?: string }): JSX.Element {
+  const ref = useRef<HTMLButtonElement>(null)
+  const I = props.icon
+  return <button ref={ref} type="button" className={`rb-btn rb-dropdown ${props.large ? 'rb-large' : ''} ${props.className ?? ''}`} aria-label={props.label} aria-haspopup="menu"
+    title={props.title ?? props.label} disabled={props.disabled} onMouseDown={keepFocus}
+    onClick={() => { if (props.popup) openPopupAt(ref.current!, props.label, props.popup); else if (props.items) openMenuAt(ref.current!, props.items()) }}>
+    {I && <I size={props.large ? 24 : 16} strokeWidth={1.6} />}
+    {props.children}
+    {(props.showLabel || props.large) && <span className="rb-label">{props.label}{props.large && <ChevronDown size={10} className="rb-caret-inline" />}</span>}
+    {!props.large && <ChevronDown size={10} className="rb-caret" />}
+  </button>
+}
+
+/** Split button: main part runs the default action, the arrow opens a menu or popup. */
+export function RSplit(props: { icon: Icon; label: string; command?: string; arg?: unknown; onClick?: () => void; items?: () => MenuItem[]; popup?: () => ReactNode; large?: boolean; showLabel?: boolean; indicator?: string | null; active?: boolean; disabled?: boolean }): JSX.Element {
+  const ref = useRef<HTMLDivElement>(null)
+  const I = props.icon
+  const disabled = props.disabled ?? (props.command ? !isEnabled(props.command, props.arg) : false)
+  const active = props.active ?? (props.command && props.arg === undefined ? isChecked(props.command) : false)
+  return <div className={`rb-split ${props.large ? 'rb-large' : ''} ${active ? 'active' : ''} ${disabled ? 'disabled' : ''}`} ref={ref}>
+    <button type="button" className="rb-split-main" aria-label={props.label} aria-pressed={active || undefined} title={tip(props.label, props.command)} disabled={disabled} onMouseDown={keepFocus}
+      onClick={() => { if (props.onClick) props.onClick(); else if (props.command) run(props.command, props.arg); if (!useUi.getState().dialog) focusEditor() }}>
+      <span className="rb-icon-wrap"><I size={props.large ? 24 : 16} strokeWidth={1.6} />{props.indicator !== undefined && <span className="rb-color-bar" style={{ background: props.indicator ?? 'transparent', outline: props.indicator ? 'none' : '1px solid var(--border-strong)' }} />}</span>
+      {(props.showLabel || props.large) && <span className="rb-label">{props.label}</span>}
+    </button>
+    <button type="button" className="rb-split-arrow" aria-label={`${props.label} options`} aria-haspopup="menu" disabled={disabled && !props.items && !props.popup} onMouseDown={keepFocus}
+      onClick={() => { if (props.popup) openPopupAt(ref.current!, props.label, props.popup); else if (props.items) openMenuAt(ref.current!, props.items()) }}>
+      <ChevronDown size={10} />
+    </button>
+  </div>
+}
+
+export function RGroup(props: { label: string; children: ReactNode; launcher?: string; launcherArg?: unknown; className?: string }): JSX.Element {
+  return <div className={`rb-group ${props.className ?? ''}`} role="group" aria-label={props.label}>
+    <div className="rb-group-body">{props.children}</div>
+    <div className="rb-group-label"><span>{props.label}</span>
+      {props.launcher && <button type="button" className="rb-launcher" aria-label={`${props.label} settings`} title={tip(`${props.label} Settings`, props.launcher)} onMouseDown={keepFocus} onClick={() => run(props.launcher!, props.launcherArg)}><SquareArrowOutDownRight size={10} /></button>}
+    </div>
+  </div>
+}
+export const RStack = (props: { children: ReactNode; className?: string }): JSX.Element => <div className={`rb-stack ${props.className ?? ''}`}>{props.children}</div>
+export const RRow = (props: { children: ReactNode }): JSX.Element => <div className="rb-row">{props.children}</div>
+export const RSep = (): JSX.Element => <span className="rb-sep" aria-hidden="true" />
+
+/** Checkbox in the ribbon (Ruler, Header Row, …) bound to a command's checked state. */
+export function RCheck(props: { label: string; command: string; arg?: unknown; checked?: boolean }): JSX.Element {
+  const checked = props.checked ?? isChecked(props.command)
+  return <label className="rb-check" title={tip(props.label, props.command)} onMouseDown={keepFocus}>
+    <input type="checkbox" checked={checked} disabled={!isEnabled(props.command, props.arg)} onChange={() => { run(props.command, props.arg); focusEditor() }} />{props.label}
+  </label>
+}
+
+/** Editable combobox (font name / size). `options` may include headings via `group` objects. */
+export function RCombo(props: { value: string; options: string[]; width: number; label: string; onCommit: (v: string) => void; fontPreview?: boolean; disabled?: boolean; recent?: string[] }): JSX.Element {
+  const [text, setText] = useState(props.value)
+  const [open, setOpen] = useState(false)
+  const [focused, setFocused] = useState(false)
+  const [hi, setHi] = useState(-1)
+  const ref = useRef<HTMLDivElement>(null)
+  const listRef = useRef<HTMLUListElement>(null)
+  useEffect(() => { if (!focused) setText(props.value) }, [props.value, focused])
+  useEffect(() => {
+    if (!open) return
+    const h = (e: MouseEvent) => { if (!ref.current?.contains(e.target as Node)) setOpen(false) }
+    window.addEventListener('mousedown', h)
+    const i = props.options.indexOf(props.value)
+    requestAnimationFrame(() => (listRef.current?.children[Math.max(0, i)] as HTMLElement | undefined)?.scrollIntoView({ block: 'center' }))
+    return () => window.removeEventListener('mousedown', h)
+  }, [open])
+  const filtered = focused && text && text !== props.value ? props.options.filter(o => o.toLowerCase().startsWith(text.toLowerCase())) : props.options
+  const commit = (v: string) => { setOpen(false); if (v.trim()) props.onCommit(v.trim()); focusEditor() }
+  return <div className={`rb-combo ${props.disabled ? 'disabled' : ''}`} style={{ width: props.width }} ref={ref}>
+    <input aria-label={props.label} title={props.label} role="combobox" aria-expanded={open} disabled={props.disabled} spellCheck={false}
+      value={focused ? text : props.value}
+      onFocus={e => { setFocused(true); setText(props.value); e.currentTarget.select() }}
+      onBlur={() => setFocused(false)}
+      onChange={e => { setText(e.target.value); setOpen(true); setHi(0) }}
+      onKeyDown={e => {
+        if (e.key === 'Enter') { e.preventDefault(); commit(open && hi >= 0 && filtered[hi] ? filtered[hi] : text); e.currentTarget.blur() }
+        else if (e.key === 'Escape') { e.preventDefault(); setOpen(false); e.currentTarget.blur(); focusEditor() }
+        else if (e.key === 'ArrowDown') { e.preventDefault(); setOpen(true); setHi(h => Math.min(filtered.length - 1, h + 1)) }
+        else if (e.key === 'ArrowUp') { e.preventDefault(); setHi(h => Math.max(0, h - 1)) }
+      }} />
+    <button type="button" className="rb-combo-arrow" tabIndex={-1} aria-label={`${props.label} list`} disabled={props.disabled} onMouseDown={keepFocus} onClick={() => setOpen(o => !o)}><ChevronDown size={10} /></button>
+    {open && <ul className="rb-combo-list" role="listbox" ref={listRef}>
+      {props.recent?.length && !(focused && text !== props.value) ? <><li className="rb-combo-heading" aria-hidden="true">Recently Used</li>{props.recent.map(o => <li key={`r-${o}`} role="option" aria-selected={false} style={props.fontPreview ? { fontFamily: `"${o}"` } : undefined} onMouseDown={e => { e.preventDefault(); commit(o) }}>{o}</li>)}<li className="rb-combo-heading" aria-hidden="true">All Fonts</li></> : null}
+      {filtered.map((o, i) => <li key={o} role="option" aria-selected={o === props.value} className={`${o === props.value ? 'active' : ''} ${i === hi ? 'hi' : ''}`} style={props.fontPreview ? { fontFamily: `"${o}"` } : undefined} onMouseEnter={() => setHi(i)} onMouseDown={e => { e.preventDefault(); commit(o) }}>{o}</li>)}
+      {!filtered.length && <li className="rb-combo-heading">No matches — press Enter to use "{text}"</li>}
+    </ul>}
+  </div>
+}
+
+/** Numeric spinner with units (Layout > Indent / Spacing). Value in points; display via `format`. */
+export function RSpin(props: { label: string; icon?: Icon; value: number; step: number; min?: number; max?: number; format: (pt: number) => string; parse: (s: string) => number | null; onCommit: (pt: number) => void; width?: number; disabled?: boolean }): JSX.Element {
+  const [text, setText] = useState(props.format(props.value))
+  const [focused, setFocused] = useState(false)
+  useEffect(() => { if (!focused) setText(props.format(props.value)) }, [props.value, focused])
+  const clamp = (v: number) => Math.max(props.min ?? -Infinity, Math.min(props.max ?? Infinity, v))
+  const commit = (v: number | null) => { if (v === null) { setText(props.format(props.value)); return } props.onCommit(clamp(v)) }
+  const I = props.icon
+  return <div className="rb-spin" title={props.label}>
+    {I && <I size={14} strokeWidth={1.6} />}<span className="rb-spin-label">{props.label}</span>
+    <div className={`rb-spin-box ${props.disabled ? 'disabled' : ''}`} style={{ width: props.width ?? 72 }}>
+      <input aria-label={props.label} value={text} disabled={props.disabled} onFocus={e => { setFocused(true); e.currentTarget.select() }} onBlur={() => { setFocused(false); commit(props.parse(text)) }}
+        onChange={e => setText(e.target.value)}
+        onKeyDown={e => {
+          if (e.key === 'Enter') { e.preventDefault(); commit(props.parse(text)); focusEditor() }
+          else if (e.key === 'ArrowUp' || e.key === 'ArrowDown') { e.preventDefault(); const v = clamp((props.parse(text) ?? props.value) + (e.key === 'ArrowUp' ? props.step : -props.step)); setText(props.format(v)); props.onCommit(v) }
+          else if (e.key === 'Escape') { e.preventDefault(); setText(props.format(props.value)); focusEditor() }
+        }} />
+      <div className="rb-spin-arrows">
+        <button type="button" tabIndex={-1} aria-label={`Increase ${props.label}`} disabled={props.disabled} onMouseDown={keepFocus} onClick={() => props.onCommit(clamp(props.value + props.step))}><ChevronDown size={9} style={{ transform: 'rotate(180deg)' }} /></button>
+        <button type="button" tabIndex={-1} aria-label={`Decrease ${props.label}`} disabled={props.disabled} onMouseDown={keepFocus} onClick={() => props.onCommit(clamp(props.value - props.step))}><ChevronDown size={9} /></button>
+      </div>
+    </div>
+  </div>
+}
+
+// ---------------------------------------------------------------------------
+// colours
+// ---------------------------------------------------------------------------
+export const THEME_COLORS = ['#FFFFFF', '#000000', '#E8E8E8', '#0E2841', '#156082', '#E97132', '#196B24', '#0F9ED5', '#A02B93', '#4EA72E']
+export const STANDARD_COLORS = ['#C00000', '#FF0000', '#FFC000', '#FFFF00', '#92D050', '#00B050', '#00B0F0', '#0070C0', '#002060', '#7030A0']
+/** Word's fixed highlighter palette. */
+export const HIGHLIGHT_COLORS = ['#FFFF00', '#00FF00', '#00FFFF', '#FF00FF', '#0000FF', '#FF0000', '#000080', '#008080', '#008000', '#800080', '#800000', '#808000', '#808080', '#C0C0C0', '#000000']
+
+export function tint(hex: string, t: number): string {
+  const n = parseInt(hex.slice(1), 16)
+  const ch = (v: number) => Math.round(t >= 0 ? v + (255 - v) * t : v * (1 + t))
+  const r = ch((n >> 16) & 255), g = ch((n >> 8) & 255), b = ch(n & 255)
+  return '#' + [r, g, b].map(x => x.toString(16).padStart(2, '0')).join('').toUpperCase()
+}
+const TINTS = [0, 0.8, 0.6, 0.4, -0.25, -0.5]
+
+export function ColorPalette(props: { onPick: (c: string | undefined) => void; noneLabel: string; current?: string | null; palette?: 'theme' | 'highlight' }): JSX.Element {
+  const picker = useRef<HTMLInputElement>(null)
+  const swatch = (c: string, key: string) => <button type="button" key={key} className={`cp-swatch ${props.current?.toUpperCase() === c ? 'active' : ''}`} style={{ background: c }} title={c} aria-label={c} onMouseDown={keepFocus} onClick={() => props.onPick(c)} />
+  return <div className="color-palette" role="dialog" aria-label="Colors">
+    <button type="button" className="cp-none" onMouseDown={keepFocus} onClick={() => props.onPick(undefined)}>{props.noneLabel}</button>
+    {props.palette === 'highlight'
+      ? <div className="cp-grid cp-grid-5">{HIGHLIGHT_COLORS.map(c => swatch(c, c))}</div>
+      : <>
+        <div className="cp-title">Theme Colors</div>
+        <div className="cp-grid">{TINTS.map((t, row) => THEME_COLORS.map(c => swatch(row === 0 ? c : tint(c, t), `${row}-${c}`)))}</div>
+        <div className="cp-title">Standard Colors</div>
+        <div className="cp-grid">{STANDARD_COLORS.map(c => swatch(c, c))}</div>
+        <button type="button" className="cp-more" onMouseDown={keepFocus} onClick={() => picker.current?.click()}>More Colors…</button>
+        <input ref={picker} type="color" className="cp-native" onChange={e => props.onPick(e.target.value.toUpperCase())} />
+      </>}
+  </div>
+}
+
+/** Split colour button: click applies the last colour; arrow shows the palette. */
+export function RColor(props: { icon: Icon; label: string; command: string; initial: string | undefined; noneLabel: string; palette?: 'theme' | 'highlight'; disabled?: boolean }): JSX.Element {
+  const [color, setColor] = useState<string | undefined>(props.initial)
+  const pick = (c: string | undefined) => { setColor(c); closePopup(); run(props.command, c); focusEditor() }
+  return <RSplit icon={props.icon} label={props.label} indicator={color ?? null} disabled={props.disabled ?? !isEnabled(props.command, color)}
+    onClick={() => run(props.command, color)} popup={() => <ColorPalette noneLabel={props.noneLabel} palette={props.palette} onPick={pick} />} />
+}
+
+/** Text glyph used as a ribbon icon (e.g. "A", "Aa", x²). */
+export function textIcon(text: ReactNode, className = ''): Icon {
+  const C = (p: { size?: number }) => <span className={`rb-text-icon ${className}`} style={{ fontSize: (p.size ?? 16) * 0.82 }}>{text}</span>
+  return C
+}
