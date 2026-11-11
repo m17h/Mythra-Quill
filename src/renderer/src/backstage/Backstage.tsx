@@ -11,6 +11,8 @@ import { run } from '@renderer/commands/registry'
 import { SettingsForm } from '@renderer/dialogs/DocumentDialogs'
 import { TEMPLATES } from './templates'
 import { useSettings } from '@renderer/state/settings'
+import { MOTION, motionState, usePresentValue } from '@renderer/motion/presence'
+import './backstage.css'
 
 const close = () => { useUi.getState().set({ backstage: null }); focusEditorSoon() }
 const file = (id: string, arg?: unknown) => { close(); fileCommand(id, arg) }
@@ -108,20 +110,39 @@ function PrintPage(): JSX.Element {
   </div>
 }
 
+function Toggle(props: { label: string; hint: string; checked: boolean; onChange(v: boolean): void }): JSX.Element {
+  return <label className="bs-option">
+    <input type="checkbox" checked={props.checked} onChange={e => props.onChange(e.target.checked)} />
+    <span><strong>{props.label}</strong><small>{props.hint}</small></span>
+  </label>
+}
+
+function OptionsPage(): JSX.Element {
+  const reduceMotion = useSettings(s => s.reduceMotion)
+  return <div className="bs-page"><h1>Options</h1>
+    <SettingsForm />
+    <fieldset className="box bs-options"><legend>Motion</legend>
+      <Toggle label="Reduce animations" hint="Open and close menus, dialogs and panels instantly. Quill also follows your system's reduced-motion setting." checked={reduceMotion} onChange={v => useSettings.getState().update({ reduceMotion: v })} />
+    </fieldset>
+  </div>
+}
+
 const NAV: [BackstagePage | 'save' | 'saveAs' | 'close', string, typeof Info][] = [['info', 'Info', Info], ['new', 'New', FilePlus], ['open', 'Open', FolderOpen], ['save', 'Save', Save], ['saveAs', 'Save As', SaveAll], ['export', 'Export', FileDown], ['print', 'Print', Printer], ['close', 'Close', X]]
 
 export function Backstage(): JSX.Element | null {
-  const page = useUi(s => s.backstage)
+  const current = useUi(s => s.backstage)
+  // Stays on screen while the rail slides out and the page fades (backstage.css).
+  const { value: page, closing } = usePresentValue(current, MOTION.base)
   const title = useDoc(s => documentTitle(s))
   useEffect(() => {
-    if (!page) return
+    if (!current) return
     const onKey = (e: KeyboardEvent) => { if (e.key === 'Escape' && !useUi.getState().dialog) { e.preventDefault(); close() } }
     window.addEventListener('keydown', onKey)
     requestAnimationFrame(() => (document.querySelector('.bs-nav button.active') as HTMLElement | null)?.focus({ preventScroll: true }))
     return () => window.removeEventListener('keydown', onKey)
-  }, [page])
+  }, [current])
   if (!page) return null
-  return <div className="backstage" role="dialog" aria-modal="true" aria-label={`File — ${title}`}>
+  return <div className="backstage" data-state={motionState(closing)} inert={closing} role="dialog" aria-modal="true" aria-label={`File — ${title}`}>
     <nav className="bs-nav">
       <button type="button" className="bs-back" aria-label="Back to document" onClick={close}><ArrowLeft size={18} /></button>
       {NAV.map(([id, label, I]) => <button type="button" key={id} className={page === id ? 'active' : ''} aria-current={page === id ? 'page' : undefined}
@@ -130,12 +151,14 @@ export function Backstage(): JSX.Element | null {
       <button type="button" className={page === 'settings' ? 'active' : ''} onClick={() => useUi.getState().set({ backstage: 'settings' })}><Settings size={16} />Options</button>
     </nav>
     <main className="bs-main">
-      {page === 'info' && <InfoPage />}
-      {page === 'new' && <NewPage />}
-      {page === 'open' && <OpenPage />}
-      {page === 'export' && <ExportPage />}
-      {page === 'print' && <PrintPage />}
-      {page === 'settings' && <div className="bs-page"><h1>Options</h1><SettingsForm /></div>}
+      <div className="bs-page-wrap" key={page}>
+        {page === 'info' && <InfoPage />}
+        {page === 'new' && <NewPage />}
+        {page === 'open' && <OpenPage />}
+        {page === 'export' && <ExportPage />}
+        {page === 'print' && <PrintPage />}
+        {page === 'settings' && <OptionsPage />}
+      </div>
     </main>
   </div>
 }

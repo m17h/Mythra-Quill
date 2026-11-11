@@ -90,21 +90,24 @@ button { cursor: default; }
 .qat-more { width: 16px !important; }
 .titlebar-name { position: absolute; left: 50%; transform: translateX(-50%); max-width: 45%; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; font-size: 12.5px; pointer-events: none; }
 .titlebar-app { opacity: 0.8; }
-.ribbon-claude-btn { margin-left: auto; display: inline-flex; align-items: center; gap: 6px; padding: 3px 11px 3px 9px; border: 1px solid rgba(255, 255, 255, 0.35); border-radius: 999px; background: #fff; color: #3d3929; font-size: 12px; font-weight: 600; cursor: pointer; z-index: 1; }
+.ribbon-claude-btn { margin-left: auto; display: inline-flex; align-items: center; gap: 6px; padding: 3px 11px 3px 9px; border: 1px solid rgba(255, 255, 255, 0.35); border-radius: 999px; background: #fff; color: #3d3929; font-size: 12px; font-weight: 600; cursor: pointer; z-index: 1; transition: background var(--motion-fast) ease, border-color var(--motion-fast) ease, transform var(--motion-fast) ease; }
 .ribbon-claude-btn:hover { background: #faf6f0; }
+.ribbon-claude-btn:active { transform: scale(0.97); }
 .ribbon-claude-btn.active { background: #f4e6dc; border-color: var(--claude); }
 .ribbon-claude-btn svg { display: block; }
 
 /* ---------------- Ribbon ---------------- */
 .ribbon { background: var(--surface-2); border-bottom: 1px solid var(--border); flex: none; }
-.ribbon-tabs { display: flex; align-items: flex-end; gap: 1px; padding: 2px 6px 0; height: 36px; flex: none; background: var(--surface-2); border-bottom: 1px solid var(--border); overflow-x: auto; scrollbar-width: none; }
-.ribbon-tabs::-webkit-scrollbar { display: none; }
-.ribbon-file { border: 0; background: var(--accent); color: #fff; padding: 5px 14px; margin: 0 4px 3px 0; border-radius: 4px; font-size: 12.5px; flex: none; }
+/* Tab row: File button + tabs with an underline for the active tab (grows from the centre, as in Cellar). */
+.ribbon-tabs { display: flex; align-items: flex-end; gap: 1px; padding: 2px 6px 0; height: 36px; flex: none; background: var(--surface-2); border-bottom: 1px solid var(--border); }
+.ribbon.collapsed .ribbon-tabs { border-bottom: 0; }
+.ribbon-file { border: 0; background: var(--accent); color: #fff; padding: 5px 14px; margin: 0 4px 3px 0; border-radius: 4px; font-size: 12.5px; flex: none; transition: background var(--motion-fast) ease; }
 .ribbon-file:hover { background: var(--accent-strong); }
-.ribbon-tab { position: relative; border: 0; background: transparent; color: var(--text); padding: 6px 11px 7px; font-size: 12.5px; white-space: nowrap; flex: none; border-radius: 4px 4px 0 0; }
+.ribbon-tab { position: relative; border: 0; background: transparent; color: var(--text); padding: 6px 11px 7px; font-size: 12.5px; white-space: nowrap; flex: none; border-radius: 4px 4px 0 0; transition: background var(--motion-fast) ease, color var(--motion-fast) ease; }
 .ribbon-tab:hover { background: var(--hover); }
+.ribbon-tab::after { content: ''; position: absolute; left: 50%; right: 50%; bottom: 0; height: 3px; border-radius: 2px; background: var(--accent); opacity: 0; transition: left var(--motion-base) var(--ease-out), right var(--motion-base) var(--ease-out), opacity var(--motion-fast) ease; }
 .ribbon-tab.active { color: var(--accent-strong); font-weight: 600; }
-.ribbon-tab.active::after { content: ''; position: absolute; left: 10px; right: 10px; bottom: 0; height: 3px; border-radius: 2px; background: var(--accent); }
+.ribbon-tab.active::after { left: 10px; right: 10px; opacity: 1; }
 .ribbon.collapsed .ribbon-tab.active::after { opacity: 0.4; }
 .ribbon-ctx-group { position: relative; display: flex; flex-direction: column; justify-content: flex-end; align-self: stretch; margin-left: 6px; border-left: 1px solid var(--border); padding-left: 4px; flex: none; }
 /* Absolutely placed so contextual tabs appearing/disappearing never changes the tab row height (no layout shift). */
@@ -113,41 +116,74 @@ button { cursor: default; }
 .ribbon-tab.contextual { color: var(--accent-strong); padding-top: 9px; padding-bottom: 5px; }
 .ribbon-tabs-spacer { flex: 1; }
 .ribbon-collapse { align-self: center; margin-bottom: 2px; }
-.ribbon-body { display: flex; align-items: stretch; height: 98px; padding: 3px 4px 0; overflow-x: auto; overflow-y: hidden; scrollbar-width: none; }
-.ribbon-body::-webkit-scrollbar { display: none; }
-.rb-group { display: flex; flex-direction: column; padding: 0 5px; border-right: 1px solid var(--border); flex: none; }
+.ribbon-content { position: relative; }
+/* Never scrolls: AdaptiveRibbon reduces groups until the tab fits. */
+.ribbon-body { display: flex; align-items: stretch; height: 94px; padding: 4px 6px 0; overflow: hidden; }
+.rb-group { display: flex; flex-direction: column; padding: 0 4px; border-right: 1px solid var(--border); flex: none; }
 .rb-group-body { flex: 1; display: flex; align-items: flex-start; gap: 2px; min-height: 0; }
-.rb-group-label { position: relative; text-align: center; color: var(--text-muted); font-size: 11px; padding: 1px 14px 3px; white-space: nowrap; }
+.rb-group-label { position: relative; text-align: center; color: var(--text-muted); font-size: 11px; padding: 1px 0 3px; white-space: nowrap; }
+/* Dialog launcher (Quill): bottom-right of the caption; the caption reserves room on both sides to stay centred. */
+.rb-group-label:has(> .rb-launcher) { padding-inline: 14px; }
 .rb-launcher { position: absolute; right: 0; bottom: 3px; width: 14px; height: 14px; padding: 0; border: 0; background: transparent; color: var(--text-muted); display: inline-flex; align-items: center; justify-content: center; border-radius: 2px; }
 .rb-launcher:hover { background: var(--hover); color: var(--text); }
-.rb-stack { display: flex; flex-direction: column; gap: 1px; justify-content: flex-start; }
-.rb-stack > .rb-btn, .rb-stack > .rb-split, .rb-stack > .rb-dropdown { height: 24px; }
-.rb-stack > .rb-split .rb-label { font-size: 12px; }
+.rb-stack > .rb-btn, .rb-stack > .rb-split, .rb-stack > .rb-dropdown { height: 22px; }
+.rb-stack { display: flex; flex-direction: column; gap: 2px; justify-content: flex-start; }
 .rb-row { display: flex; gap: 1px; align-items: center; }
 .rb-sep { width: 1px; height: 18px; margin: 0 3px; background: var(--border); flex: none; }
 .rb-btn { display: inline-flex; align-items: center; gap: 4px; height: 26px; min-width: 26px; padding: 0 5px; border: 1px solid transparent; border-radius: 4px; background: transparent; white-space: nowrap; color: var(--text); }
 .rb-btn:hover:not(:disabled) { background: var(--hover); border-color: var(--border); }
 .rb-btn.active, .rb-btn[aria-pressed='true'] { background: var(--pressed); border-color: var(--pressed-border); }
 .rb-btn:disabled { opacity: 0.4; }
-.rb-btn.rb-large { flex-direction: column; height: 72px; min-width: 52px; padding: 4px 4px 2px; justify-content: flex-start; gap: 3px; }
-.rb-large .rb-label { white-space: normal; text-align: center; line-height: 1.15; max-width: 70px; font-size: 11.5px; }
+.rb-btn.rb-large { flex-direction: column; height: 70px; min-width: 54px; padding: 4px 4px; justify-content: flex-start; gap: 2px; }
+.rb-large .rb-label { white-space: normal; text-align: center; line-height: 1.15; max-width: 72px; font-size: 11.5px; }
 .rb-label { font-size: 12px; }
 .rb-caret { opacity: 0.7; flex: none; }
-.rb-caret-inline { display: inline-block; vertical-align: middle; margin-left: 2px; opacity: 0.7; }
 .rb-text-icon { font-weight: 600; letter-spacing: -0.3px; line-height: 1; }
 .rb-split { display: inline-flex; align-items: stretch; border: 1px solid transparent; border-radius: 4px; position: relative; height: 26px; flex: none; }
 .rb-split:hover:not(.disabled) { border-color: var(--border); }
 .rb-split.active { background: var(--pressed); border-color: var(--pressed-border); }
 .rb-split.disabled { opacity: 0.45; }
-.rb-split.rb-large { flex-direction: column; height: 72px; }
+.rb-split.rb-large { flex-direction: column; height: 70px; }
 .rb-split-main, .rb-split-arrow { border: 0; background: transparent; display: inline-flex; align-items: center; justify-content: center; gap: 4px; padding: 0 4px; border-radius: 3px; color: var(--text); }
 .rb-split-main:hover:not(:disabled), .rb-split-arrow:hover:not(:disabled) { background: var(--hover); }
-.rb-split.rb-large .rb-split-main { flex-direction: column; padding: 4px 6px 0; flex: 1; gap: 3px; }
-.rb-split.rb-large .rb-split-main .rb-label { font-size: 11.5px; }
+.rb-split.rb-large .rb-split-main { flex-direction: column; padding: 4px 6px 0; flex: 1; }
 .rb-split.rb-large .rb-split-arrow { height: 16px; }
 .rb-split-arrow { padding: 0 2px; }
 .rb-icon-wrap { display: inline-flex; flex-direction: column; align-items: center; position: relative; }
 .rb-color-bar { display: block; width: 16px; height: 4px; margin-top: -1px; border-radius: 1px; }
+/* Adaptive ribbon: probe is inert/offscreen and never changes the visible layout while measuring. */
+:is(.ribbon-body, .ribbon-measure) .rb-btn:not(.rb-large) { min-width: 24px; padding-inline: 3px; }
+:is(.ribbon-body, .ribbon-measure) .rb-split:not(.rb-large) .rb-split-main { padding-inline: 3px; }
+:is(.ribbon-body, .ribbon-measure) .rb-split:not(.rb-large) .rb-split-arrow { padding-inline: 1px; }
+.ribbon-measure { position: fixed; left: -10000px; top: 0; display: flex; width: max-content; height: 90px; visibility: hidden; pointer-events: none; }
+.rb-group-trigger.rb-btn { display: none; }
+.rb-adaptive-group[data-reduction='collapsed'] > .rb-group-body,
+.rb-adaptive-group[data-reduction='collapsed'] > .rb-group-label { display: none; }
+.rb-adaptive-group[data-reduction='collapsed'] > .rb-group-trigger { display: inline-flex; width: 72px; height: 86px; justify-content: center; }
+.rb-adaptive-group[data-compact='true']:is([data-reduction='compact'], [data-reduction='icons']) > .rb-group-body { display: grid; grid-auto-flow: column; grid-template-rows: repeat(3, 22px); align-content: start; }
+.rb-adaptive-group[data-compact='true']:is([data-reduction='compact'], [data-reduction='icons']) > .rb-group-body > .rb-stack { display: contents; }
+.rb-adaptive-group[data-compact='true']:is([data-reduction='compact'], [data-reduction='icons']) .rb-large { flex-direction: row; height: 22px; min-width: 26px; padding: 0 5px; justify-content: flex-start; gap: 4px; }
+.rb-adaptive-group[data-compact='true']:is([data-reduction='compact'], [data-reduction='icons']) .rb-large .rb-label { white-space: nowrap; text-align: left; max-width: none; font-size: 12px; }
+.rb-adaptive-group[data-compact='true']:is([data-reduction='compact'], [data-reduction='icons']) .rb-large svg:not(.rb-caret) { width: 16px; height: 16px; }
+.rb-adaptive-group[data-compact='true']:is([data-reduction='compact'], [data-reduction='icons']) .rb-split.rb-large { padding: 0; }
+.rb-adaptive-group[data-compact='true']:is([data-reduction='compact'], [data-reduction='icons']) .rb-split.rb-large .rb-split-main { flex-direction: row; padding: 0 4px; }
+.rb-adaptive-group[data-compact='true']:is([data-reduction='compact'], [data-reduction='icons']) .rb-split.rb-large .rb-split-arrow { height: auto; }
+/* Text-only commands keep their labels. Every icon-only command retains its native title/aria-label. */
+.rb-adaptive-group[data-reduction='icons'] .rb-btn:not(.rb-large):has(> svg, > .rb-text-icon) > .rb-label,
+.rb-adaptive-group[data-reduction='icons'] .rb-split:not(.rb-large) .rb-label,
+.rb-adaptive-group[data-reduction='icons'][data-compact='true'] .rb-large .rb-label { display: none; }
+/* Galleries (Quill): show fewer tiles before the group collapses to a button. */
+.rb-adaptive-group[data-gallery='true'][data-reduction='compact'] { --gallery-cols: 4; }
+.rb-adaptive-group[data-gallery='true'][data-reduction='icons'] { --gallery-cols: 3; }
+.rb-adaptive-group[data-gallery='true'][data-reduction='compact'] .styleset-tile:nth-child(n + 5),
+.rb-adaptive-group[data-gallery='true'][data-reduction='icons'] .styleset-tile:nth-child(n + 4) { display: none; }
+.rb-group-popup { padding: 8px; background: var(--surface-2); border: 1px solid var(--border); border-radius: var(--radius); box-shadow: var(--shadow); overflow: auto; }
+.rb-group-popup > .rb-group-body { min-height: 70px; }
+.rb-group-popup > .rb-group-label { margin-top: 5px; }
+.floating-layer { position: fixed; z-index: 1000; display: flex; flex-direction: column; }
+.floating-layer > * { max-height: inherit; }
+/* Below Quill's global popup (950), menu (1000) and combobox (1100) layers, which open from inside a group popup. */
+.floating-layer.rb-group-layer { z-index: 940; }
 .rb-check { display: flex; align-items: center; gap: 5px; font-size: 12px; padding: 3px 4px; white-space: nowrap; }
 .rb-combo { position: relative; display: inline-flex; height: 24px; border: 1px solid var(--border-strong); border-radius: 4px; background: var(--surface); flex: none; }
 .rb-combo:focus-within { border-color: var(--accent); }
@@ -174,6 +210,10 @@ button { cursor: default; }
 /* galleries */
 .rb-gallery { display: flex; height: 70px; border: 1px solid var(--border); border-radius: 4px; background: var(--surface); overflow: hidden; overflow: clip; }
 .rb-gallery-items { display: flex; gap: 2px; padding: 2px; overflow: hidden; overflow: clip; }
+/* Styles: one visible row of --gallery-cols tiles (set per reduction); the arrows page by whole rows (scrollTop). */
+.style-gallery .rb-gallery-items { display: grid; grid-template-columns: repeat(var(--gallery-cols, 6), 72px); grid-auto-rows: 64px; gap: 2px; height: 66px; padding: 2px 2px 0; overflow: hidden; }
+/* Table styles: horizontally scrolling strip, capped to --gallery-cols tiles. */
+.ts-gallery .rb-gallery-items { max-width: calc(var(--gallery-cols, 7) * 64px + 2px); }
 .rb-gallery-scroll { display: flex; flex-direction: column; border-left: 1px solid var(--border); width: 16px; }
 .rb-gallery-scroll button { flex: 1; border: 0; padding: 0; background: transparent; display: flex; align-items: center; justify-content: center; position: relative; }
 .rb-gallery-scroll button:hover:not(:disabled) { background: var(--hover); }
@@ -321,21 +361,27 @@ button { cursor: default; }
 .spell-word strong { font-size: 16px; color: var(--danger); text-decoration: underline wavy var(--danger); }
 
 /* ---------------- Status bar ---------------- */
-.statusbar { display: flex; align-items: center; gap: 2px; height: 24px; flex: none; padding: 0 8px; background: var(--surface-2); border-top: 1px solid var(--border); color: var(--text-muted); font-size: 11.5px; }
-.sb-item { border: 0; background: transparent; padding: 2px 7px; border-radius: 3px; white-space: nowrap; color: inherit; }
-button.sb-item:hover { background: var(--hover); color: var(--text); }
+/* Accent bar with white text, matching Cellar's status bar. */
+.statusbar { display: flex; align-items: center; gap: 2px; height: 24px; flex: none; padding: 0 8px; background: var(--accent); color: #fff; font-size: 11.5px; }
+[data-theme='dark'] .statusbar { background: #1b3a66; }
+/* The global focus ring is the accent colour, which would vanish on the accent title and status bars. */
+:is(.titlebar, .statusbar) :focus-visible { outline-color: #fff; }
+.sb-item { border: 0; background: transparent; padding: 2px 7px; border-radius: 3px; white-space: nowrap; color: inherit; transition: background var(--motion-fast) ease; }
+button.sb-item:hover { background: rgba(255, 255, 255, 0.18); }
 .sb-icon { display: inline-flex; align-items: center; }
-.sb-on { color: var(--accent-strong); font-weight: 600; }
-.sb-toast { margin-left: 8px; color: var(--text); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; min-width: 0; flex: 0 1 auto; }
+.sb-on { font-weight: 600; }
+.sb-toast { margin-left: 8px; opacity: 0.85; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; min-width: 0; flex: 0 1 auto; }
 .sb-spacer { flex: 1; }
 .sb-views { display: flex; gap: 1px; margin-right: 8px; }
-.sb-views .icon-btn { width: 22px; height: 20px; color: var(--text-muted); }
-.sb-views .icon-btn.active { color: var(--accent-strong); }
+.statusbar .icon-btn { color: #fff; }
+.statusbar .icon-btn:hover:not(:disabled) { background: rgba(255, 255, 255, 0.18); }
+.sb-views .icon-btn { width: 22px; height: 20px; opacity: 0.8; }
+.sb-views .icon-btn.active { opacity: 1; background: rgba(255, 255, 255, 0.25); }
 .zoom-control { display: flex; align-items: center; gap: 2px; }
-.zoom-control .icon-btn { width: 18px; height: 18px; color: var(--text-muted); }
-.zoom-control input[type='range'] { width: 110px; accent-color: var(--accent); }
+.zoom-control .icon-btn { width: 18px; height: 18px; }
+.zoom-control input[type='range'] { width: 110px; accent-color: #fff; }
 .zoom-pct { border: 0; background: transparent; min-width: 42px; text-align: right; font-size: 11.5px; color: inherit; padding: 2px 4px; border-radius: 3px; }
-.zoom-pct:hover { background: var(--hover); }
+.zoom-pct:hover { background: rgba(255, 255, 255, 0.18); }
 
 /* ---------------- Claude dock ---------------- */
 .dock-resizer { width: 5px; flex: none; cursor: col-resize; background: transparent; border-left: 1px solid var(--border); }
@@ -448,69 +494,11 @@ button.sb-item:hover { background: var(--hover); color: var(--text); }
 .layout-row .length-input { width: 90px; }
 .wrap-grid { display: grid; grid-template-columns: 1fr 1fr 1fr; gap: 2px 12px; }
 
-/* ---------------- Backstage ---------------- */
-.backstage { position: fixed; inset: 0; z-index: 700; display: flex; background: var(--surface); }
-.bs-nav { width: 200px; flex: none; background: var(--accent); color: #fff; display: flex; flex-direction: column; padding: 8px 0; }
-[data-theme='dark'] .bs-nav { background: #1b3a66; }
-.bs-nav button { display: flex; align-items: center; gap: 10px; border: 0; background: transparent; color: #fff; text-align: left; padding: 9px 22px; font-size: 13.5px; }
-.bs-nav button:hover { background: rgba(255, 255, 255, 0.15); }
-.bs-nav button.active { background: rgba(255, 255, 255, 0.25); font-weight: 600; }
-.bs-nav .bs-back { padding: 10px 22px 16px; }
-.bs-main { flex: 1; overflow: auto; padding: 24px 40px; }
-.bs-page { display: flex; flex-direction: column; gap: 14px; max-width: 980px; }
-.bs-page h1 { font-weight: 300; font-size: 34px; margin: 0 0 6px; }
-.bs-page h3 { margin: 6px 0 2px; font-weight: 600; font-size: 14px; }
-.bs-path { color: var(--text-muted); font-size: 12.5px; user-select: text; }
-.bs-info-grid { display: grid; grid-template-columns: 1fr 300px; gap: 30px; }
-.bs-cards { display: flex; flex-direction: column; gap: 12px; }
-.bs-card { border: 1px solid var(--border); border-radius: 6px; padding: 12px 16px; }
-.bs-card ul { margin: 4px 0 10px; padding-left: 18px; color: var(--text-muted); }
-.bs-props dl { display: grid; grid-template-columns: 100px 1fr; gap: 8px 10px; margin: 0; font-size: 12.5px; }
-.bs-props dt { color: var(--text-muted); }
-.bs-props dd { margin: 0; }
-.bs-props input { width: 100%; border: 1px solid transparent; padding: 2px 4px; border-radius: 3px; background: transparent; }
-.bs-props input:hover, .bs-props input:focus { border-color: var(--border-strong); outline: 0; }
-.tpl-grid { display: grid; grid-template-columns: repeat(auto-fill, 160px); gap: 18px; }
-.tpl { display: flex; flex-direction: column; align-items: flex-start; gap: 6px; border: 1px solid transparent; border-radius: 6px; background: transparent; padding: 6px; text-align: left; }
-.tpl:hover { background: var(--hover); border-color: var(--border); }
-.tpl span { font-weight: 600; }
-.tpl small { color: var(--text-muted); }
-.tpl-page { width: 146px; height: 190px; background: #fff; border: 1px solid var(--border-strong); box-shadow: var(--page-shadow); padding: 18px 16px; display: flex; flex-direction: column; gap: 5px; }
-.tpl-page i { display: block; height: 3px; background: #c9c9c9; }
-.tpl-T { height: 9px !important; width: 70%; background: #0f4761 !important; }
-.tpl-t { width: 50%; background: #8f8f8f !important; }
-.tpl-h { width: 45%; height: 5px !important; background: #0f4761 !important; margin-top: 4px; }
-.tpl-s { width: 40%; }
-.tpl-m { width: 65%; }
-.tpl-r { height: 1px !important; background: #555 !important; }
-.tpl-g { height: 22px !important; background: linear-gradient(#156082 0 6px, #c1e4f5 6px 11px, #fff 11px 16px, #c1e4f5 16px) !important; }
-.tpl-gap { background: transparent !important; }
-.bs-big { display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 6px; width: 110px; height: 90px; border: 1px solid var(--border); border-radius: 6px; background: var(--surface); }
-.bs-big:hover { background: var(--hover); }
-.bs-big.primary { border-color: var(--accent); color: var(--accent-strong); }
-.bs-recent { display: flex; flex-direction: column; gap: 2px; }
-.bs-recent-item { display: flex; align-items: center; gap: 12px; border: 0; background: transparent; padding: 8px 10px; border-radius: 4px; text-align: left; }
-.bs-recent-item:hover { background: var(--hover); }
-.bs-recent-item span { display: flex; flex-direction: column; min-width: 0; }
-.bs-recent-item small { color: var(--text-muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-.bs-export { display: flex; flex-direction: column; gap: 8px; max-width: 560px; }
-.bs-export-item { display: flex; align-items: center; gap: 14px; border: 1px solid var(--border); border-radius: 6px; background: var(--surface); padding: 12px 16px; text-align: left; }
-.bs-export-item:hover { background: var(--hover); border-color: var(--accent); }
-.bs-export-item span { display: flex; flex-direction: column; gap: 2px; }
-.bs-export-item small { color: var(--text-muted); }
-
 /* ---------------- Small windows ---------------- */
-@media (max-width: 1180px) {
-  .rb-group-styles .rb-gallery-items .style-tile:nth-child(n + 5) { display: none; }
-  .styleset-tile:nth-child(n + 4) { display: none; }
-}
+/* The ribbon has no width breakpoints: AdaptiveRibbon fits every tab (see the adaptive rules above). */
 @media (max-width: 900px) {
-  .rb-stack .rb-btn .rb-label, .rb-stack .rb-split .rb-label, .rb-stack .rb-dropdown .rb-label { display: none; }
-  .rb-group-styles .rb-gallery-items .style-tile:nth-child(n + 3) { display: none; }
   .titlebar-app { display: none; }
   .nav-pane { width: 220px; }
-  .bs-info-grid { grid-template-columns: 1fr; }
-  .bs-nav { width: 150px; }
 }
 @media (max-width: 640px) {
   .sb-static, .sb-views { display: none; }

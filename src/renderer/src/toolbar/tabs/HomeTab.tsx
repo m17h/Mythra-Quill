@@ -8,7 +8,8 @@ import * as core from '@core/commands'
 import { editingState } from '@renderer/commands/focus'
 import { run } from '@renderer/commands/registry'
 import { shortcutLabel, useUi } from '@renderer/state/ui'
-import { RButton, RColor, RCombo, RDropdown, RGroup, RRow, RSplit, RStack, RSep } from '../controls'
+import { RButton, RColor, RCombo, RDropdown, RRow, RSplit, RStack, RSep } from '../controls'
+import { AdaptiveGroup as RGroup } from '../AdaptiveRibbon'
 import { StyleGallery, ListPopup } from '../galleries'
 import { FONT_SIZES, useFonts } from '../fonts'
 import * as menus from '../menus'
@@ -22,18 +23,18 @@ export function HomeTab(): JSX.Element {
   const painter = useUi(s => s.painter)
   const size = f.fontSize !== undefined ? String(f.fontSize) : ''
   return <>
-    <RGroup label="Clipboard">
+    <RGroup label="Clipboard" icon={ClipboardPaste} priority={-1}>
       <RSplit icon={ClipboardPaste} label="Paste" command="edit.paste" large items={menus.pasteMenu} />
       <RStack>
         <RButton icon={Scissors} label="Cut" command="edit.cut" showLabel />
         <RButton icon={Copy} label="Copy" command="edit.copy" showLabel />
         <button type="button" className={`rb-btn ${painter ? 'active' : ''}`} aria-pressed={Boolean(painter)} title={`Format Painter (${shortcutLabel('Mod+Shift+C')} copies, ${shortcutLabel('Mod+Shift+V')} pastes)\nClick to copy formatting once; double-click to keep it on.`}
           onMouseDown={e => e.preventDefault()} onClick={e => { if (e.detail === 1) run('edit.formatPainter') }} onDoubleClick={() => { useUi.getState().set({ painter: null }); run('edit.formatPainter', 'sticky') }}>
-          <Paintbrush size={16} strokeWidth={1.6} /><span className="rb-label">Format Painter</span>
+          <Paintbrush size={16} strokeWidth={1.75} /><span className="rb-label">Format Painter</span>
         </button>
       </RStack>
     </RGroup>
-    <RGroup label="Font" launcher="format.font">
+    <RGroup label="Font" icon={Bold} priority={-1} launcher="format.font">
       <RStack>
         <RRow>
           <RCombo label="Font" width={150} value={f.fontFamily ?? ''} options={fonts} recent={recent} fontPreview onCommit={v => { useFonts.getState().useFont(v); run('format.fontFamily', v) }} />
@@ -58,7 +59,7 @@ export function HomeTab(): JSX.Element {
         </RRow>
       </RStack>
     </RGroup>
-    <RGroup label="Paragraph" launcher="format.paragraph">
+    <RGroup label="Paragraph" icon={Pilcrow} priority={-1} launcher="format.paragraph">
       <RStack>
         <RRow>
           <RSplit icon={List} label="Bullets" command="format.bullets" popup={() => <ListPopup kind="bullet" />} />
@@ -83,10 +84,10 @@ export function HomeTab(): JSX.Element {
         </RRow>
       </RStack>
     </RGroup>
-    <RGroup label="Styles" launcher="format.styles" className="rb-group-styles">
+    <RGroup label="Styles" icon={Paintbrush} priority={-1} gallery launcher="format.styles" className="rb-group-styles">
       <StyleGallery />
     </RGroup>
-    <RGroup label="Editing">
+    <RGroup label="Editing" icon={Search}>
       <RStack>
         <RSplit icon={Search} label="Find" command="edit.find" showLabel items={menus.findMenu} />
         <RButton icon={Replace} label="Replace" command="edit.replace" showLabel />

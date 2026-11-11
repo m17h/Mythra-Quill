@@ -14,6 +14,8 @@ export interface UserSettings {
   /** Measurement unit for dialogs. */
   unit: 'in' | 'cm' | 'mm' | 'pt'
   recentSymbols: string[]
+  /** Turn off opening/closing animations (File › Options › Reduce animations). */
+  reduceMotion: boolean
 }
 
 const KEY = 'quill.settings'
@@ -24,7 +26,7 @@ export function initialsOf(name: string): string {
 }
 
 export function loadSettings(storage: Pick<Storage, 'getItem'> | undefined = globalThis.localStorage): UserSettings {
-  const defaults: UserSettings = { userName: '', initials: '', theme: 'light', qat: DEFAULT_QAT, unit: 'in', recentSymbols: [] }
+  const defaults: UserSettings = { userName: '', initials: '', theme: 'light', qat: DEFAULT_QAT, unit: 'in', recentSymbols: [], reduceMotion: false }
   try {
     const raw = storage?.getItem(KEY)
     if (!raw) return defaults
@@ -32,20 +34,31 @@ export function loadSettings(storage: Pick<Storage, 'getItem'> | undefined = glo
     return {
       ...defaults, ...parsed,
       qat: Array.isArray(parsed.qat) ? parsed.qat.filter(x => typeof x === 'string') : defaults.qat,
-      recentSymbols: Array.isArray(parsed.recentSymbols) ? parsed.recentSymbols.slice(0, 20) : []
+      recentSymbols: Array.isArray(parsed.recentSymbols) ? parsed.recentSymbols.slice(0, 20) : [],
+      reduceMotion: typeof parsed.reduceMotion === 'boolean' ? parsed.reduceMotion : defaults.reduceMotion
     }
   } catch { return defaults }
 }
 
+/** Mirror Reduce animations onto <html data-reduce-motion> (read by styles/motion.css and motion/presence.ts). */
+export function applyReduceMotion(on: boolean): void {
+  if (typeof document !== 'undefined') document.documentElement.toggleAttribute('data-reduce-motion', on)
+}
+
 export interface SettingsStore extends UserSettings { update(patch: Partial<UserSettings>): void }
-export const useSettings = create<SettingsStore>(set => ({
-  ...loadSettings(),
-  update(patch) {
-    set(patch)
-    const { update: _u, ...rest } = { ...useSettings.getState(), ...patch }
-    try { localStorage.setItem(KEY, JSON.stringify(rest)) } catch { /* storage full/unavailable */ }
+export const useSettings = create<SettingsStore>(set => {
+  const initial = loadSettings()
+  applyReduceMotion(initial.reduceMotion)
+  return {
+    ...initial,
+    update(patch) {
+      set(patch)
+      const { update: _u, ...rest } = { ...useSettings.getState(), ...patch }
+      try { localStorage.setItem(KEY, JSON.stringify(rest)) } catch { /* storage full/unavailable */ }
+      applyReduceMotion(rest.reduceMotion)
+    }
   }
-}))
+})
 
 /** Author used for comments and tracked changes. */
 export function authorName(): string {

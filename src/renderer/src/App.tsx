@@ -28,6 +28,7 @@ import { RightPaneHost } from '@renderer/panes/RightPanes'
 import { CommentBalloons } from '@renderer/panes/CommentBalloons'
 import { Dialogs } from '@renderer/dialogs/Dialogs'
 import { Backstage } from '@renderer/backstage/Backstage'
+import { MOTION, motionState, usePresence } from '@renderer/motion/presence'
 
 registerAllCommands()
 
@@ -40,13 +41,15 @@ function FileCommands(): null { useFileCommands(); return null }
 function ClaudeDock({ open }: { open: boolean }): JSX.Element {
   const width = useUi(s => s.claudeWidth)
   const drag = useRef<{ x: number; w: number } | null>(null)
+  // Slides in from the right; stays visible while it slides out, then hides (still mounted).
+  const { mounted, closing } = usePresence(open, MOTION.base)
   return <>
-    <div hidden={!open} className="dock-resizer" role="separator" aria-orientation="vertical" aria-label="Resize Claude panel" title="Drag to resize · double-click to collapse"
+    <div hidden={!mounted} className="dock-resizer" role="separator" aria-orientation="vertical" aria-label="Resize Claude panel" title="Drag to resize · double-click to collapse"
       onPointerDown={e => { drag.current = { x: e.clientX, w: width }; (e.target as HTMLElement).setPointerCapture(e.pointerId) }}
       onPointerMove={e => { const d = drag.current; if (!d) return; useUi.getState().set({ claudeWidth: Math.round(Math.max(260, Math.min(window.innerWidth * 0.7, d.w + d.x - e.clientX))) }) }}
       onPointerUp={() => { drag.current = null; localStorage.setItem('quill.claudeWidth', String(useUi.getState().claudeWidth)) }}
       onDoubleClick={() => useUi.getState().set({ showClaude: false })} />
-    <aside className="claude-dock" hidden={!open} style={{ width, ...(open ? {} : { display: 'none' }) }} aria-label="Claude"><ClaudePanel /></aside>
+    <aside className="claude-dock" hidden={!mounted} data-motion="slide-right" data-state={motionState(closing)} style={{ width, ...(mounted ? {} : { display: 'none' }) }} aria-label="Claude"><ClaudePanel /></aside>
   </>
 }
 
@@ -61,6 +64,9 @@ export function App(): JSX.Element {
   const showNavigation = useUi(s => s.showNavigation)
   const theme = useSettings(s => s.theme)
   const [claudeMounted, setClaudeMounted] = useState(showClaude)
+  // Launch animation: chrome drops in and the document rises into place once, when the window opens.
+  const [intro, setIntro] = useState(true)
+  useEffect(() => { const t = setTimeout(() => setIntro(false), 1200); return () => clearTimeout(t) }, [])
   useEffect(() => { if (showClaude) setClaudeMounted(true) }, [showClaude])
   useEffect(() => { applyTheme(theme) }, [theme])
   useEffect(() => {
@@ -116,7 +122,7 @@ export function App(): JSX.Element {
   useEffect(() => installBackgroundSpelling(), [])
   const painter = useUi(s => s.painter)
 
-  return <div className={`app ${painter ? 'painting' : ''}`}>
+  return <div className={`app ${intro ? 'app-intro' : ''} ${painter ? 'painting' : ''}`}>
     <FileCommands />
     <TitleBar />
     <Ribbon />

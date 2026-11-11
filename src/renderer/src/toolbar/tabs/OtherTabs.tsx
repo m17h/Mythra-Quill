@@ -10,7 +10,8 @@ import * as core from '@core/commands'
 import { docAttrs } from '@core/model/document'
 import { docState } from '@renderer/commands/focus'
 import { run, isEnabled } from '@renderer/commands/registry'
-import { RButton, RCheck, RColor, RDropdown, RGroup, RSpin, RSplit, RStack } from '../controls'
+import { RButton, RCheck, RColor, RDropdown, RSpin, RSplit, RStack } from '../controls'
+import { AdaptiveGroup as RGroup } from '../AdaptiveRibbon'
 import * as menus from '../menus'
 import { STYLE_SETS } from '@renderer/commands/actions/layout'
 import { ClaudeLogo } from '@renderer/claude/ClaudeLogo'
@@ -28,7 +29,7 @@ export function DesignTab(): JSX.Element {
   const normalFont = sheet.styles.find(s => s.id === 'Normal')?.run?.fontFamily ?? sheet.defaults.run.fontFamily
   const settings = docAttrs(docState().doc).settings as unknown as Record<string, unknown>
   return <>
-    <RGroup label="Document Formatting" className="rb-group-styles">
+    <RGroup label="Document Formatting" icon={Palette} priority={-1} gallery className="rb-group-styles">
       <div className="rb-gallery" role="listbox" aria-label="Style Sets">
         <div className="rb-gallery-items">{Object.entries(STYLE_SETS).map(([k, s]) => <button key={k} type="button" role="option" aria-selected={normalFont === s.body} className={`styleset-tile ${normalFont === s.body ? 'active' : ''}`} title={s.label}
           disabled={!isEnabled('design.styleSet', k)} onMouseDown={e => e.preventDefault()} onClick={() => run('design.styleSet', k)}>
@@ -39,11 +40,11 @@ export function DesignTab(): JSX.Element {
         </button>)}</div>
       </div>
     </RGroup>
-    <RGroup label="Spacing">
+    <RGroup label="Spacing" icon={Rows3} compact>
       <RDropdown icon={Rows3} label="Paragraph Spacing" large items={menus.spacingPresetMenu} />
       <RDropdown icon={Palette} label="Style Sets" large items={menus.styleSetsMenu} />
     </RGroup>
-    <RGroup label="Page Background">
+    <RGroup label="Page Background" icon={Droplet} compact>
       <RDropdown icon={Stamp} label="Watermark" large items={menus.watermarkMenu} disabled={!isEnabled('design.watermark')} />
       <RColor icon={Droplet} label="Page Color" command="design.pageColor" initial={(settings.pageColor as string | undefined) ?? '#FFF2CC'} noneLabel="No Color" />
     </RGroup>
@@ -60,7 +61,7 @@ export function LayoutTab(): JSX.Element {
   const parsePt = (s: string) => parseLength(s, 'pt')
   const inPara = core.paragraphAt(docState()) !== null
   return <>
-    <RGroup label="Page Setup" launcher="layout.pageSetup">
+    <RGroup label="Page Setup" icon={PanelsTopLeft} priority={-1} compact launcher="layout.pageSetup">
       <RDropdown icon={PanelsTopLeft} label="Margins" large items={menus.marginsMenu} />
       <RDropdown icon={RectangleVertical} label="Orientation" large items={menus.orientationMenu} />
       <RDropdown icon={FileText} label="Size" large items={menus.sizeMenu} />
@@ -71,7 +72,7 @@ export function LayoutTab(): JSX.Element {
         <RDropdown icon={AlignVerticalSpaceAround} label="Vertical Alignment" showLabel items={menus.vAlignMenu} title="Vertical alignment of the text on the page (this section)" />
       </RStack>
     </RGroup>
-    <RGroup label="Paragraph" launcher="format.paragraph">
+    <RGroup label="Paragraph" icon={IndentIncrease} priority={-1} launcher="format.paragraph">
       <RStack className="rb-spin-stack">
         <div className="rb-spin-title">Indent</div>
         <RSpin icon={IndentIncrease} label="Left" value={f.indentLeft} step={u === 'cm' ? 7.2 : 9} format={fmt} parse={parse} min={-1584} max={1584} disabled={!inPara} onCommit={v => run('format.setIndent', { left: v })} />
@@ -83,7 +84,7 @@ export function LayoutTab(): JSX.Element {
         <RSpin icon={ArrowDownToLine} label="After" value={f.spaceAfter} step={6} format={fmtPt} parse={parsePt} min={0} max={1584} disabled={!inPara} onCommit={v => run('format.setSpacing', { after: v })} />
       </RStack>
     </RGroup>
-    <RGroup label="Arrange">
+    <RGroup label="Arrange" icon={BringToFront} compact>
       <RDropdown icon={MoveHorizontal} label="Position" large items={menus.positionMenu} disabled={!isEnabled('picture.positionPreset', 'inline') && !isEnabled('picture.align', 'left')} />
       <RDropdown icon={WrapText} label="Wrap Text" large items={menus.wrapMenu} disabled={!isEnabled('picture.wrap', 'inline')} />
       <RStack>
@@ -96,22 +97,22 @@ export function LayoutTab(): JSX.Element {
 
 export function ReferencesTab(): JSX.Element {
   return <>
-    <RGroup label="Table of Contents">
+    <RGroup label="Table of Contents" icon={TableOfContents} priority={-1}>
       <RDropdown icon={TableOfContents} label="Table of Contents" large items={menus.tocMenu} />
       <RStack><RButton icon={RefreshCw} label="Update Table" command="references.updateToc" showLabel /></RStack>
     </RGroup>
-    <RGroup label="Footnotes">
+    <RGroup label="Footnotes" icon={FileSignature} priority={-1} compact>
       <RButton icon={FileSignature} label="Insert Footnote" command="insert.footnote" large />
       <RStack>
         <RButton icon={NotebookPen} label="Insert Endnote" command="insert.endnote" showLabel />
         <RSplit icon={ChevronsDown} label="Next Footnote" command="references.nextFootnote" showLabel items={menus.footnoteNavMenu} />
       </RStack>
     </RGroup>
-    <RGroup label="Captions">
+    <RGroup label="Captions" icon={Captions} compact>
       <RButton icon={Captions} label="Insert Caption" command="insert.caption" large />
       <RStack><RButton icon={Link2} label="Cross-reference" command="references.crossReference" showLabel /></RStack>
     </RGroup>
-    <RGroup label="Fields">
+    <RGroup label="Fields" icon={Braces} compact>
       <RButton icon={RefreshCw} label="Update Fields" command="references.updateFields" large />
       <RButton icon={Braces} label="Insert Field" command="insert.field" large />
     </RGroup>
@@ -122,11 +123,11 @@ export function ReviewTab(): JSX.Element {
   const markup = useEditorView(s => s.markup ?? 'all')
   const label = { all: 'All Markup', simple: 'Simple Markup', none: 'No Markup', original: 'Original' }[markup]
   return <>
-    <RGroup label="Proofing">
+    <RGroup label="Proofing" icon={SpellCheck2} compact>
       <RButton icon={SpellCheck2} label="Spelling & Grammar" command="review.spelling" large />
       <RButton icon={Calculator} label="Word Count" command="review.wordCount" large />
     </RGroup>
-    <RGroup label="Comments">
+    <RGroup label="Comments" icon={MessagesSquare} priority={-1} compact>
       <RButton icon={MessageSquarePlus} label="New Comment" command="insert.comment" large />
       <RSplit icon={MessageSquareX} label="Delete" command="review.deleteComment" large items={menus.deleteCommentMenu} />
       <RStack>
@@ -136,14 +137,14 @@ export function ReviewTab(): JSX.Element {
       </RStack>
       <RButton icon={MessagesSquare} label="Show Comments" command="view.toggleComments" large />
     </RGroup>
-    <RGroup label="Tracking">
+    <RGroup label="Tracking" icon={FilePenLine} priority={-1} compact>
       <RButton icon={FilePenLine} label="Track Changes" command="review.trackChanges" large />
       <RStack>
         <RDropdown icon={Eye} label={label} showLabel items={menus.markupMenu} disabled={!markupSupported()} title={markupSupported() ? 'Display for Review' : 'Display for Review (not available in this build)'} />
         <RButton icon={PanelRight} label="Reviewing Pane" command="review.reviewingPane" showLabel />
       </RStack>
     </RGroup>
-    <RGroup label="Changes">
+    <RGroup label="Changes" icon={Check} priority={-1} compact>
       <RSplit icon={Check} label="Accept" command="review.acceptChange" large items={menus.acceptMenu} />
       <RSplit icon={X} label="Reject" command="review.rejectChange" large items={menus.rejectMenu} />
       <RStack>
@@ -156,22 +157,22 @@ export function ReviewTab(): JSX.Element {
 
 export function ViewTab(): JSX.Element {
   return <>
-    <RGroup label="Views">
+    <RGroup label="Views" icon={FileType} priority={-1} compact>
       <RButton icon={BookOpen} label="Read Mode" command="view.readMode" large />
       <RButton icon={FileType} label="Print Layout" command="view.printLayout" large />
       <RButton icon={Monitor} label="Web Layout" command="view.webLayout" large />
     </RGroup>
-    <RGroup label="Show">
+    <RGroup label="Show" icon={Eye} priority={-1}>
       <RStack>
         <RCheck label="Ruler" command="view.toggleRuler" />
         <RCheck label="Navigation Pane" command="view.toggleNavigation" />
         <RCheck label="Formatting Marks" command="view.toggleFormattingMarks" />
       </RStack>
     </RGroup>
-    {splitViewAvailable() && <RGroup label="Window">
+    {splitViewAvailable() && <RGroup label="Window" icon={SquareSplitVertical}>
       <RButton icon={SquareSplitVertical} label="Split" command="view.split" large />
     </RGroup>}
-    <RGroup label="Zoom">
+    <RGroup label="Zoom" icon={ZoomIn} compact>
       <RButton icon={ZoomIn} label="Zoom" command="view.zoom" large />
       <RButton icon={Percent} label="100%" command="view.zoomReset" large />
       <RStack>
@@ -179,7 +180,7 @@ export function ViewTab(): JSX.Element {
         <RButton icon={MoveHorizontal} label="Page Width" command="view.pageWidth" showLabel />
       </RStack>
     </RGroup>
-    <RGroup label="Claude">
+    <RGroup label="Claude" icon={ClaudeLogo} compact>
       <RButton icon={ClaudeLogo} label="Claude Panel" command="view.toggleClaude" large />
       <RStack><RButton label="New Chat" command="claude.newChat" showLabel /></RStack>
     </RGroup>

@@ -12,7 +12,8 @@ import { toast } from '@renderer/state/ui'
 import { parseZoom, type Unit } from '@renderer/util/units'
 import { fitZoom } from '@renderer/commands/actions/view'
 import { useFonts } from '@renderer/toolbar/fonts'
-import { ColorInput, Field, LengthInput, Modal, Tabs } from './Modal'
+import { ColorInput, DialogClosingContext, Field, LengthInput, Modal, Tabs, useDialogClosing } from './Modal'
+import { usePresence } from '@renderer/motion/presence'
 import { LineNumbersDialog, tryExec } from './LayoutDialogs'
 import { columnsProblem, equalCols, lineNumberMode } from './columnsModel'
 
@@ -37,6 +38,9 @@ export function PageSetupDialog({ tab: initialTab }: { tab?: 'margins' | 'paper'
   const [scope, setScope] = useState<'section' | 'from_here' | 'all'>('section')
   const [lineNumbers, setLineNumbers] = useState<LineNumbering | null>(sec.lineNumbers ?? null)
   const [lnOpen, setLnOpen] = useState(false)
+  // The nested Line Numbers dialog animates out like any other; it closes with its parent too.
+  const lnPresence = usePresence(lnOpen)
+  const parentClosing = useDialogClosing()
   const [colCount, setColCount] = useState(sec.columns.count)
   const [colSpace, setColSpace] = useState(sec.columns.space || 36)
   const paper = paperSizeFor(w, h) ?? 'custom'
@@ -92,7 +96,7 @@ export function PageSetupDialog({ tab: initialTab }: { tab?: 'margins' | 'paper'
         <button type="button" className="btn" onClick={() => setLnOpen(true)}>Line Numbers…</button>
         <span className="muted small">{lineNumbers ? `On · ${{ continuous: 'Continuous', newPage: 'Restart each page', newSection: 'Restart each section', none: '' }[lineNumberMode(lineNumbers)]} · start ${lineNumbers.start}, count by ${lineNumbers.countBy}` : 'Off'}</span>
       </div>
-      {lnOpen && <LineNumbersDialog initial={lineNumbers} onDone={setLineNumbers} onClose={() => setLnOpen(false)} />}
+      {lnPresence.mounted && <DialogClosingContext.Provider value={lnPresence.closing || parentClosing}><LineNumbersDialog initial={lineNumbers} onDone={setLineNumbers} onClose={() => setLnOpen(false)} /></DialogClosingContext.Provider>}
     </>}
     <div className="row gap" style={{ alignItems: 'flex-end' }}>
       <Field label="Apply to:"><select value={scope} onChange={e => setScope(e.target.value as 'section' | 'from_here' | 'all')}><option value="section">This section</option><option value="from_here">This point forward</option><option value="all">Whole document</option></select></Field>

@@ -10,6 +10,7 @@ import { act } from 'react'
 import { createRoot, type Root } from 'react-dom/client'
 import { RCombo } from './controls'
 import { placeFloating } from '@renderer/state/ui'
+import { MOTION } from '@renderer/motion/presence'
 
 ;(globalThis as unknown as { IS_REACT_ACT_ENVIRONMENT: boolean }).IS_REACT_ACT_ENVIRONMENT = true
 
@@ -26,7 +27,16 @@ beforeEach(() => {
   Object.defineProperty(window, 'innerWidth', { configurable: true, value: 1200 })
   Object.defineProperty(window, 'innerHeight', { configurable: true, value: 800 })
 })
-afterEach(() => { act(() => root?.unmount()); root = null; ribbon.remove(); vi.restoreAllMocks() })
+afterEach(() => { act(() => root?.unmount()); root = null; ribbon.remove(); vi.restoreAllMocks(); vi.useRealTimers(); document.documentElement.removeAttribute('data-reduce-motion') })
+
+/** The list pops out (still mounted, data-state=closing, inert) for MOTION.fast, then unmounts. */
+function expectClosesAfterExit(): void {
+  const list = document.querySelector('.rb-combo-list')
+  expect(list?.getAttribute('data-state')).toBe('closing')
+  expect(list?.hasAttribute('inert')).toBe(true)
+  act(() => { vi.advanceTimersByTime(MOTION.fast) })
+  expect(document.querySelector('.rb-combo-list')).toBeNull()
+}
 
 function mountCombo(onCommit = vi.fn()) {
   root = createRoot(ribbon)
@@ -58,27 +68,40 @@ describe('RCombo list portal', () => {
   })
 
   it('commits a clicked option and closes; closes on outside mousedown', () => {
+    vi.useFakeTimers()
     const { onCommit } = mountCombo()
     act(() => ribbon.querySelector<HTMLButtonElement>('.rb-combo-arrow')!.click())
     const opt = [...document.querySelectorAll<HTMLLIElement>('.rb-combo-list li')].find(li => li.textContent === '14')!
     act(() => { opt.dispatchEvent(new MouseEvent('mousedown', { bubbles: true, cancelable: true })) })
     expect(onCommit).toHaveBeenCalledWith('14')
-    expect(document.querySelector('.rb-combo-list')).toBeNull()
+    expectClosesAfterExit()
     act(() => ribbon.querySelector<HTMLButtonElement>('.rb-combo-arrow')!.click())
-    expect(document.querySelector('.rb-combo-list')).toBeTruthy()
+    expect(document.querySelector('.rb-combo-list')?.getAttribute('data-state')).toBe('open')
+    expect(document.querySelector('.rb-combo-list')?.getAttribute('data-motion')).toBe('pop')
     act(() => { document.body.dispatchEvent(new MouseEvent('mousedown', { bubbles: true })) })
-    expect(document.querySelector('.rb-combo-list')).toBeNull()
+    expectClosesAfterExit()
   })
 
   it('opens upward when there is no room below, and closes when the anchor scrolls out of the ribbon', () => {
+    vi.useFakeTimers()
     const { combo } = mountCombo()
     vi.spyOn(combo, 'getBoundingClientRect').mockReturnValue(rect(300, 700, 52, 24))
     act(() => ribbon.querySelector<HTMLButtonElement>('.rb-combo-arrow')!.click())
     const list = document.querySelector<HTMLUListElement>('.rb-combo-list')!
     expect(list.style.top).toBe('')
     expect(list.style.bottom).toBe('102px') // 800 - 700 + 2
+    expect(list.dataset.placement).toBe('top') // rises from the anchor
     vi.spyOn(combo, 'getBoundingClientRect').mockReturnValue(rect(-200, 60, 52, 24))
     act(() => { ribbon.dispatchEvent(new Event('scroll')) })
+    expectClosesAfterExit()
+  })
+
+  it('closes instantly with Reduce animations on', () => {
+    document.documentElement.setAttribute('data-reduce-motion', '')
+    mountCombo()
+    act(() => ribbon.querySelector<HTMLButtonElement>('.rb-combo-arrow')!.click())
+    expect(document.querySelector('.rb-combo-list')).toBeTruthy()
+    act(() => { document.body.dispatchEvent(new MouseEvent('mousedown', { bubbles: true })) })
     expect(document.querySelector('.rb-combo-list')).toBeNull()
   })
 

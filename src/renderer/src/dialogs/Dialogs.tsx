@@ -1,7 +1,7 @@
 /** Renders the currently open dialog from ui.dialog, plus the generic message and prompt dialogs. */
-import { useState, type JSX } from 'react'
+import { Fragment, useState, type JSX } from 'react'
 import { useUi, type DialogState } from '@renderer/state/ui'
-import { Field, Modal, closeDialog } from './Modal'
+import { DialogClosingContext, Field, Modal, closeDialog } from './Modal'
 import { BordersDialog, FontDialog, NumberingDialog, ParagraphDialog, StyleDialog, TabsDialog } from './FormatDialogs'
 import { PageSetupDialog, PropertiesDialog, SettingsDialog, WatermarkDialog, WordCountDialog, ZoomDialog } from './DocumentDialogs'
 import { BookmarkDialog, CaptionDialog, ChartDialog, DateTimeDialog, EquationDialog, FieldDialog, InsertTableDialog, LinkDialog, SymbolDialog, TablePropertiesDialog, TextToTableDialog, TocDialog } from './InsertDialogs'
@@ -12,6 +12,7 @@ import { PasteSpecialDialog } from './PasteSpecialDialog'
 import { PictureLayoutDialog } from './PictureDialogs'
 import { CrossReferenceDialog } from './CrossReferenceDialog'
 import { ShapesPopup } from '@renderer/toolbar/galleries'
+import { MOTION, usePresentValue } from '@renderer/motion/presence'
 
 function MessageDialog({ d }: { d: Extract<DialogState, { type: 'message' }> }): JSX.Element {
   const buttons = d.buttons ?? ['OK']
@@ -28,9 +29,7 @@ function PromptDialog({ d }: { d: Extract<DialogState, { type: 'prompt' }> }): J
 }
 function ShapeDialog(): JSX.Element { return <Modal title="Insert Shape" width={300}><ShapesPopup /></Modal> }
 
-export function Dialogs(): JSX.Element | null {
-  const d = useUi(s => s.dialog)
-  if (!d) return null
+function DialogBody({ d }: { d: DialogState }): JSX.Element | null {
   switch (d.type) {
     case 'font': return <FontDialog />
     case 'paragraph': return <ParagraphDialog tab={d.tab} />
@@ -68,4 +67,21 @@ export function Dialogs(): JSX.Element | null {
     case 'prompt': return <PromptDialog d={d} />
     default: return null
   }
+}
+
+const dialogIds = new WeakMap<object, number>()
+let dialogSeq = 0
+
+export function Dialogs(): JSX.Element | null {
+  const d = useUi(s => s.dialog)
+  // Keep the last dialog on screen (inert) while it animates out.
+  const shown = usePresentValue(d, MOTION.fast)
+  if (!shown.value) return null
+  // Every opened dialog gets a fresh instance, so one opened while the previous is still
+  // animating out never inherits its state.
+  let id = dialogIds.get(shown.value)
+  if (id === undefined) dialogIds.set(shown.value, (id = ++dialogSeq))
+  return <DialogClosingContext.Provider value={shown.closing}>
+    <Fragment key={id}><DialogBody d={shown.value} /></Fragment>
+  </DialogClosingContext.Provider>
 }

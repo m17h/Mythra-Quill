@@ -1,12 +1,20 @@
 /**
  * Modal dialog shell (draggable title bar, Esc to close, Enter to submit, focus trap) and form helpers.
  */
-import { useEffect, useRef, useState, type JSX, type ReactNode } from 'react'
+import { createContext, useContext, useEffect, useRef, useState, type JSX, type ReactNode } from 'react'
 import { createPortal } from 'react-dom'
 import { X } from 'lucide-react'
 import { useUi } from '@renderer/state/ui'
 import { focusEditorSoon } from '@renderer/commands/focus'
 import { formatLength, parseLength, type Unit } from '@renderer/util/units'
+import { motionState } from '@renderer/motion/presence'
+
+/**
+ * True while the rendered dialog is playing its closing animation (set by <Dialogs/>). The store
+ * has already closed it: a closing dialog is inert, so it neither takes focus nor handles keys.
+ */
+export const DialogClosingContext = createContext(false)
+export const useDialogClosing = (): boolean => useContext(DialogClosingContext)
 
 export function closeDialog(): void {
   useUi.getState().closeDialog()
@@ -22,6 +30,7 @@ export function Modal(props: {
   const ref = useRef<HTMLDivElement>(null)
   const [offset, setOffset] = useState({ x: 0, y: 0 })
   const drag = useRef<{ x: number; y: number; ox: number; oy: number } | null>(null)
+  const closing = useDialogClosing()
   const close = props.onClose ?? closeDialog
   const cancel = () => { props.onCancel?.(); close() }
   const ok = () => {
@@ -35,9 +44,12 @@ export function Modal(props: {
     first?.focus({ preventScroll: true })
     if (first instanceof HTMLInputElement) first.select()
   }, [])
-  const tree = <div className={`modal-backdrop ${props.modeless ? 'modeless' : ''} ${props.onClose ? 'nested' : ''}`} onMouseDown={e => { if (e.target === e.currentTarget && !props.modeless) cancel() }}>
-    <div ref={ref} className={`modal ${props.className ?? ''}`} role="dialog" aria-modal={!props.modeless} aria-label={props.title}
-      style={{ width: props.width ?? 420, transform: `translate(${offset.x}px, ${offset.y}px)` }}
+  const tree = <div className={`modal-backdrop ${props.modeless ? 'modeless' : ''} ${props.onClose ? 'nested' : ''}`} data-motion="fade" data-state={motionState(closing)} inert={closing}
+    onMouseDown={e => { if (e.target === e.currentTarget && !props.modeless && !closing) cancel() }}>
+    <div ref={ref} className={`modal ${props.className ?? ''}`} role="dialog" data-motion="dialog" data-state={motionState(closing)} aria-modal={!props.modeless} aria-label={props.title}
+      // Drag offset via the independent `translate` property so it composes with the open/close
+      // animation (which drives `transform`).
+      style={{ width: props.width ?? 420, translate: `${offset.x}px ${offset.y}px` }}
       onKeyDown={e => {
         if (e.key === 'Escape') { e.preventDefault(); e.stopPropagation(); cancel() }
         else if (e.key === 'Enter' && !(e.target instanceof HTMLTextAreaElement) && !(e.target instanceof HTMLButtonElement) && !(e.target instanceof HTMLSelectElement) && !(e.target as HTMLElement).closest('.no-enter')) { e.preventDefault(); ok() }

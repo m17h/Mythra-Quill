@@ -2,11 +2,12 @@
 import type { JSX } from 'react'
 import {
   PaintBucket, Grid3x3, TableProperties, MousePointerSquareDashed, Trash2, BetweenHorizontalStart, BetweenHorizontalEnd, BetweenVerticalStart, BetweenVerticalEnd,
-  TableCellsMerge, TableCellsSplit, Columns3, Maximize2, Rows2, FileText, WrapText, MoveHorizontal, RotateCw, ImageOff, ScanText, Square, PaintBucket as Fill, ChartColumn, BringToFront, SendToBack, ArrowDownAZ
+  TableCellsMerge, TableCellsSplit, Columns3, Maximize2, Rows2, FileText, WrapText, MoveHorizontal, RotateCw, ImageOff, ScanText, Square, PaintBucket as Fill, ChartColumn, BringToFront, SendToBack, ArrowDownAZ, Paintbrush, TextAlignCenter
 } from 'lucide-react'
 import { docState } from '@renderer/commands/focus'
 import { run, isEnabled } from '@renderer/commands/registry'
-import { RButton, RCheck, RColor, RDropdown, RGroup, RSpin, RStack, RRow } from '../controls'
+import { RButton, RCheck, RColor, RDropdown, RSpin, RStack, RRow } from '../controls'
+import { AdaptiveGroup as RGroup } from '../AdaptiveRibbon'
 import { TableStylesGallery } from '../galleries'
 import * as menus from '../menus'
 import { cellAt } from '@renderer/commands/actions/tables'
@@ -17,12 +18,12 @@ import { pxToPt } from '@core/model/units'
 
 export function TableDesignTab(): JSX.Element {
   return <>
-    <RGroup label="Table Style Options">
+    <RGroup label="Table Style Options" icon={TableProperties} priority={-1}>
       <RStack><RCheck label="Header Row" command="table.headerRow" /><RCheck label="Total Row" command="table.totalRow" /><RCheck label="Banded Rows" command="table.bandedRows" /></RStack>
       <RStack><RCheck label="First Column" command="table.firstColumn" /><RCheck label="Last Column" command="table.lastColumn" /><RCheck label="Banded Columns" command="table.bandedColumns" /></RStack>
     </RGroup>
-    <RGroup label="Table Styles" className="rb-group-styles"><TableStylesGallery /></RGroup>
-    <RGroup label="Borders" launcher="table.properties">
+    <RGroup label="Table Styles" icon={Paintbrush} priority={-1} gallery className="rb-group-styles"><TableStylesGallery /></RGroup>
+    <RGroup label="Borders" icon={Grid3x3} compact launcher="table.properties">
       <RColor icon={PaintBucket} label="Shading" command="table.shading" initial="#DDEBF7" noneLabel="No Color" />
       <RDropdown icon={Grid3x3} label="Borders" large items={menus.tableBordersMenu} />
     </RGroup>
@@ -40,13 +41,13 @@ export function TableLayoutTab(): JSX.Element {
   const height = (row?.attrs.height as number | null) ?? 0
   const width = pxToPt(((cell?.node.attrs.colwidth as number[] | null) ?? [0])[0] ?? 0)
   return <>
-    <RGroup label="Table">
+    <RGroup label="Table" icon={TableProperties}>
       <RStack>
         <RButton icon={MousePointerSquareDashed} label="Select Table" command="table.select" showLabel />
         <RButton icon={TableProperties} label="Properties" command="table.properties" showLabel />
       </RStack>
     </RGroup>
-    <RGroup label="Rows & Columns">
+    <RGroup label="Rows & Columns" icon={BetweenHorizontalStart} priority={-1} compact>
       <RDropdown icon={Trash2} label="Delete" large items={menus.tableDeleteMenu} />
       <RButton icon={BetweenHorizontalStart} label="Insert Above" command="table.insertRowAbove" large />
       <RStack>
@@ -55,11 +56,11 @@ export function TableLayoutTab(): JSX.Element {
         <RButton icon={BetweenVerticalEnd} label="Insert Right" command="table.insertColRight" showLabel />
       </RStack>
     </RGroup>
-    <RGroup label="Merge">
+    <RGroup label="Merge" icon={TableCellsMerge} priority={-1} compact>
       <RButton icon={TableCellsMerge} label="Merge Cells" command="table.merge" large />
       <RButton icon={TableCellsSplit} label="Split Cells" command="table.split" large />
     </RGroup>
-    <RGroup label="Cell Size" launcher="table.properties">
+    <RGroup label="Cell Size" icon={Maximize2} launcher="table.properties">
       <RStack className="rb-spin-stack">
         <RSpin icon={Rows2} label="Height" value={height} step={u === 'cm' ? 2.835 : 3.6} format={pt => pt ? formatLength(pt, u) : 'Auto'} parse={s => /^auto$/i.test(s.trim()) ? 0 : parseLength(s, u)} min={0} max={1584} disabled={!isEnabled('table.rowHeight', 12)} onCommit={v => run('table.rowHeight', v)} />
         <RSpin icon={Columns3} label="Width" value={width} step={u === 'cm' ? 2.835 : 3.6} format={pt => pt ? formatLength(pt, u) : 'Auto'} parse={s => parseLength(s, u)} min={10} max={1584} disabled={!isEnabled('table.colWidth', 72)} onCommit={v => run('table.colWidth', v)} />
@@ -69,13 +70,13 @@ export function TableLayoutTab(): JSX.Element {
         <RDropdown icon={Maximize2} label="AutoFit" showLabel items={menus.autofitMenu} />
       </RStack>
     </RGroup>
-    <RGroup label="Alignment">
+    <RGroup label="Alignment" icon={TextAlignCenter} priority={-1}>
       <div className="align-grid" role="group" aria-label="Cell alignment">
         {ALIGN.map(a => <button key={a} type="button" className="rb-btn align-cell" aria-label={`Align ${a.replace('-', ' ')}`} title={`Align ${a.replace('-', ' ')}`} disabled={!isEnabled('table.cellAlign', a)} onMouseDown={e => e.preventDefault()} onClick={() => run('table.cellAlign', a)}>
           <AlignGlyph where={a} /></button>)}
       </div>
     </RGroup>
-    <RGroup label="Data">
+    <RGroup label="Data" icon={ArrowDownAZ}>
       <RStack>
         <RButton icon={Rows2} label="Repeat Header Rows" command="table.repeatHeader" showLabel />
         <RButton icon={FileText} label="Convert to Text" command="table.toText" showLabel />
@@ -100,16 +101,16 @@ export function PictureFormatTab(): JSX.Element {
   const w = (o?.node.attrs.width as number | null) ?? 0, h = (o?.node.attrs.height as number | null) ?? 0
   const ratio = w && h ? h / w : 1
   return <>
-    <RGroup label="Adjust">
+    <RGroup label="Adjust" icon={ImageOff} compact>
       <RButton icon={ImageOff} label="Reset Picture" command="picture.reset" large />
       {kind === 'chart' && <RButton icon={ChartColumn} label="Edit Data" command="picture.editChart" large />}
     </RGroup>
-    <RGroup label="Styles">
+    <RGroup label="Styles" icon={Square} priority={-1}>
       <RColor icon={Square} label={kind === 'image' ? 'Picture Border' : 'Shape Outline'} command="picture.border" initial="#000000" noneLabel="No Outline" />
       {kind === 'shape' && <RColor icon={Fill} label="Shape Fill" command="picture.fill" initial="#156082" noneLabel="No Fill" />}
     </RGroup>
-    <RGroup label="Accessibility"><RButton icon={ScanText} label="Alt Text" command="picture.altText" large /></RGroup>
-    <RGroup label="Arrange">
+    <RGroup label="Accessibility" icon={ScanText} compact><RButton icon={ScanText} label="Alt Text" command="picture.altText" large /></RGroup>
+    <RGroup label="Arrange" icon={BringToFront} priority={-1} compact>
       <RDropdown icon={MoveHorizontal} label="Position" large items={menus.positionMenu} />
       <RDropdown icon={WrapText} label="Wrap Text" large items={menus.wrapMenu} />
       <RStack>
@@ -118,7 +119,7 @@ export function PictureFormatTab(): JSX.Element {
         <RDropdown icon={RotateCw} label="Rotate" showLabel items={menus.rotateMenu} />
       </RStack>
     </RGroup>
-    <RGroup label="Size">
+    <RGroup label="Size" icon={Maximize2} priority={-1}>
       <RStack className="rb-spin-stack">
         <RRow><RSpin label="Height" value={h} step={7.2} format={pt => formatLength(pt, u)} parse={s => parseLength(s, u)} min={4} max={1584} disabled={!o} onCommit={v => run('picture.size', { height: v, width: v / ratio })} /></RRow>
         <RRow><RSpin label="Width" value={w} step={7.2} format={pt => formatLength(pt, u)} parse={s => parseLength(s, u)} min={4} max={1584} disabled={!o} onCommit={v => run('picture.size', { width: v, height: v * ratio })} /></RRow>

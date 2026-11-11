@@ -1,7 +1,8 @@
 /**
  * Word-style ribbon: File (backstage) + Home / Insert / Design / Layout / References / Review / View,
  * plus contextual Table Design / Table Layout / Picture Format tabs. Collapsible (double-click a tab,
- * Ctrl+F1). State-reflecting: re-renders on every document transaction (useDoc tick).
+ * Ctrl+F1). State-reflecting: re-renders on every document transaction (useDoc tick). The body is an
+ * AdaptiveRibbon: groups compact, drop labels and collapse to fit the window instead of scrolling (as in Cellar).
  */
 import { useEffect, type JSX } from 'react'
 import { ChevronUp, ChevronDown } from 'lucide-react'
@@ -17,6 +18,7 @@ import { InsertTab } from './tabs/InsertTab'
 import { DesignTab, LayoutTab, ReferencesTab, ReviewTab, ViewTab } from './tabs/OtherTabs'
 import { PictureFormatTab, TableDesignTab, TableLayoutTab } from './tabs/ContextTabs'
 import { useFonts } from './fonts'
+import { AdaptiveRibbon } from './AdaptiveRibbon'
 import type { EditorState } from 'prosemirror-state'
 
 export const MAIN_TABS: [RibbonTab, string][] = [['home', 'Home'], ['insert', 'Insert'], ['design', 'Design'], ['layout', 'Layout'], ['references', 'References'], ['review', 'Review'], ['view', 'View']]
@@ -29,12 +31,6 @@ export function contextualTabs(state: EditorState): { group: string; tabs: [Ribb
   if (obj && obj.node.type.name !== 'equation') out.push({ group: obj.node.type.name === 'image' ? 'Picture Tools' : obj.node.type.name === 'chart' ? 'Chart Tools' : 'Drawing Tools', tabs: [['pictureFormat', obj.node.type.name === 'image' ? 'Picture Format' : 'Shape Format']] })
   return out
 }
-
-/**
- * The ribbon rows scroll horizontally on narrow windows but must never scroll vertically: overflow-y:hidden
- * boxes can still be scrolled by focus()/scrollIntoView(), which would shift the ribbon content up.
- */
-export function pinVertical(e: { currentTarget: HTMLElement }): void { if (e.currentTarget.scrollTop !== 0) e.currentTarget.scrollTop = 0 }
 
 export function Ribbon(): JSX.Element {
   const tab = useUi(s => s.ribbonTab)
@@ -62,7 +58,7 @@ export function Ribbon(): JSX.Element {
     onClick={() => { if (collapsed && active === id) useUi.getState().set({ ribbonCollapsed: false }); select(id) }}
     onDoubleClick={() => useUi.getState().set({ ribbonCollapsed: !collapsed })}>{label}</button>
   return <div className={`ribbon ${collapsed ? 'collapsed' : ''}`}>
-    <div className="ribbon-tabs" role="tablist" aria-label="Ribbon" onKeyDown={onKey} onScroll={pinVertical}>
+    <div className="ribbon-tabs" role="tablist" aria-label="Ribbon" onKeyDown={onKey}>
       <button type="button" className="ribbon-file" onClick={() => run('app.backstage', 'info')} aria-haspopup="dialog">File</button>
       {MAIN_TABS.map(t => tabBtn(t))}
       {ctx.map(g => <div key={g.group} className="ribbon-ctx-group" aria-label={g.group}><span className="ribbon-ctx-label">{g.group}</span><div className="ribbon-ctx-tabs">{g.tabs.map(t => tabBtn(t, true))}</div></div>)}
@@ -71,17 +67,20 @@ export function Ribbon(): JSX.Element {
         {collapsed ? <ChevronDown size={14} /> : <ChevronUp size={14} />}
       </button>
     </div>
-    {!collapsed && <div className="ribbon-body" role="tabpanel" aria-label={active} onScroll={pinVertical} onWheel={e => { if (Math.abs(e.deltaY) > Math.abs(e.deltaX)) e.currentTarget.scrollLeft += e.deltaY }}>
-      {active === 'home' && <HomeTab />}
-      {active === 'insert' && <InsertTab />}
-      {active === 'design' && <DesignTab />}
-      {active === 'layout' && <LayoutTab />}
-      {active === 'references' && <ReferencesTab />}
-      {active === 'review' && <ReviewTab />}
-      {active === 'view' && <ViewTab />}
-      {active === 'tableDesign' && <TableDesignTab />}
-      {active === 'tableLayout' && <TableLayoutTab />}
-      {active === 'pictureFormat' && <PictureFormatTab />}
+    {/* A fresh measurement owner per tab prevents stale reductions or open group popups (as in Cellar). */}
+    {!collapsed && <div className="ribbon-content">
+      <AdaptiveRibbon key={active} label={active}>
+        {active === 'home' && <HomeTab />}
+        {active === 'insert' && <InsertTab />}
+        {active === 'design' && <DesignTab />}
+        {active === 'layout' && <LayoutTab />}
+        {active === 'references' && <ReferencesTab />}
+        {active === 'review' && <ReviewTab />}
+        {active === 'view' && <ViewTab />}
+        {active === 'tableDesign' && <TableDesignTab />}
+        {active === 'tableLayout' && <TableLayoutTab />}
+        {active === 'pictureFormat' && <PictureFormatTab />}
+      </AdaptiveRibbon>
     </div>}
   </div>
 }

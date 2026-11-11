@@ -2,7 +2,7 @@
  * Ribbon galleries: Styles (live previews), bullets / numbering / multilevel libraries, table grid
  * picker, table styles, shapes. Pure helpers (previews, list definitions) are exported for tests.
  */
-import { useState, type CSSProperties, type JSX } from 'react'
+import { useLayoutEffect, useRef, useState, type CSSProperties, type JSX } from 'react'
 import { ChevronDown, ChevronUp, Pilcrow } from 'lucide-react'
 import * as core from '@core/commands'
 import { docAttrs } from '@core/model/document'
@@ -56,16 +56,36 @@ export function StyleGallery(): JSX.Element {
   const sheet = docAttrs(state.doc).styles
   const f = core.formattingAt(state)
   const { styles, current } = galleryState(sheet, f.styleId, f.charStyleId)
-  const [row, setRow] = useState(0)
-  const perRow = 6
-  const rows = Math.max(1, Math.ceil(styles.length / perRow))
-  const visible = styles.slice(row * perRow, row * perRow + perRow)
+  // Every tile is rendered in a one-row-high wrapping grid; the adaptive ribbon sets how many columns show
+  // (CSS --gallery-cols per reduction), and the arrows page by whole rows, so paging works at any width.
+  const items = useRef<HTMLDivElement>(null)
+  const [edge, setEdge] = useState({ first: true, last: true })
+  const sync = () => {
+    const el = items.current
+    if (!el) return
+    const next = { first: el.scrollTop <= 0, last: el.scrollTop + el.clientHeight >= el.scrollHeight - 1 }
+    setEdge(e => e.first === next.first && e.last === next.last ? e : next)
+  }
+  useLayoutEffect(sync)
+  useLayoutEffect(() => {
+    const el = items.current
+    if (!el || typeof ResizeObserver === 'undefined') return
+    const ro = new ResizeObserver(() => {
+      // Column count changed: snap back onto a row boundary, then refresh the arrows.
+      const pitch = el.clientHeight
+      if (pitch > 0) el.scrollTop = Math.min(Math.round(el.scrollTop / pitch) * pitch, Math.max(0, el.scrollHeight - pitch))
+      sync()
+    })
+    ro.observe(el)
+    return () => ro.disconnect()
+  }, [])
+  const page = (dir: number) => { const el = items.current; if (el) { el.scrollTop = Math.max(0, el.scrollTop + dir * el.clientHeight); sync() } }
   const more = (el: HTMLElement) => openPopupAt(el, 'styles-more', () => <StylesPopup />)
-  return <div className="rb-gallery" role="listbox" aria-label="Styles">
-    <div className="rb-gallery-items">{visible.map(s => <StyleTile key={s.id} s={s} sheet={sheet} current={s.id === current} />)}</div>
+  return <div className="rb-gallery style-gallery" role="listbox" aria-label="Styles">
+    <div className="rb-gallery-items" ref={items}>{styles.map(s => <StyleTile key={s.id} s={s} sheet={sheet} current={s.id === current} />)}</div>
     <div className="rb-gallery-scroll">
-      <button type="button" aria-label="Previous row" disabled={row === 0} onMouseDown={e => e.preventDefault()} onClick={() => setRow(r => Math.max(0, r - 1))}><ChevronUp size={10} /></button>
-      <button type="button" aria-label="Next row" disabled={row >= rows - 1} onMouseDown={e => e.preventDefault()} onClick={() => setRow(r => Math.min(rows - 1, r + 1))}><ChevronDown size={10} /></button>
+      <button type="button" aria-label="Previous row" disabled={edge.first} onMouseDown={e => e.preventDefault()} onClick={() => page(-1)}><ChevronUp size={10} /></button>
+      <button type="button" aria-label="Next row" disabled={edge.last} onMouseDown={e => e.preventDefault()} onClick={() => page(1)}><ChevronDown size={10} /></button>
       <button type="button" className="rb-gallery-more" aria-label="More styles" onMouseDown={e => e.preventDefault()} onClick={e => more(e.currentTarget)}><ChevronDown size={10} /><span className="rb-more-bar" /></button>
     </div>
   </div>

@@ -4,10 +4,11 @@
  */
 import { useEffect, useLayoutEffect, useRef, useState, type ComponentType, type CSSProperties, type JSX, type ReactNode } from 'react'
 import { createPortal } from 'react-dom'
-import { ChevronDown, SquareArrowOutDownRight } from 'lucide-react'
+import { ChevronDown } from 'lucide-react'
 import { getCommand, isChecked, isEnabled, run } from '@renderer/commands/registry'
 import { focusEditor } from '@renderer/commands/focus'
 import { closePopup, openMenuAt, openPopupAt, shortcutLabel, useUi, type MenuItem } from '@renderer/state/ui'
+import { motionState, usePresence } from '@renderer/motion/presence'
 
 export type Icon = ComponentType<{ size?: number; strokeWidth?: number; color?: string; className?: string }>
 
@@ -28,7 +29,7 @@ export function RButton(props: {
     aria-label={label} aria-pressed={props.active !== undefined || (command && getCommand(command)?.checked) ? Boolean(active) : undefined}
     title={props.title ?? tip(label, command)} disabled={disabled} onMouseDown={keepFocus}
     onClick={() => { if (onClick) onClick(); else if (command) { run(command, arg); if (!useUi.getState().dialog) focusEditor() } }}>
-    {I && <I size={large ? 24 : 16} strokeWidth={1.6} />}
+    {I && <I size={large ? 22 : 16} strokeWidth={1.75} />}
     {props.children}
     {(showLabel || large) && <span className="rb-label">{label}</span>}
   </button>
@@ -41,10 +42,10 @@ export function RDropdown(props: { icon?: Icon; label: string; items?: () => Men
   return <button ref={ref} type="button" className={`rb-btn rb-dropdown ${props.large ? 'rb-large' : ''} ${props.className ?? ''}`} aria-label={props.label} aria-haspopup="menu"
     title={props.title ?? props.label} disabled={props.disabled} onMouseDown={keepFocus}
     onClick={() => { if (props.popup) openPopupAt(ref.current!, props.label, props.popup); else if (props.items) openMenuAt(ref.current!, props.items()) }}>
-    {I && <I size={props.large ? 24 : 16} strokeWidth={1.6} />}
+    {I && <I size={props.large ? 22 : 16} strokeWidth={1.75} />}
     {props.children}
-    {(props.showLabel || props.large) && <span className="rb-label">{props.label}{props.large && <ChevronDown size={10} className="rb-caret-inline" />}</span>}
-    {!props.large && <ChevronDown size={10} className="rb-caret" />}
+    {(props.showLabel || props.large) && <span className="rb-label">{props.label}</span>}
+    <ChevronDown size={10} className="rb-caret" />
   </button>
 }
 
@@ -57,7 +58,7 @@ export function RSplit(props: { icon: Icon; label: string; command?: string; arg
   return <div className={`rb-split ${props.large ? 'rb-large' : ''} ${active ? 'active' : ''} ${disabled ? 'disabled' : ''}`} ref={ref}>
     <button type="button" className="rb-split-main" aria-label={props.label} aria-pressed={active || undefined} title={tip(props.label, props.command)} disabled={disabled} onMouseDown={keepFocus}
       onClick={() => { if (props.onClick) props.onClick(); else if (props.command) run(props.command, props.arg); if (!useUi.getState().dialog) focusEditor() }}>
-      <span className="rb-icon-wrap"><I size={props.large ? 24 : 16} strokeWidth={1.6} />{props.indicator !== undefined && <span className="rb-color-bar" style={{ background: props.indicator ?? 'transparent', outline: props.indicator ? 'none' : '1px solid var(--border-strong)' }} />}</span>
+      <span className="rb-icon-wrap"><I size={props.large ? 22 : 16} strokeWidth={1.75} />{props.indicator !== undefined && <span className="rb-color-bar" style={{ background: props.indicator ?? 'transparent', outline: props.indicator ? 'none' : '1px solid var(--border-strong)' }} />}</span>
       {(props.showLabel || props.large) && <span className="rb-label">{props.label}</span>}
     </button>
     <button type="button" className="rb-split-arrow" aria-label={`${props.label} options`} aria-haspopup="menu" disabled={disabled && !props.items && !props.popup} onMouseDown={keepFocus}
@@ -67,14 +68,7 @@ export function RSplit(props: { icon: Icon; label: string; command?: string; arg
   </div>
 }
 
-export function RGroup(props: { label: string; children: ReactNode; launcher?: string; launcherArg?: unknown; className?: string }): JSX.Element {
-  return <div className={`rb-group ${props.className ?? ''}`} role="group" aria-label={props.label}>
-    <div className="rb-group-body">{props.children}</div>
-    <div className="rb-group-label"><span>{props.label}</span>
-      {props.launcher && <button type="button" className="rb-launcher" aria-label={`${props.label} settings`} title={tip(`${props.label} Settings`, props.launcher)} onMouseDown={keepFocus} onClick={() => run(props.launcher!, props.launcherArg)}><SquareArrowOutDownRight size={10} /></button>}
-    </div>
-  </div>
-}
+// Ribbon groups (with dialog launchers) live in AdaptiveRibbon.tsx: tabs import `AdaptiveGroup as RGroup`.
 export const RStack = (props: { children: ReactNode; className?: string }): JSX.Element => <div className={`rb-stack ${props.className ?? ''}`}>{props.children}</div>
 export const RRow = (props: { children: ReactNode }): JSX.Element => <div className="rb-row">{props.children}</div>
 export const RSep = (): JSX.Element => <span className="rb-sep" aria-hidden="true" />
@@ -91,6 +85,8 @@ export function RCheck(props: { label: string; command: string; arg?: unknown; c
 export function RCombo(props: { value: string; options: string[]; width: number; label: string; onCommit: (v: string) => void; fontPreview?: boolean; disabled?: boolean; recent?: string[] }): JSX.Element {
   const [text, setText] = useState(props.value)
   const [open, setOpen] = useState(false)
+  // The list pops in/out; it stays mounted (at its last position, inert) while it animates out.
+  const presence = usePresence(open)
   const [focused, setFocused] = useState(false)
   const [hi, setHi] = useState(-1)
   const ref = useRef<HTMLDivElement>(null)
@@ -100,7 +96,7 @@ export function RCombo(props: { value: string; options: string[]; width: number;
   // The list is portalled to <body> with fixed positioning so the ribbon (overflow: hidden/auto) neither
   // clips it nor scrolls to reveal it. Reposition on open, resize and any scroll; close if the anchor leaves view.
   useLayoutEffect(() => {
-    if (!open) { setPos(null); return }
+    if (!open) { if (!presence.mounted) setPos(null); return }
     const place = () => {
       const r = ref.current?.getBoundingClientRect()
       if (!r || r.width === 0) { setOpen(false); return }
@@ -121,7 +117,7 @@ export function RCombo(props: { value: string; options: string[]; width: number;
     window.addEventListener('resize', place)
     window.addEventListener('scroll', onScroll, true)
     return () => { window.removeEventListener('mousedown', h); window.removeEventListener('resize', place); window.removeEventListener('scroll', onScroll, true) }
-  }, [open])
+  }, [open, presence.mounted])
   // Centre the current value inside the list only (never scrollIntoView: it also scrolls the ribbon/page).
   useEffect(() => {
     if (!open || !pos) return
@@ -151,7 +147,8 @@ export function RCombo(props: { value: string; options: string[]; width: number;
         else if (e.key === 'ArrowUp') { e.preventDefault(); setHi(h => Math.max(0, h - 1)) }
       }} />
     <button type="button" className="rb-combo-arrow" tabIndex={-1} aria-label={`${props.label} list`} disabled={props.disabled} onMouseDown={keepFocus} onClick={() => setOpen(o => !o)}><ChevronDown size={10} /></button>
-    {open && pos && createPortal(<ul className="rb-combo-list" role="listbox" ref={listRef} style={pos} onMouseDown={keepFocus}>
+    {presence.mounted && pos && createPortal(<ul className="rb-combo-list" role="listbox" ref={listRef} style={pos} onMouseDown={keepFocus}
+      data-motion="pop" data-state={motionState(presence.closing)} data-placement={pos.bottom !== undefined ? 'top' : undefined} inert={presence.closing}>
       {props.recent?.length && !(focused && text !== props.value) ? <><li className="rb-combo-heading" aria-hidden="true">Recently Used</li>{props.recent.map(o => <li key={`r-${o}`} role="option" aria-selected={false} style={props.fontPreview ? { fontFamily: `"${o}"` } : undefined} onMouseDown={e => { e.preventDefault(); commit(o) }}>{o}</li>)}<li className="rb-combo-heading" aria-hidden="true">All Fonts</li></> : null}
       {filtered.map((o, i) => <li key={o} role="option" aria-selected={o === props.value} className={`${o === props.value ? 'active' : ''} ${i === hi ? 'hi' : ''}`} style={props.fontPreview ? { fontFamily: `"${o}"` } : undefined} onMouseEnter={() => setHi(i)} onMouseDown={e => { e.preventDefault(); commit(o) }}>{o}</li>)}
       {!filtered.length && <li className="rb-combo-heading">No matches — press Enter to use "{text}"</li>}
