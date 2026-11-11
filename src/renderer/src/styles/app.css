@@ -185,6 +185,8 @@ button { cursor: default; }
 /* Below Quill's global popup (950), menu (1000) and combobox (1100) layers, which open from inside a group popup. */
 .floating-layer.rb-group-layer { z-index: 940; }
 .rb-check { display: flex; align-items: center; gap: 5px; font-size: 12px; padding: 3px 4px; white-space: nowrap; }
+.rb-stack > .rb-check { height: 22px; box-sizing: border-box; padding-top: 0; padding-bottom: 0; }
+.rb-check input { margin: 0 2px 0 0; }
 .rb-combo { position: relative; display: inline-flex; height: 24px; border: 1px solid var(--border-strong); border-radius: 4px; background: var(--surface); flex: none; }
 .rb-combo:focus-within { border-color: var(--accent); }
 .rb-combo.disabled { opacity: 0.5; }

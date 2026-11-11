@@ -15,7 +15,7 @@ import { useEffect, useLayoutEffect, useRef, useState, type JSX, type ReactNode,
 import { createPortal } from 'react-dom'
 import { motionState } from '@renderer/motion/presence'
 
-export function FloatingLayer(props: { anchor: RefObject<HTMLElement | null>; onClose: () => void; className?: string; matchWidth?: boolean; maxHeight?: number; closing?: boolean; children: ReactNode }): JSX.Element {
+export function FloatingLayer(props: { anchor: RefObject<HTMLElement | null>; onClose: () => void; className?: string; matchWidth?: boolean; maxHeight?: number; closing?: boolean; /** Called once positioned and visible (hidden layers cannot take focus). */ onPlaced?: () => void; children: ReactNode }): JSX.Element {
   const layer = useRef<HTMLDivElement>(null)
   const [pos, setPos] = useState<{ left: number; top: number; minWidth?: number; maxHeight: number; flip: boolean } | null>(null)
   const closing = !!props.closing
@@ -37,6 +37,10 @@ export function FloatingLayer(props: { anchor: RefObject<HTMLElement | null>; on
     const top = flip ? Math.max(margin, a.top - gap - Math.min(h, maxHeight)) : a.bottom + gap
     setPos({ left, top, minWidth: props.matchWidth ? a.width : undefined, maxHeight, flip })
   }, [props.anchor, props.matchWidth, props.maxHeight])
+  const placed = useRef(props.onPlaced)
+  placed.current = props.onPlaced
+  const isPlaced = pos !== null
+  useLayoutEffect(() => { if (isPlaced && !closing) placed.current?.() }, [isPlaced])
   useEffect(() => {
     if (closing) return
     const down = (e: MouseEvent) => {

@@ -128,16 +128,13 @@ export function AdaptiveGroup(props: { label: string; icon: Icon; compact?: bool
     }
     setOpen(false)
   }, [reduction])
-  useLayoutEffect(() => {
-    if (!open) return
-    const focusFirst = () => popup.current?.querySelector<HTMLElement>('button:not(:disabled), input')?.focus()
-    focusFirst()
-    if (popup.current?.contains(document.activeElement) || typeof requestAnimationFrame === 'undefined') return
-    // FloatingLayer stays visibility:hidden until it has positioned itself (after this commit), and hidden
-    // elements can't take focus, so retry once it is visible.
-    const frame = requestAnimationFrame(focusFirst)
-    return () => cancelAnimationFrame(frame)
-  }, [open])
+  // Focus the first control once FloatingLayer has positioned (and so un-hidden) the popup; hidden
+  // elements cannot take focus. One-frame fallback for transitions that delay visibility.
+  const focusPopup = () => {
+    const first = () => popup.current?.querySelector<HTMLElement>('button:not(:disabled), input')?.focus()
+    first()
+    if (!popup.current?.contains(document.activeElement) && typeof requestAnimationFrame !== 'undefined') requestAnimationFrame(first)
+  }
   const I = props.icon
   return (
     <div className={`rb-group rb-adaptive-group ${props.className ?? ''}`} role="group" aria-label={props.label} data-group={props.label} data-reduction={reduction} data-compact={!!props.compact} data-gallery={props.gallery ? 'true' : undefined} data-priority={props.priority ?? 0}>
@@ -146,7 +143,7 @@ export function AdaptiveGroup(props: { label: string; icon: Icon; compact?: bool
       <button ref={anchor} type="button" className="rb-btn rb-large rb-group-trigger" title={props.label} aria-label={props.label} aria-haspopup="dialog" aria-expanded={open} onClick={() => setOpen((v) => !v)} onKeyDown={(e) => { if (e.key === 'ArrowDown') { e.preventDefault(); setOpen(true) } }}>
         <I size={22} strokeWidth={1.75} /><span className="rb-label">{props.label}</span><ChevronDown size={10} className="rb-caret" />
       </button>
-      {mounted && <FloatingLayer anchor={anchor} onClose={close} className="rb-group-layer" maxHeight={360} closing={closing}>
+      {mounted && <FloatingLayer anchor={anchor} onClose={close} className="rb-group-layer" maxHeight={360} closing={closing} onPlaced={focusPopup}>
         <div ref={popup} className={`rb-group-popup ${props.className ?? ''}`} role="dialog" aria-label={props.label}>
           <div className="rb-group-body">{props.children}</div><GroupLabel label={props.label} launcher={props.launcher} launcherArg={props.launcherArg} />
         </div>
