@@ -13,3 +13,6 @@
 [data-theme='dark'] .claude-error { color: #ffb4a8; background: #3b2220; border-color: #6b3a33; }
 [data-theme='dark'] .claude-approval { color: #ecdcbf; background: #3a3122; border-color: #7a6440; }
 [data-theme='dark'] .claude-approval button { border-color: #6b5a3e; }
+
+/* The composer's rounded border (.claude-composer:focus-within) is its focus indicator; no second outline on the textarea. */
+.claude-panel .claude-composer textarea:focus, .claude-panel .claude-composer textarea:focus-visible { outline: none; box-shadow: none; }

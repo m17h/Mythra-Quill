@@ -18,7 +18,7 @@ const PX = 96 / 72
 const RULER = 22
 
 /**
- * Re-render on scroll/resize/relayout (rAF-coalesced) and zoom. Document state is subscribed by the
+ * Re-render on scroll/resize/relayout, scroll-area size changes (rAF-coalesced) and zoom. Document state is subscribed by the
  * rulers through narrow selectors (useHorizontalInputs / useVerticalInputs), not per transaction: the
  * rulers measure the DOM while rendering, which must not happen on every keystroke.
  */
@@ -31,7 +31,11 @@ function useTick(scroller: HTMLElement | null): number {
     const off = onLayout(kick)
     scroller?.addEventListener('scroll', kick, { passive: true })
     window.addEventListener('resize', kick)
-    return () => { off(); scroller?.removeEventListener('scroll', kick); window.removeEventListener('resize', kick); cancelAnimationFrame(raf) }
+    // Panes opening/closing (Navigation, Claude, task panes) resize the scroll area without a window resize
+    // or relayout; the pages re-centre, so the rulers must re-measure too.
+    const ro = scroller && typeof ResizeObserver !== 'undefined' ? new ResizeObserver(kick) : null
+    if (scroller && ro) { ro.observe(scroller); if (scroller.firstElementChild) ro.observe(scroller.firstElementChild) }
+    return () => { off(); ro?.disconnect(); scroller?.removeEventListener('scroll', kick); window.removeEventListener('resize', kick); cancelAnimationFrame(raf) }
   }, [scroller])
   return n + zoom
 }
