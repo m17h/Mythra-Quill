@@ -1,8 +1,15 @@
-/** Status bar: page, words (selection-aware), language, track changes, view buttons, zoom slider. */
-import { useMemo, type JSX } from 'react'
+/**
+ * Status bar: page, words (selection-aware), language, track changes, view buttons, zoom slider.
+ * Every item subscribes to the primitive it shows. Only the word count follows document revisions, and it
+ * does so off the keystroke path: counts are cached per paragraph node (immutable, shared between
+ * revisions) and refreshed at most every WORDS_REFRESH_MS while typing.
+ */
+import { useEffect, useState, type JSX } from 'react'
 import { BookOpen, FileType, Monitor, Minus, Plus, SpellCheck2 } from 'lucide-react'
-import { docAttrs, documentStats } from '@core/model/document'
+import type { Node as PMNode } from 'prosemirror-model'
+import { paragraphText } from '@core/model/document'
 import { useDoc } from '@renderer/state/doc'
+import { stableDocAttrs } from '@renderer/toolbar/commandState'
 import { useEditorView } from '@renderer/editor/viewState'
 import { useUi } from '@renderer/state/ui'
 import { run } from '@renderer/commands/registry'
@@ -18,26 +25,59 @@ export function wordLabel(total: number, selected: number | null): string {
   return selected !== null ? `${selected.toLocaleString()} of ${w(total)}` : w(total)
 }
 
+const paragraphWords = new WeakMap<PMNode, number>()
+/** documentStats(node).words, re-counting only paragraphs that changed since the last call. */
+export function wordCount(node: PMNode): number {
+  let words = 0
+  node.descendants(n => {
+    if (n.type.name !== 'paragraph') return true
+    let w = paragraphWords.get(n)
+    if (w === undefined) { w = (paragraphText(n).match(/[^\s—–]+/g) ?? []).length; paragraphWords.set(n, w) }
+    words += w
+    return false
+  })
+  return words
+}
+function currentWordLabel(): string {
+  const { doc, selection } = useDoc.getState().state
+  return wordLabel(wordCount(doc), selection.empty ? null : wordCount(doc.cut(selection.from, selection.to)))
+}
+export const WORDS_REFRESH_MS = 250
+
+/** The word count, refreshed after edits/selection changes settle (throttled), never during a keystroke. */
+function WordCount(): JSX.Element {
+  const [label, setLabel] = useState(currentWordLabel)
+  useEffect(() => {
+    let timer: ReturnType<typeof setTimeout> | undefined
+    const flush = () => { timer = undefined; setLabel(currentWordLabel()) }
+    flush() // anything that happened between render and subscription
+    const unsubscribe = useDoc.subscribe((s, prev) => {
+      if (s.state.doc === prev.state.doc && s.state.selection.eq(prev.state.selection)) return
+      timer ??= setTimeout(flush, WORDS_REFRESH_MS)
+    })
+    return () => { unsubscribe(); if (timer) clearTimeout(timer) }
+  }, [])
+  return <button type="button" className="sb-item" title="Word count — click for details" onClick={() => run('review.wordCount')}>{label}</button>
+}
+
 const LANGS: Record<string, string> = { 'en-US': 'English (United States)', 'en-GB': 'English (United Kingdom)', 'fr-FR': 'French (France)', 'de-DE': 'German (Germany)', 'es-ES': 'Spanish (Spain)' }
 
 export function StatusBar(): JSX.Element {
-  const doc = useDoc(s => s.state.doc)
-  const sel = useDoc(s => s.state.selection)
-  const layout = useDoc(s => s.layout)
+  const currentPage = useDoc(s => s.layout?.currentPage ?? 1)
+  const pageCount = useDoc(s => s.layout?.pageCount ?? 1)
+  const language = useDoc(s => stableDocAttrs(s.state.doc).settings.language)
+  const trackChanges = useDoc(s => Boolean(stableDocAttrs(s.state.doc).settings.trackChanges))
   const zoom = useEditorView(s => s.zoom)
   const mode = useEditorView(s => s.mode)
   const toastMsg = useUi(s => s.toast)
-  const painter = useUi(s => s.painter)
-  const total = useMemo(() => documentStats(doc).words, [doc])
-  const selected = useMemo(() => sel.empty ? null : documentStats(doc.cut(sel.from, sel.to)).words, [doc, sel])
-  const settings = docAttrs(doc).settings
+  const painter = useUi(s => Boolean(s.painter))
   const pct = Math.round(zoom * 100)
   return <footer className="statusbar" role="status">
-    <button type="button" className="sb-item" title="Page number in document — click to Go To" onClick={() => run('edit.goTo')}>Page {layout?.currentPage ?? 1} of {layout?.pageCount ?? 1}</button>
-    <button type="button" className="sb-item" title="Word count — click for details" onClick={() => run('review.wordCount')}>{wordLabel(total, selected)}</button>
+    <button type="button" className="sb-item" title="Page number in document — click to Go To" onClick={() => run('edit.goTo')}>Page {currentPage} of {pageCount}</button>
+    <WordCount />
     <button type="button" className="sb-item sb-icon" title="Spelling and grammar check" aria-label="Proofing" onClick={() => run('review.spelling')}><SpellCheck2 size={13} /></button>
-    <span className="sb-item sb-static" title="Language">{LANGS[settings.language] ?? settings.language}</span>
-    <button type="button" className={`sb-item ${settings.trackChanges ? 'sb-on' : ''}`} title="Track Changes — click to toggle" onClick={() => run('review.trackChanges')}>Track Changes: {settings.trackChanges ? 'On' : 'Off'}</button>
+    <span className="sb-item sb-static" title="Language">{LANGS[language] ?? language}</span>
+    <button type="button" className={`sb-item ${trackChanges ? 'sb-on' : ''}`} title="Track Changes — click to toggle" onClick={() => run('review.trackChanges')}>Track Changes: {trackChanges ? 'On' : 'Off'}</button>
     {painter && <span className="sb-item sb-static">Format Painter</span>}
     <span className="sb-toast" aria-live="polite">{toastMsg ?? ''}</span>
     <span className="sb-spacer" />

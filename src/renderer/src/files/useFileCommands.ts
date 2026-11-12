@@ -1,13 +1,20 @@
 ﻿/** Renderer file actions. One serialized queue; dirty-save requests deliberately bypass it. */
 import { useEffect } from 'react'
-import { exportDocx, exportMarkdown, exportHtml, exportText, formatForPath, importDocument, registerHtmlImporter } from '@core/io'
+import { formatForPath } from '@core/io/paths'
 import { documentTitle, useDoc } from '@renderer/state/doc'
 import { preparePrint } from '@renderer/editor/print'
-import { importHtml } from './html'
 import type { AppCommand } from '../../../shared/appCommands'
 export type ExportFormat = 'pdf' | 'docx' | 'md' | 'html' | 'txt'
 const formats = new Set<string>(['pdf', 'docx', 'md', 'html', 'txt'])
-registerHtmlImporter(importHtml)
+/** DOCX/Markdown/HTML import and export (jszip, XML, markdown-it): a lazy chunk, loaded on the first file operation. */
+let io: Promise<typeof import('@core/io')> | null = null
+export function loadFileFormats(): Promise<typeof import('@core/io')> {
+  if (!io) {
+    io = Promise.all([import('@core/io'), import('./html')]).then(([m, html]) => { m.registerHtmlImporter(html.importHtml); return m })
+    io.catch(() => { io = null }) // a failed chunk load can be retried by the next operation
+  }
+  return io
+}
 /** Ribbon/backstage entry point; installed by the single mounted useFileCommands hook. */
 let exportHandler: ((format: ExportFormat) => Promise<void>) | null = null
 export async function exportAs(format: ExportFormat): Promise<void> { if (exportHandler) await exportHandler(format) }
@@ -21,6 +28,7 @@ export function useFileCommands(): void {
     const save = (saveAs = false): Promise<boolean> => {
       if (saving) return saving
       saving = (async () => {
+        const { exportDocx } = await loadFileFormats()
         const initial = useDoc.getState(), generation = initial.generation
         let path = initial.filePath && /\.docx$/i.test(initial.filePath) ? initial.filePath : undefined
         if (saveAs || !path) path = await api.files.saveAsDialog(initial.filePath ?? undefined) ?? undefined
@@ -42,6 +50,7 @@ export function useFileCommands(): void {
       path ??= await api.files.openDialog() ?? undefined
       if (!path) return
       const format = formatForPath(path); if (!format) throw new Error('Unsupported file type.')
+      const { importDocument } = await loadFileFormats()
       const doc = await importDocument(await api.files.read(path), format)
       if (!await api.app.confirmReplace() || disposed) return
       useDoc.getState().setDocument(doc, !recovery && format === 'docx' ? path : null)
@@ -55,6 +64,7 @@ export function useFileCommands(): void {
     const doExport = async (format: ExportFormat): Promise<void> => {
       if (!formats.has(format)) throw new Error('Unsupported export type.')
       if (format === 'pdf') return print(true)
+      const { exportDocx, exportMarkdown, exportHtml, exportText } = await loadFileFormats()
       const s = useDoc.getState(), doc = s.state.doc
       const data = format === 'docx' ? await exportDocx(doc) : format === 'md' ? exportMarkdown(doc) : format === 'html' ? exportHtml(doc) : exportText(doc)
       await api.files.export(format, data, s.filePath ?? undefined)
@@ -92,7 +102,7 @@ export function useFileCommands(): void {
     const recover = async () => {
       const s = useDoc.getState(); if (disposed || recovering || !s.dirty) return
       recovering = true
-      try { const bytes = await exportDocx(s.state.doc); const now = useDoc.getState(); if (!disposed && now.dirty && now.generation === s.generation) await api.app.saveRecovery(bytes) } catch (e) { console.warn('AutoRecover:', e) } finally { recovering = false }
+      try { const { exportDocx } = await loadFileFormats(); const bytes = await exportDocx(s.state.doc); const now = useDoc.getState(); if (!disposed && now.dirty && now.generation === s.generation) await api.app.saveRecovery(bytes) } catch (e) { console.warn('AutoRecover:', e) } finally { recovering = false }
     }
     const interval = window.setInterval(() => { void recover() }, 120000)
     exportHandler = format => enqueue(() => doExport(format))

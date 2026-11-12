@@ -6,6 +6,7 @@
  */
 import { useEditorView } from './viewState'
 import { whenPaginated } from './pagination'
+import { whenEquationsReady } from './render'
 
 const PT = (n: number) => `${Math.round(n * 1000) / 1000}pt`
 
@@ -15,6 +16,7 @@ export async function preparePrint(): Promise<() => void> {
   if (vs.headerFooter) vs.set({ headerFooter: null })
   vs.set({ mode: 'print', zoom: 1, showMarks: false })
   await new Promise(r => requestAnimationFrame(() => r(null)))
+  await whenEquationsReady()
   await whenPaginated(4000)
   await whenPaginated(1500)
 

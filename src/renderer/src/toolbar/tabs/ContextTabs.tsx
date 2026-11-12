@@ -4,7 +4,6 @@ import {
   PaintBucket, Grid3x3, TableProperties, MousePointerSquareDashed, Trash2, BetweenHorizontalStart, BetweenHorizontalEnd, BetweenVerticalStart, BetweenVerticalEnd,
   TableCellsMerge, TableCellsSplit, Columns3, Maximize2, Rows2, FileText, WrapText, MoveHorizontal, RotateCw, ImageOff, ScanText, Square, PaintBucket as Fill, ChartColumn, BringToFront, SendToBack, ArrowDownAZ, Paintbrush, TextAlignCenter
 } from 'lucide-react'
-import { docState } from '@renderer/commands/focus'
 import { run, isEnabled } from '@renderer/commands/registry'
 import { RButton, RCheck, RColor, RDropdown, RSpin, RStack, RRow } from '../controls'
 import { AdaptiveGroup as RGroup } from '../AdaptiveRibbon'
@@ -15,6 +14,8 @@ import { selectedObject } from '@renderer/commands/actions/common'
 import { formatLength, parseLength } from '@renderer/util/units'
 import { useSettings } from '@renderer/state/settings'
 import { pxToPt } from '@core/model/units'
+import { useDoc } from '@renderer/state/doc'
+import { useCommandEnabled, useLive } from '../commandState'
 
 export function TableDesignTab(): JSX.Element {
   return <>
@@ -32,14 +33,32 @@ export function TableDesignTab(): JSX.Element {
 
 const ALIGN = ['top-left', 'top-center', 'top-right', 'middle-left', 'middle-center', 'middle-right', 'bottom-left', 'bottom-center', 'bottom-right']
 
-export function TableLayoutTab(): JSX.Element {
+/** Row height / column width of the cell at the selection (points; 0 = auto). */
+function CellSizeSpins(): JSX.Element {
   const unit = useSettings(s => s.unit)
   const u = unit === 'pt' ? 'pt' : unit
-  const state = docState()
-  const cell = cellAt(state)
-  const row = cell ? state.doc.resolve(cell.pos).parent : null
-  const height = (row?.attrs.height as number | null) ?? 0
-  const width = pxToPt(((cell?.node.attrs.colwidth as number[] | null) ?? [0])[0] ?? 0)
+  const height = useDoc(s => {
+    const cell = cellAt(s.state)
+    return ((cell ? s.state.doc.resolve(cell.pos).parent : null)?.attrs.height as number | null) ?? 0
+  })
+  const width = useDoc(s => pxToPt(((cellAt(s.state)?.node.attrs.colwidth as number[] | null) ?? [0])[0] ?? 0))
+  const canHeight = useCommandEnabled('table.rowHeight', 12)
+  const canWidth = useCommandEnabled('table.colWidth', 72)
+  return <RStack className="rb-spin-stack">
+    <RSpin icon={Rows2} label="Height" value={height} step={u === 'cm' ? 2.835 : 3.6} format={pt => pt ? formatLength(pt, u) : 'Auto'} parse={s => /^auto$/i.test(s.trim()) ? 0 : parseLength(s, u)} min={0} max={1584} disabled={!canHeight} onCommit={v => run('table.rowHeight', v)} />
+    <RSpin icon={Columns3} label="Width" value={width} step={u === 'cm' ? 2.835 : 3.6} format={pt => pt ? formatLength(pt, u) : 'Auto'} parse={s => parseLength(s, u)} min={10} max={1584} disabled={!canWidth} onCommit={v => run('table.colWidth', v)} />
+  </RStack>
+}
+
+function CellAlignGrid(): JSX.Element {
+  const enabled = useLive(() => ALIGN.map(a => isEnabled('table.cellAlign', a) ? '1' : '0').join(''))
+  return <div className="align-grid" role="group" aria-label="Cell alignment">
+    {ALIGN.map((a, i) => <button key={a} type="button" className="rb-btn align-cell" aria-label={`Align ${a.replace('-', ' ')}`} title={`Align ${a.replace('-', ' ')}`} disabled={enabled[i] !== '1'} onMouseDown={e => e.preventDefault()} onClick={() => run('table.cellAlign', a)}>
+      <AlignGlyph where={a} /></button>)}
+  </div>
+}
+
+export function TableLayoutTab(): JSX.Element {
   return <>
     <RGroup label="Table" icon={TableProperties}>
       <RStack>
@@ -61,20 +80,14 @@ export function TableLayoutTab(): JSX.Element {
       <RButton icon={TableCellsSplit} label="Split Cells" command="table.split" large />
     </RGroup>
     <RGroup label="Cell Size" icon={Maximize2} launcher="table.properties">
-      <RStack className="rb-spin-stack">
-        <RSpin icon={Rows2} label="Height" value={height} step={u === 'cm' ? 2.835 : 3.6} format={pt => pt ? formatLength(pt, u) : 'Auto'} parse={s => /^auto$/i.test(s.trim()) ? 0 : parseLength(s, u)} min={0} max={1584} disabled={!isEnabled('table.rowHeight', 12)} onCommit={v => run('table.rowHeight', v)} />
-        <RSpin icon={Columns3} label="Width" value={width} step={u === 'cm' ? 2.835 : 3.6} format={pt => pt ? formatLength(pt, u) : 'Auto'} parse={s => parseLength(s, u)} min={10} max={1584} disabled={!isEnabled('table.colWidth', 72)} onCommit={v => run('table.colWidth', v)} />
-      </RStack>
+      <CellSizeSpins />
       <RStack>
         <RButton icon={Columns3} label="Distribute Columns" command="table.distributeCols" showLabel />
         <RDropdown icon={Maximize2} label="AutoFit" showLabel items={menus.autofitMenu} />
       </RStack>
     </RGroup>
     <RGroup label="Alignment" icon={TextAlignCenter} priority={-1}>
-      <div className="align-grid" role="group" aria-label="Cell alignment">
-        {ALIGN.map(a => <button key={a} type="button" className="rb-btn align-cell" aria-label={`Align ${a.replace('-', ' ')}`} title={`Align ${a.replace('-', ' ')}`} disabled={!isEnabled('table.cellAlign', a)} onMouseDown={e => e.preventDefault()} onClick={() => run('table.cellAlign', a)}>
-          <AlignGlyph where={a} /></button>)}
-      </div>
+      <CellAlignGrid />
     </RGroup>
     <RGroup label="Data" icon={ArrowDownAZ}>
       <RStack>
@@ -96,9 +109,11 @@ function AlignGlyph({ where }: { where: string }): JSX.Element {
 export function PictureFormatTab(): JSX.Element {
   const unit = useSettings(s => s.unit)
   const u = unit === 'pt' ? 'pt' : unit
-  const o = selectedObject()
-  const kind = o?.node.type.name
-  const w = (o?.node.attrs.width as number | null) ?? 0, h = (o?.node.attrs.height as number | null) ?? 0
+  // Primitives of the selected object: typing elsewhere or re-selecting the same object renders nothing.
+  const kind = useDoc(s => selectedObject(s.state)?.node.type.name)
+  const w = useDoc(s => (selectedObject(s.state)?.node.attrs.width as number | null) ?? 0)
+  const h = useDoc(s => (selectedObject(s.state)?.node.attrs.height as number | null) ?? 0)
+  const o = kind !== undefined
   const ratio = w && h ? h / w : 1
   return <>
     <RGroup label="Adjust" icon={ImageOff} compact>

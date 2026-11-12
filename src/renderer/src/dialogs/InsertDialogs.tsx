@@ -1,7 +1,6 @@
 /** Insert Table, Convert Text to Table, Link, Bookmark, Symbol, Equation, Date & Time, Field, Caption, Chart, TOC, Table Properties. */
 import { useEffect, useMemo, useState, type JSX } from 'react'
-import katex from 'katex'
-import { KATEX_MACROS } from '@renderer/editor/render'
+import { KATEX_MACROS, loadKatex } from '@renderer/editor/render'
 import * as core from '@core/commands'
 import { docAttrs, documentOutline } from '@core/model/document'
 import { schema } from '@core/model/schema'
@@ -152,8 +151,13 @@ export function EquationDialog(): JSX.Element {
   const [display, setDisplay] = useState(Boolean(editing?.node.attrs.display))
   const [html, setHtml] = useState('')
   useEffect(() => {
-    // Static import: the editor already bundles katex statically, so a dynamic import here was ineffective.
-    try { setHtml(katex.renderToString(latex || '\\square', { macros: { ...KATEX_MACROS }, throwOnError: true, displayMode: display })) } catch (e) { setHtml(`<span class="error-text">${String((e as Error).message).replace(/</g, '&lt;')}</span>`) }
+    // KaTeX and its stylesheet are the editor's lazy maths chunk (usually already loaded by now).
+    let live = true
+    loadKatex().then(katex => {
+      if (!live) return
+      try { setHtml(katex.renderToString(latex || '\\square', { macros: { ...KATEX_MACROS }, throwOnError: true, displayMode: display })) } catch (e) { setHtml(`<span class="error-text">${String((e as Error).message).replace(/</g, '&lt;')}</span>`) }
+    }, () => { if (live) setHtml('<span class="error-text">The equation renderer could not be loaded.</span>') })
+    return () => { live = false }
   }, [latex, display])
   return <Modal title={editing ? 'Edit Equation' : 'Insert Equation'} width={520} okDisabled={!latex.trim()} onOk={() => editing ? exec(core.setNodeAttrsAt(editing.pos, { latex, display })) : exec(core.insertEquation(latex, display), true, 'text')}>
     <div className="row gap wrap">{EQ_TEMPLATES.map(([n, t]) => <button type="button" key={n} className="btn small-btn" onClick={() => setLatex(l => l ? `${l} ${t}` : t)}>{n}</button>)}</div>

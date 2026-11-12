@@ -17,6 +17,8 @@ import { isEnabled, run } from '@renderer/commands/registry'
 import { readOnly, selectRange, wordRangeAt } from '@renderer/commands/actions/common'
 import { stylePreviewCss } from '@renderer/toolbar/galleries'
 import { Field } from '@renderer/dialogs/Modal'
+import { commentThreads, threadAt } from './commentThreads'
+import { stableDocAttrs, useCommandEnabled, useFormatting } from '@renderer/toolbar/commandState'
 import { addToDictionary, ignoreAll, misspelled, startSpelling, suggestions as suggestFor, useSpelling } from '@renderer/spelling/client'
 
 const TITLES: Record<Exclude<RightPane, null>, string> = { comments: 'Comments', styles: 'Styles', reviewing: 'Revisions', spelling: 'Editor — Spelling' }
@@ -83,14 +85,15 @@ export function CommentBody({ c, threadId }: { c: CommentDef; threadId: string }
 }
 
 export function CommentsPane(): JSX.Element {
-  const doc = useDoc(s => s.state.doc)
-  const sel = useDoc(s => s.state.selection)
+  const all = useDoc(s => commentThreads(s.state.doc))
+  // First thread in document order (the list is sorted by position) under the cursor.
+  const cursorThread = useDoc(s => threadAt([...commentThreads(s.state.doc)].sort((a, b) => a.from - b.from), s.state.selection.from))
+  const canComment = useCommandEnabled('insert.comment')
   const composing = useUi(s => s.composingComment)
   const activeId = useUi(s => s.activeComment)
   const [replyTo, setReplyTo] = useState<string | null>(null)
   const [showResolved, setShowResolved] = useState(true)
-  const threads = useMemo(() => core.listComments(doc).sort((a, b) => a.from - b.from), [doc])
-  const cursorThread = threads.find(t => sel.from >= t.from && sel.from <= t.to)?.def.id ?? null
+  const threads = useMemo(() => [...all].sort((a, b) => a.from - b.from), [all])
   const active = activeId ?? cursorThread
   const post = (text: string) => {
     if (docState().selection.empty) { const w = wordRangeAt(); if (w) selectRange(w.from, w.to, false) }
@@ -103,7 +106,7 @@ export function CommentsPane(): JSX.Element {
   const visible = threads.filter(t => showResolved || !t.def.resolved)
   return <div className="pane-body comments-pane">
     <div className="row gap pane-toolbar">
-      <button type="button" className="btn" disabled={!isEnabled('insert.comment')} onClick={() => useUi.getState().set({ composingComment: true })}><MessageSquarePlus size={13} /> New</button>
+      <button type="button" className="btn" disabled={!canComment} onClick={() => useUi.getState().set({ composingComment: true })}><MessageSquarePlus size={13} /> New</button>
       <span className="flex" />
       <label className="check small"><input type="checkbox" checked={showResolved} onChange={e => setShowResolved(e.target.checked)} />Show resolved</label>
     </div>
@@ -132,10 +135,10 @@ export function CommentsPane(): JSX.Element {
 // Styles
 // ---------------------------------------------------------------------------
 export function StylesPane(): JSX.Element {
-  useDoc(s => s.tick)
-  const state = docState()
-  const sheet = docAttrs(state.doc).styles
-  const f = core.formattingAt(state)
+  const sheet = useDoc(s => stableDocAttrs(s.state.doc).styles)
+  const styleId = useFormatting(f => f.styleId, 'document')
+  const charStyleId = useFormatting(f => f.charStyleId, 'document')
+  const f = { styleId, charStyleId }
   const [preview, setPreview] = useState(true)
   const [showAll, setShowAll] = useState(false)
   const list = sheet.styles.filter(s => s.type !== 'table' && (showAll || ((s.quick || s.id === f.styleId || s.id === f.charStyleId) && !s.hidden))).sort((a, b) => (a.priority ?? 99) - (b.priority ?? 99) || a.name.localeCompare(b.name))
@@ -146,7 +149,7 @@ export function StylesPane(): JSX.Element {
       { label: `Update ${s.name} to Match Selection`, command: 'format.updateStyleFromSelection', arg: s.id },
       { label: 'Modify…', command: 'format.modifyStyle', arg: s.id },
       { separator: true },
-      { label: `Select All ${countUses(state.doc, s.id)} Instance(s)`, disabled: true },
+      { label: `Select All ${countUses(docState().doc, s.id)} Instance(s)`, disabled: true },
       { label: s.builtin ? 'Built-in styles cannot be deleted' : `Delete ${s.name}…`, command: 'format.deleteStyle', arg: s.id, disabled: s.builtin }
     ] } })
   }
@@ -262,7 +265,6 @@ export async function nextMisspelling(doc: PMNode, from: number, check: (words: 
  * and the right-click menu keep working alongside.
  */
 export function SpellingPane(): JSX.Element {
-  const version = useDoc(s => s.version)
   const status = useSpelling(s => s.status)
   const message = useSpelling(s => s.message)
   const [hit, setHit] = useState<WordHit | null>(null)
@@ -292,7 +294,17 @@ export function SpellingPane(): JSX.Element {
     } finally { if (t === token.current) setBusy(false) }
   }
   useEffect(() => { void startSpelling().then(ok => { if (ok) void findNext(0) }) }, [])
-  useEffect(() => { if (hit) { const d = docState().doc; const t = hit.to <= d.content.size ? d.textBetween(hit.from, hit.to) : ''; if (t !== hit.word) void findNext(hit.from) } }, [version])
+  // Edits that change the flagged word move on to the next misspelling. A store subscription, not a
+  // render-time one: typing elsewhere must not re-render the pane.
+  const hitRef = useRef(hit)
+  hitRef.current = hit
+  useEffect(() => useDoc.subscribe((s, prev) => {
+    const h = hitRef.current
+    if (!h || s.version === prev.version) return
+    const d = s.state.doc
+    const t = h.to <= d.content.size ? d.textBetween(h.from, h.to) : ''
+    if (t !== h.word) void findNext(h.from)
+  }), [])
   if (status === 'error') return <div className="pane-body"><p className="pane-empty">The spelling dictionary could not be loaded{message ? `: ${message}` : ''}.<br /><br />Misspelled words are still underlined as you type; right-click one for suggestions.</p></div>
   if (status !== 'ready') return <div className="pane-body"><p className="pane-empty"><RotateCcw size={20} className="spin" />Loading the English (United States) dictionary…</p></div>
   const change = (all: boolean) => {

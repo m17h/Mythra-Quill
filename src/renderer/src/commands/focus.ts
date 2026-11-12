@@ -9,6 +9,7 @@ import type { Command, EditorState, Transaction } from 'prosemirror-state'
 import type { EditorView } from 'prosemirror-view'
 import { useDoc } from '@renderer/state/doc'
 import { activeNestedView } from '@renderer/util/editorBridge'
+import * as core from '@core/commands'
 
 export type Scope = 'text' | 'document'
 
@@ -60,3 +61,13 @@ export function docState(): EditorState { return useDoc.getState().state }
 /** State whose selection formatting the ribbon reflects (nested editor while one is open). */
 export function editingState(): EditorState { return target('text').state }
 export function dispatchTr(tr: Transaction): void { useDoc.getState().dispatch(tr) }
+
+// Formatting at the selection is read by many ribbon controls and command `checked` callbacks for every
+// transaction: compute it once per (immutable) EditorState.
+const formattingCache = new WeakMap<EditorState, core.Formatting>()
+/** core.formattingAt, memoised on the EditorState. Treat the result as read-only. */
+export function formattingOf(state: EditorState): core.Formatting {
+  let f = formattingCache.get(state)
+  if (!f) { f = core.formattingAt(state); formattingCache.set(state, f) }
+  return f
+}

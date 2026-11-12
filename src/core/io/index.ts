@@ -6,13 +6,10 @@ import { importMarkdown } from './markdown'
 export { exportDocx } from './docx/export'
 export { exportMarkdown } from './markdown'
 export { exportHtml } from './html'
-export type ImportFormat = 'docx' | 'txt' | 'md' | 'html'
+import type { ImportFormat } from './paths'
+export { formatForPath, type ImportFormat } from './paths'
 let htmlImporter: ((html: string) => PMNode) | undefined
 export const registerHtmlImporter = (importer: (html: string) => PMNode): void => { htmlImporter = importer }
-export const formatForPath = (path: string): ImportFormat | null => {
-  const ext = /\.([^.\\/]+)$/.exec(path)?.[1]?.toLowerCase()
-  return ext === 'docx' ? 'docx' : ext === 'txt' ? 'txt' : ext === 'md' || ext === 'markdown' ? 'md' : ext === 'html' || ext === 'htm' ? 'html' : null
-}
 export async function importDocument(bytes: Uint8Array, format: ImportFormat): Promise<PMNode> {
   if (format === 'docx') return importDocx(bytes)
   const text = new TextDecoder().decode(bytes).replace(/^\uFEFF/, '')

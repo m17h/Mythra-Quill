@@ -215,6 +215,19 @@ section.q-section { display: flow-root; position: relative; z-index: 0; box-sizi
 .q-ruler-tab.q-tab-decimal { width: 8px; margin-left: -4px; border-left: none; background: linear-gradient(#222, #222) center / 2px 100% no-repeat; }
 .q-ruler-tab.removing { opacity: 0.3; }
 .q-ruler-guide { position: absolute; top: 0; height: 22px; width: 0; border-left: 1px dashed #185abd; pointer-events: none; z-index: 4; }
+/* Dark theme: the rulers and the canvas around the pages go dark (canvas via --canvas); the pages stay
+   white paper, as in Word. Text area of the ruler is lighter than its margins, like the light ruler. */
+[data-theme='dark'] .q-ruler { color: #c8c8c8; }
+[data-theme='dark'] .q-ruler-track { background: #3a3a3a; }
+[data-theme='dark'] .q-ruler-margin { background: #242424; }
+[data-theme='dark'] .q-ruler .q-ruler-tick { background: #9a9a9a; }
+[data-theme='dark'] .q-first::before { border-top-color: #c8c8c8; }
+[data-theme='dark'] :is(.q-hanging, .q-right)::before { border-bottom-color: #c8c8c8; }
+[data-theme='dark'] .q-left::before { background: #c8c8c8; }
+[data-theme='dark'] .q-ruler-marker:hover::before { filter: brightness(1.25); }
+[data-theme='dark'] .q-ruler-tab { border-color: #e6e6e6; }
+[data-theme='dark'] :is(.q-tab-center, .q-tab-decimal).q-ruler-tab { background-image: linear-gradient(#e6e6e6, #e6e6e6); }
+[data-theme='dark'] .q-ruler-guide { border-left-color: var(--accent-strong); }
 
 /* ---------- print ---------- */
 @media print {

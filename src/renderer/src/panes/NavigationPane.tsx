@@ -1,5 +1,6 @@
 /** Navigation pane: search box + Headings outline / search Results (Word's left pane). */
-import { useEffect, useMemo, useState, type JSX } from 'react'
+import { useEffect, useState, type JSX } from 'react'
+import type { Node as PMNode } from 'prosemirror-model'
 import { ChevronDown, ChevronRight, Search, X } from 'lucide-react'
 import { documentOutline, type OutlineEntry } from '@core/model/document'
 import { useDoc } from '@renderer/state/doc'
@@ -27,18 +28,43 @@ export function visibleOutline(outline: OutlineEntry[], collapsed: Set<number>):
   return out
 }
 
+const outlines = new WeakMap<PMNode, OutlineEntry[]>()
+let lastOutline: OutlineEntry[] = []
+const sameOutline = (a: OutlineEntry[], b: OutlineEntry[]) => a.length === b.length && a.every((e, i) => e.pos === b[i].pos && e.level === b[i].level && e.text === b[i].text && e.id === b[i].id && e.styleId === b[i].styleId)
+/** documentOutline(doc), cached per document and identical (same array) while no heading changed or moved. */
+export function stableOutline(doc: PMNode): OutlineEntry[] {
+  let o = outlines.get(doc)
+  if (!o) {
+    o = documentOutline(doc)
+    if (sameOutline(o, lastOutline)) o = lastOutline
+    outlines.set(doc, o)
+    lastOutline = o
+  }
+  return o
+}
+
 export function NavigationPane(): JSX.Element {
-  const doc = useDoc(s => s.state.doc)
-  const selFrom = useDoc(s => s.state.selection.from)
-  const version = useDoc(s => s.version)
+  // Narrow snapshots: the outline (stable while headings are unchanged) and the current heading index.
+  // Typing in body text after the headings it belongs to renders nothing here.
+  const outline = useDoc(s => stableOutline(s.state.doc))
+  const current = useDoc(s => currentHeadingIndex(stableOutline(s.state.doc), s.state.selection.from))
   const { query, matches, index } = useFind()
   const [tab, setTab] = useState<'headings' | 'results'>('headings')
   const [collapsed, setCollapsed] = useState<Set<number>>(new Set())
-  const outline = useMemo(() => documentOutline(doc), [doc])
-  const current = currentHeadingIndex(outline, selFrom)
-  useEffect(() => { if (query) { refreshFind(); setTab('results') } else endFind() }, [query, version])
+  useEffect(() => { if (query) { refreshFind(); setTab('results') } else endFind() }, [query])
+  // Search results follow edits: refresh on content changes without subscribing the render to them.
+  useEffect(() => {
+    if (!query) return
+    // Deferred out of the dispatch: refreshing re-applies the editor's search highlights.
+    let timer: ReturnType<typeof setTimeout> | undefined
+    const unsubscribe = useDoc.subscribe((st, prev) => {
+      if (st.version !== prev.version) timer ??= setTimeout(() => { timer = undefined; refreshFind() }, 0)
+    })
+    return () => { unsubscribe(); if (timer) clearTimeout(timer) }
+  }, [query])
   useEffect(() => acquireFind(), [])
   const snippet = (m: { from: number; to: number }) => {
+    const doc = useDoc.getState().state.doc
     const $f = doc.resolve(m.from)
     const start = $f.start(), end = $f.end()
     const before = doc.textBetween(Math.max(start, m.from - 30), m.from, ' ')

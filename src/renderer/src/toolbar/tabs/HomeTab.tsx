@@ -4,8 +4,6 @@ import {
   List, ListOrdered, ListTree, IndentDecrease, IndentIncrease, Pilcrow, TextAlignStart, TextAlignCenter, TextAlignEnd, TextAlignJustify,
   Paintbrush, ClipboardPaste, Scissors, Copy, Search, Replace, TextSelect, PaintBucket, Grid3x3, ArrowUpDown, Sparkles, ArrowDownAZ
 } from 'lucide-react'
-import * as core from '@core/commands'
-import { editingState } from '@renderer/commands/focus'
 import { run } from '@renderer/commands/registry'
 import { shortcutLabel, useUi } from '@renderer/state/ui'
 import { RButton, RColor, RCombo, RDropdown, RRow, RSplit, RStack, RSep } from '../controls'
@@ -15,20 +13,30 @@ import { FONT_SIZES, useFonts } from '../fonts'
 import * as menus from '../menus'
 import { parseFontSize } from '@renderer/util/units'
 import { toast } from '@renderer/state/ui'
+import { useFormatting } from '../commandState'
 
-export function HomeTab(): JSX.Element {
-  const f = core.formattingAt(editingState())
+/** Font name at the selection; re-renders only when it (or the font list) changes. */
+function FontCombo(): JSX.Element {
+  const family = useFormatting(f => f.fontFamily ?? '')
   const fonts = useFonts(s => s.fonts)
   const recent = useFonts(s => s.recent)
-  const painter = useUi(s => s.painter)
-  const size = f.fontSize !== undefined ? String(f.fontSize) : ''
+  return <RCombo label="Font" width={150} value={family} options={fonts} recent={recent} fontPreview onCommit={v => { useFonts.getState().useFont(v); run('format.fontFamily', v) }} />
+}
+
+function SizeCombo(): JSX.Element {
+  const size = useFormatting(f => f.fontSize !== undefined ? String(f.fontSize) : '')
+  return <RCombo label="Font Size" width={52} value={size} options={FONT_SIZES} onCommit={v => { const s = parseFontSize(v); if (s === null) toast('The number must be between 1 and 1638.'); else run('format.fontSize', s) }} />
+}
+
+export function HomeTab(): JSX.Element {
+  const painter = useUi(s => Boolean(s.painter))
   return <>
     <RGroup label="Clipboard" icon={ClipboardPaste} priority={-1}>
       <RSplit icon={ClipboardPaste} label="Paste" command="edit.paste" large items={menus.pasteMenu} />
       <RStack>
         <RButton icon={Scissors} label="Cut" command="edit.cut" showLabel />
         <RButton icon={Copy} label="Copy" command="edit.copy" showLabel />
-        <button type="button" className={`rb-btn ${painter ? 'active' : ''}`} aria-pressed={Boolean(painter)} title={`Format Painter (${shortcutLabel('Mod+Shift+C')} copies, ${shortcutLabel('Mod+Shift+V')} pastes)\nClick to copy formatting once; double-click to keep it on.`}
+        <button type="button" className={`rb-btn ${painter ? 'active' : ''}`} aria-pressed={painter} title={`Format Painter (${shortcutLabel('Mod+Shift+C')} copies, ${shortcutLabel('Mod+Shift+V')} pastes)\nClick to copy formatting once; double-click to keep it on.`}
           onMouseDown={e => e.preventDefault()} onClick={e => { if (e.detail === 1) run('edit.formatPainter') }} onDoubleClick={() => { useUi.getState().set({ painter: null }); run('edit.formatPainter', 'sticky') }}>
           <Paintbrush size={16} strokeWidth={1.75} /><span className="rb-label">Format Painter</span>
         </button>
@@ -37,8 +45,8 @@ export function HomeTab(): JSX.Element {
     <RGroup label="Font" icon={Bold} priority={-1} launcher="format.font">
       <RStack>
         <RRow>
-          <RCombo label="Font" width={150} value={f.fontFamily ?? ''} options={fonts} recent={recent} fontPreview onCommit={v => { useFonts.getState().useFont(v); run('format.fontFamily', v) }} />
-          <RCombo label="Font Size" width={52} value={size} options={FONT_SIZES} onCommit={v => { const s = parseFontSize(v); if (s === null) toast('The number must be between 1 and 1638.'); else run('format.fontSize', s) }} />
+          <FontCombo />
+          <SizeCombo />
           <RButton icon={AArrowUp} label="Increase Font Size" command="format.growFont" />
           <RButton icon={AArrowDown} label="Decrease Font Size" command="format.shrinkFont" />
           <RSep />

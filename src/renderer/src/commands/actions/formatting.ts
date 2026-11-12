@@ -4,12 +4,12 @@ import { docAttrs } from '@core/model/document'
 import { findStyle, type Borders, type StyleDef } from '@core/model/styles'
 import type { Command } from 'prosemirror-state'
 import type { CommandDef } from '../registry'
-import { can, docState, editingState, exec } from '../focus'
+import { can, docState, editingState, exec, formattingOf } from '../focus'
 import { dialogCmd, docCmd, readOnly, uiCmd } from './common'
 import { useUi } from '@renderer/state/ui'
 import { useEditorView } from '@renderer/editor/viewState'
 
-const fmt = () => core.formattingAt(editingState())
+const fmt = () => formattingOf(editingState())
 const active = (mark: string) => () => core.isMarkActive(editingState(), mark)
 
 /** Toggle underline with an optional style ('single' | 'double' | 'thick' | 'dotted' | ...). */

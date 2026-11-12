@@ -4,7 +4,6 @@
  * OWNED BY: chrome agent.
  */
 import { useEffect, useRef, useState, type JSX } from 'react'
-import { ClaudePanel } from '@renderer/claude/ClaudePanel'
 import { Editor } from '@renderer/editor/Editor'
 import { useFileCommands } from '@renderer/files/useFileCommands'
 import { useUi, isMac, toast } from '@renderer/state/ui'
@@ -27,8 +26,18 @@ import { NavigationPane } from '@renderer/panes/NavigationPane'
 import { RightPaneHost } from '@renderer/panes/RightPanes'
 import { CommentBalloons } from '@renderer/panes/CommentBalloons'
 import { Dialogs } from '@renderer/dialogs/Dialogs'
-import { Backstage } from '@renderer/backstage/Backstage'
 import { MOTION, motionState, usePresence } from '@renderer/motion/presence'
+import { useClosingSurface } from '@renderer/motion/surface'
+import { lazyComponent } from '@renderer/util/lazyComponent'
+
+// Not needed for the first paint or typing: separate chunks loaded on first use (see Dialogs.tsx too).
+const ClaudePanel = lazyComponent(() => import('@renderer/claude/ClaudePanel'), m => m.ClaudePanel, {
+  fallback: () => <div role="status" className="panel-loading">Loading Claude…</div>,
+  onError: () => toast('The Claude panel could not be loaded. Please try again.', 6000)
+})
+const Backstage = lazyComponent(() => import('@renderer/backstage/Backstage'), m => m.Backstage, {
+  onError: () => { useUi.getState().set({ backstage: null }); toast('The File tab could not be opened. Please try again.', 6000) }
+})
 
 registerAllCommands()
 
@@ -43,14 +52,27 @@ function ClaudeDock({ open }: { open: boolean }): JSX.Element {
   const drag = useRef<{ x: number; w: number } | null>(null)
   // Slides in from the right; stays visible while it slides out, then hides (still mounted).
   const { mounted, closing } = usePresence(open, MOTION.base)
+  // Closing returns focus from the panel to where it was before (else the document), and the panel goes inert.
+  const surface = useClosingSurface<HTMLElement>(open, closing, focusEditor)
   return <>
     <div hidden={!mounted} className="dock-resizer" role="separator" aria-orientation="vertical" aria-label="Resize Claude panel" title="Drag to resize · double-click to collapse"
       onPointerDown={e => { drag.current = { x: e.clientX, w: width }; (e.target as HTMLElement).setPointerCapture(e.pointerId) }}
       onPointerMove={e => { const d = drag.current; if (!d) return; useUi.getState().set({ claudeWidth: Math.round(Math.max(260, Math.min(window.innerWidth * 0.7, d.w + d.x - e.clientX))) }) }}
       onPointerUp={() => { drag.current = null; localStorage.setItem('quill.claudeWidth', String(useUi.getState().claudeWidth)) }}
       onDoubleClick={() => useUi.getState().set({ showClaude: false })} />
-    <aside className="claude-dock" hidden={!mounted} data-motion="slide-right" data-state={motionState(closing)} style={{ width, ...(mounted ? {} : { display: 'none' }) }} aria-label="Claude"><ClaudePanel /></aside>
+    <aside {...surface} className="claude-dock" hidden={!mounted} data-motion="slide-right" data-state={motionState(closing)} style={{ width, ...(mounted ? {} : { display: 'none' }) }} aria-label="Claude">
+      <ClaudePanel />
+    </aside>
   </>
+}
+
+/** The File tab view: loaded the first time it opens, then kept mounted so it can animate in and out. */
+function BackstageHost(): JSX.Element | null {
+  const open = useUi(s => !!s.backstage)
+  const [wanted, setWanted] = useState(open)
+  // A chunk that failed to load is retried the next time the File tab opens.
+  useEffect(() => { if (open) setWanted(true); else if (!Backstage.loaded()) setWanted(false) }, [open])
+  return wanted || open ? <Backstage /> : null
 }
 
 /** Route one command id from the native menu or a 'quill:command' event. */
@@ -136,6 +158,6 @@ export function App(): JSX.Element {
     <MenuHost />
     <PopupHost />
     <Dialogs />
-    <Backstage />
+    <BackstageHost />
   </div>
 }

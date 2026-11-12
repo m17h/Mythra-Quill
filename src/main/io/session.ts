@@ -79,7 +79,7 @@ function askRenderer(win: BrowserWindow, action: DirtyQuery['action']): Promise<
     win.webContents.send('app:dirty-query', { id, action } satisfies DirtyQuery)
   })
 }
-/** No response is never treated as permission to discard a possibly dirty workbook. */
+/** No response is never treated as permission to discard a possibly dirty document. */
 export async function confirmDiscard(win: BrowserWindow): Promise<boolean> {
   const pending = discardChecks.get(win.id)
   if (pending) return pending

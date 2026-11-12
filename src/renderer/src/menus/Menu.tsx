@@ -137,7 +137,13 @@ export function MenuHost(): JSX.Element | null {
   const shown = usePresentValue(menu, MOTION.fast)
   useEffect(() => {
     if (!menu) return
-    const close = (e: MouseEvent) => { if ((e.target as HTMLElement).closest?.('.menu')) return; useUi.getState().set({ menu: null }) }
+    const close = (e: MouseEvent) => {
+      if ((e.target as HTMLElement).closest?.('.menu')) return
+      // A press on the button that opened the menu: its click toggles the menu closed (closing it here
+      // would make that click reopen it and replay the opening animation).
+      if (menu.opener?.contains(e.target as Node)) return
+      useUi.getState().set({ menu: null })
+    }
     const blur = () => useUi.getState().set({ menu: null })
     window.addEventListener('mousedown', close, true)
     window.addEventListener('blur', blur)

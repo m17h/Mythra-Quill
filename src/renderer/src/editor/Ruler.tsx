@@ -17,9 +17,13 @@ import { useEditorView } from './viewState'
 const PX = 96 / 72
 const RULER = 22
 
+/**
+ * Re-render on scroll/resize/relayout (rAF-coalesced) and zoom. Document state is subscribed by the
+ * rulers through narrow selectors (useHorizontalInputs / useVerticalInputs), not per transaction: the
+ * rulers measure the DOM while rendering, which must not happen on every keystroke.
+ */
 function useTick(scroller: HTMLElement | null): number {
   const [n, bump] = useReducer((x: number) => x + 1, 0)
-  const tick = useDoc(s => s.tick)
   const zoom = useEditorView(s => s.zoom)
   useEffect(() => {
     let raf = 0
@@ -29,7 +33,22 @@ function useTick(scroller: HTMLElement | null): number {
     window.addEventListener('resize', kick)
     return () => { off(); scroller?.removeEventListener('scroll', kick); window.removeEventListener('resize', kick); cancelAnimationFrame(raf) }
   }, [scroller])
-  return n + tick + zoom
+  return n + zoom
+}
+
+/** What the horizontal ruler shows: the section's page setup and the paragraph (or cell) at the cursor. */
+function useHorizontalInputs(): void {
+  // Node attrs objects survive edits that don't change them (Node.copy keeps attrs), so these are stable while typing.
+  useDoc(s => sectionAt(s.state)?.node.attrs)
+  useDoc(s => sectionAt(s.state)?.pos)
+  useDoc(s => s.state.selection.$from.parent.attrs)
+  useDoc(s => s.state.selection.$from.start())
+  useDoc(s => s.state.doc.attrs.styles)
+  useDoc(s => { const $f = s.state.selection.$from; for (let d = $f.depth; d > 0; d--) if ($f.node(d).type.name === 'table_cell') return $f.before(d); return -1 })
+}
+/** The page containing the cursor (index, section, top zone) for the vertical ruler. */
+function useVerticalInputs(): void {
+  useDoc(s => { const p = pageAt(s.state, s.state.selection.head); return p ? `${p.index}:${p.section}:${p.topZone}` : '' })
 }
 
 interface Geo { left: number; scale: number; attrs: SectionAttrs; secPos: number }
@@ -51,6 +70,7 @@ type Drag = { kind: 'first' | 'hanging' | 'left' | 'right' | 'marginL' | 'margin
 export function HorizontalRuler({ scroller }: { scroller: HTMLElement | null }): JSX.Element {
   const box = useRef<HTMLDivElement>(null)
   useTick(scroller)
+  useHorizontalInputs()
   const [drag, setDragState] = useState<(Drag & { current: number; off?: boolean }) | null>(null)
   const dragRef = useRef<(Drag & { current: number; off?: boolean }) | null>(null)
   const setDrag = (d: (Drag & { current: number; off?: boolean }) | null) => { dragRef.current = d; setDragState(d) }
@@ -174,6 +194,7 @@ export function HorizontalRuler({ scroller }: { scroller: HTMLElement | null }):
 export function VerticalRuler({ scroller }: { scroller: HTMLElement | null }): JSX.Element {
   const box = useRef<HTMLDivElement>(null)
   useTick(scroller)
+  useVerticalInputs()
   const { view, state } = useDoc.getState()
   let content: JSX.Element | null = null
   if (view && !view.isDestroyed && box.current && paginationKey.getState(state)?.pages.length) {

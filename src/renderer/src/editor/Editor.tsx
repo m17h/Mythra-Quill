@@ -24,7 +24,6 @@ import { preparePrint } from './print'
 import { installFontMetrics } from './fontMetrics'
 import { viewOptionsKey } from './options'
 import { SplitPane } from './SplitPane'
-import 'katex/dist/katex.min.css'
 import './editor.css'
 
 const READ_SCALE = 1.2

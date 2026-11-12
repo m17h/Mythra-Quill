@@ -1,18 +1,54 @@
-/** Renders the currently open dialog from ui.dialog, plus the generic message and prompt dialogs. */
-import { Fragment, useState, type JSX } from 'react'
-import { useUi, type DialogState } from '@renderer/state/ui'
+/**
+ * Renders the currently open dialog from ui.dialog, plus the generic message and prompt dialogs.
+ * Every dialog module is a lazily loaded chunk (not needed for the first paint or typing); the small
+ * message/prompt/shape dialogs stay in the entry so confirmations never wait for a chunk.
+ */
+import { Fragment, useEffect, useState, type ComponentType, type JSX } from 'react'
+import { toast, useUi, type DialogState } from '@renderer/state/ui'
+import { lazyComponent } from '@renderer/util/lazyComponent'
 import { DialogClosingContext, Field, Modal, closeDialog } from './Modal'
-import { BordersDialog, FontDialog, NumberingDialog, ParagraphDialog, StyleDialog, TabsDialog } from './FormatDialogs'
-import { PageSetupDialog, PropertiesDialog, SettingsDialog, WatermarkDialog, WordCountDialog, ZoomDialog } from './DocumentDialogs'
-import { BookmarkDialog, CaptionDialog, ChartDialog, DateTimeDialog, EquationDialog, FieldDialog, InsertTableDialog, LinkDialog, SymbolDialog, TablePropertiesDialog, TextToTableDialog, TocDialog } from './InsertDialogs'
-import { FindDialog } from './FindDialog'
-import { ColumnsDialog, LineNumbersDialog } from './LayoutDialogs'
-import { SortDialog } from './SortDialog'
-import { PasteSpecialDialog } from './PasteSpecialDialog'
-import { PictureLayoutDialog } from './PictureDialogs'
-import { CrossReferenceDialog } from './CrossReferenceDialog'
 import { ShapesPopup } from '@renderer/toolbar/galleries'
 import { MOTION, usePresentValue } from '@renderer/motion/presence'
+
+/** A dialog from a lazily loaded module: nothing (then a loading box) until the chunk arrives. */
+function dialog<M, P extends object>(load: () => Promise<M>, pick: (m: M) => ComponentType<P>) {
+  return lazyComponent(load, pick, { fallback: () => <DialogLoading />, onError: () => { closeDialog(); toast('That dialog could not be opened. Please try again.') } })
+}
+const formatDialogs = () => import('./FormatDialogs')
+const documentDialogs = () => import('./DocumentDialogs')
+const insertDialogs = () => import('./InsertDialogs')
+const layoutDialogs = () => import('./LayoutDialogs')
+const FontDialog = dialog(formatDialogs, m => m.FontDialog)
+const ParagraphDialog = dialog(formatDialogs, m => m.ParagraphDialog)
+const TabsDialog = dialog(formatDialogs, m => m.TabsDialog)
+const StyleDialog = dialog(formatDialogs, m => m.StyleDialog)
+const NumberingDialog = dialog(formatDialogs, m => m.NumberingDialog)
+const BordersDialog = dialog(formatDialogs, m => m.BordersDialog)
+const PageSetupDialog = dialog(documentDialogs, m => m.PageSetupDialog)
+const PropertiesDialog = dialog(documentDialogs, m => m.PropertiesDialog)
+const SettingsDialog = dialog(documentDialogs, m => m.SettingsDialog)
+const WatermarkDialog = dialog(documentDialogs, m => m.WatermarkDialog)
+const WordCountDialog = dialog(documentDialogs, m => m.WordCountDialog)
+const ZoomDialog = dialog(documentDialogs, m => m.ZoomDialog)
+const BookmarkDialog = dialog(insertDialogs, m => m.BookmarkDialog)
+const CaptionDialog = dialog(insertDialogs, m => m.CaptionDialog)
+const ChartDialog = dialog(insertDialogs, m => m.ChartDialog)
+const DateTimeDialog = dialog(insertDialogs, m => m.DateTimeDialog)
+const EquationDialog = dialog(insertDialogs, m => m.EquationDialog)
+const FieldDialog = dialog(insertDialogs, m => m.FieldDialog)
+const InsertTableDialog = dialog(insertDialogs, m => m.InsertTableDialog)
+const LinkDialog = dialog(insertDialogs, m => m.LinkDialog)
+const SymbolDialog = dialog(insertDialogs, m => m.SymbolDialog)
+const TablePropertiesDialog = dialog(insertDialogs, m => m.TablePropertiesDialog)
+const TextToTableDialog = dialog(insertDialogs, m => m.TextToTableDialog)
+const TocDialog = dialog(insertDialogs, m => m.TocDialog)
+const FindDialog = dialog(() => import('./FindDialog'), m => m.FindDialog)
+const ColumnsDialog = dialog(layoutDialogs, m => m.ColumnsDialog)
+const LineNumbersDialog = dialog(layoutDialogs, m => m.LineNumbersDialog)
+const SortDialog = dialog(() => import('./SortDialog'), m => m.SortDialog)
+const PasteSpecialDialog = dialog(() => import('./PasteSpecialDialog'), m => m.PasteSpecialDialog)
+const PictureLayoutDialog = dialog(() => import('./PictureDialogs'), m => m.PictureLayoutDialog)
+const CrossReferenceDialog = dialog(() => import('./CrossReferenceDialog'), m => m.CrossReferenceDialog)
 
 function MessageDialog({ d }: { d: Extract<DialogState, { type: 'message' }> }): JSX.Element {
   const buttons = d.buttons ?? ['OK']
@@ -28,6 +64,14 @@ function PromptDialog({ d }: { d: Extract<DialogState, { type: 'prompt' }> }): J
   </Modal>
 }
 function ShapeDialog(): JSX.Element { return <Modal title="Insert Shape" width={300}><ShapesPopup /></Modal> }
+
+/** Nothing while a dialog chunk loads (usually a few ms); a small loading box only if it takes >150 ms. */
+export const SLOW_DIALOG_MS = 150
+function DialogLoading(): JSX.Element | null {
+  const [slow, setSlow] = useState(false)
+  useEffect(() => { const t = setTimeout(() => setSlow(true), SLOW_DIALOG_MS); return () => clearTimeout(t) }, [])
+  return slow ? <Modal title="Loading…" width={260}><p role="status" className="muted">Loading…</p></Modal> : null
+}
 
 function DialogBody({ d }: { d: DialogState }): JSX.Element | null {
   switch (d.type) {

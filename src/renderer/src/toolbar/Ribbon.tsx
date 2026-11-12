@@ -1,15 +1,15 @@
 /**
  * Word-style ribbon: File (backstage) + Home / Insert / Design / Layout / References / Review / View,
  * plus contextual Table Design / Table Layout / Picture Format tabs. Collapsible (double-click a tab,
- * Ctrl+F1). State-reflecting: re-renders on every document transaction (useDoc tick). The body is an
+ * Ctrl+F1). The ribbon itself subscribes only to the active tab and to derived primitives ("in a table",
+ * "selected object kind"); each control subscribes to the state it shows (toolbar/commandState.ts), so
+ * plain typing re-renders nothing here. The body is an
  * AdaptiveRibbon: groups compact, drop labels and collapse to fit the window instead of scrolling (as in Cellar).
  */
-import { useEffect, type JSX } from 'react'
+import { useEffect, useMemo, type JSX } from 'react'
 import { ChevronUp, ChevronDown } from 'lucide-react'
 import { useDoc } from '@renderer/state/doc'
 import { useUi, type RibbonTab } from '@renderer/state/ui'
-import { useEditorView } from '@renderer/editor/viewState'
-import { useSettings } from '@renderer/state/settings'
 import { isInTable } from '@core/commands'
 import { selectedObject } from '@renderer/commands/actions/common'
 import { run } from '@renderer/commands/registry'
@@ -23,25 +23,31 @@ import type { EditorState } from 'prosemirror-state'
 
 export const MAIN_TABS: [RibbonTab, string][] = [['home', 'Home'], ['insert', 'Insert'], ['design', 'Design'], ['layout', 'Layout'], ['references', 'References'], ['review', 'Review'], ['view', 'View']]
 
-/** Contextual tabs available for the current selection. */
-export function contextualTabs(state: EditorState): { group: string; tabs: [RibbonTab, string][] }[] {
-  const out: { group: string; tabs: [RibbonTab, string][] }[] = []
-  if (isInTable(state)) out.push({ group: 'Table Tools', tabs: [['tableDesign', 'Table Design'], ['tableLayout', 'Layout']] })
-  const obj = selectedObject(state)
-  if (obj && obj.node.type.name !== 'equation') out.push({ group: obj.node.type.name === 'image' ? 'Picture Tools' : obj.node.type.name === 'chart' ? 'Chart Tools' : 'Drawing Tools', tabs: [['pictureFormat', obj.node.type.name === 'image' ? 'Picture Format' : 'Shape Format']] })
+type ContextGroup = { group: string; tabs: [RibbonTab, string][] }
+/** Node type name of the selected image/shape/chart/equation, or null. A primitive the ribbon can subscribe to. */
+export function selectedObjectKind(state: EditorState): string | null {
+  return selectedObject(state)?.node.type.name ?? null
+}
+/** Contextual tab groups for "cursor in a table" and the selected object kind. */
+export function contextualGroups(inTable: boolean, objectKind: string | null): ContextGroup[] {
+  const out: ContextGroup[] = []
+  if (inTable) out.push({ group: 'Table Tools', tabs: [['tableDesign', 'Table Design'], ['tableLayout', 'Layout']] })
+  if (objectKind && objectKind !== 'equation') out.push({ group: objectKind === 'image' ? 'Picture Tools' : objectKind === 'chart' ? 'Chart Tools' : 'Drawing Tools', tabs: [['pictureFormat', objectKind === 'image' ? 'Picture Format' : 'Shape Format']] })
   return out
+}
+/** Contextual tabs available for the current selection. */
+export function contextualTabs(state: EditorState): ContextGroup[] {
+  return contextualGroups(isInTable(state), selectedObjectKind(state))
 }
 
 export function Ribbon(): JSX.Element {
   const tab = useUi(s => s.ribbonTab)
   const collapsed = useUi(s => s.ribbonCollapsed)
-  const state = useDoc(s => s.state)
-  useDoc(s => s.tick)
-  useUi(s => s.painter); useUi(s => s.rightPane); useUi(s => s.showNavigation); useUi(s => s.showClaude);
-  useEditorView(s => s.mode); useEditorView(s => s.showMarks); useEditorView(s => s.showRuler); useEditorView(s => s.zoom)
-  useSettings(s => s.unit)
+  // Derived primitives: moving the caret within a table, or typing, does not re-render the ribbon.
+  const inTable = useDoc(s => isInTable(s.state))
+  const objectKind = useDoc(s => selectedObjectKind(s.state))
   useEffect(() => { void useFonts.getState().load() }, [])
-  const ctx = contextualTabs(state)
+  const ctx = useMemo(() => contextualGroups(inTable, objectKind), [inTable, objectKind])
   const ctxIds = ctx.flatMap(g => g.tabs.map(t => t[0]))
   const active: RibbonTab = MAIN_TABS.some(t => t[0] === tab) || ctxIds.includes(tab) ? tab : 'home'
   const select = (id: RibbonTab) => useUi.getState().set({ ribbonTab: id, ...(collapsed ? {} : {}) })

@@ -8,6 +8,8 @@ import {
 } from 'lucide-react'
 import * as core from '@core/commands'
 import { docAttrs } from '@core/model/document'
+import { useDoc } from '@renderer/state/doc'
+import { useFormatting, useLive } from '../commandState'
 import { docState } from '@renderer/commands/focus'
 import { run, isEnabled } from '@renderer/commands/registry'
 import { RButton, RCheck, RColor, RDropdown, RSpin, RSplit, RStack } from '../controls'
@@ -24,42 +26,63 @@ import { fontStack } from '@core/model/styles'
 
 function useUnit() { return useSettings(s => s.unit) }
 
-export function DesignTab(): JSX.Element {
-  const sheet = docAttrs(docState().doc).styles
-  const normalFont = sheet.styles.find(s => s.id === 'Normal')?.run?.fontFamily ?? sheet.defaults.run.fontFamily
-  const settings = docAttrs(docState().doc).settings as unknown as Record<string, unknown>
-  return <>
-    <RGroup label="Document Formatting" icon={Palette} priority={-1} gallery className="rb-group-styles">
-      <div className="rb-gallery" role="listbox" aria-label="Style Sets">
-        <div className="rb-gallery-items">{Object.entries(STYLE_SETS).map(([k, s]) => <button key={k} type="button" role="option" aria-selected={normalFont === s.body} className={`styleset-tile ${normalFont === s.body ? 'active' : ''}`} title={s.label}
-          disabled={!isEnabled('design.styleSet', k)} onMouseDown={e => e.preventDefault()} onClick={() => run('design.styleSet', k)}>
+const STYLE_SET_KEYS = Object.keys(STYLE_SETS)
+/** Style Sets gallery: the Normal style's font marks the current set. */
+function StyleSetGallery(): JSX.Element {
+  const normalFont = useDoc(s => {
+    const sheet = docAttrs(s.state.doc).styles
+    return sheet.styles.find(x => x.id === 'Normal')?.run?.fontFamily ?? sheet.defaults.run.fontFamily
+  })
+  const enabled = useLive(() => STYLE_SET_KEYS.map(k => isEnabled('design.styleSet', k) ? '1' : '0').join(''))
+  return <div className="rb-gallery" role="listbox" aria-label="Style Sets">
+        <div className="rb-gallery-items">{Object.entries(STYLE_SETS).map(([k, s], i) => <button key={k} type="button" role="option" aria-selected={normalFont === s.body} className={`styleset-tile ${normalFont === s.body ? 'active' : ''}`} title={s.label}
+          disabled={enabled[i] !== '1'} onMouseDown={e => e.preventDefault()} onClick={() => run('design.styleSet', k)}>
           <span style={{ fontFamily: fontStack(s.heading), color: s.color, fontSize: 13 }}>Title</span>
           <span style={{ fontFamily: fontStack(s.heading), color: s.color, fontSize: 9 }}>Heading 1</span>
           <span className="styleset-lines" style={{ fontFamily: fontStack(s.body) }}>Body text lorem ipsum</span>
           <small>{s.label}</small>
         </button>)}</div>
       </div>
+}
+
+export function DesignTab(): JSX.Element {
+  // Only the colour button's initial swatch: read once, like RColor's own state.
+  const settings = docAttrs(docState().doc).settings as unknown as Record<string, unknown>
+  return <>
+    <RGroup label="Document Formatting" icon={Palette} priority={-1} gallery className="rb-group-styles">
+      <StyleSetGallery />
     </RGroup>
     <RGroup label="Spacing" icon={Rows3} compact>
       <RDropdown icon={Rows3} label="Paragraph Spacing" large items={menus.spacingPresetMenu} />
       <RDropdown icon={Palette} label="Style Sets" large items={menus.styleSetsMenu} />
     </RGroup>
     <RGroup label="Page Background" icon={Droplet} compact>
-      <RDropdown icon={Stamp} label="Watermark" large items={menus.watermarkMenu} disabled={!isEnabled('design.watermark')} />
+      <RDropdown icon={Stamp} label="Watermark" large items={menus.watermarkMenu} enabled={() => isEnabled('design.watermark')} />
       <RColor icon={Droplet} label="Page Color" command="design.pageColor" initial={(settings.pageColor as string | undefined) ?? '#FFF2CC'} noneLabel="No Color" />
     </RGroup>
   </>
 }
 
-export function LayoutTab(): JSX.Element {
+/** Indent / spacing spinners: each subscribes to its own value at the selection. */
+function ParagraphSpin(props: { kind: 'indentLeft' | 'indentRight' | 'spaceBefore' | 'spaceAfter' }): JSX.Element {
   const unit = useUnit()
-  const f = core.formattingAt(docState())
   const u = unit === 'pt' ? 'pt' : unit
+  const value = useFormatting(f => f[props.kind], 'document')
+  const inPara = useDoc(s => core.paragraphAt(s.state) !== null)
   const fmt = (pt: number) => formatLength(pt, u)
   const parse = (s: string) => parseLength(s, u)
   const fmtPt = (pt: number) => `${Math.round(pt * 10) / 10} pt`
   const parsePt = (s: string) => parseLength(s, 'pt')
-  const inPara = core.paragraphAt(docState()) !== null
+  const step = u === 'cm' ? 7.2 : 9
+  switch (props.kind) {
+    case 'indentLeft': return <RSpin icon={IndentIncrease} label="Left" value={value} step={step} format={fmt} parse={parse} min={-1584} max={1584} disabled={!inPara} onCommit={v => run('format.setIndent', { left: v })} />
+    case 'indentRight': return <RSpin icon={IndentDecrease} label="Right" value={value} step={step} format={fmt} parse={parse} min={-1584} max={1584} disabled={!inPara} onCommit={v => run('format.setIndent', { right: v })} />
+    case 'spaceBefore': return <RSpin icon={ArrowUpToLine} label="Before" value={value} step={6} format={fmtPt} parse={parsePt} min={0} max={1584} disabled={!inPara} onCommit={v => run('format.setSpacing', { before: v })} />
+    case 'spaceAfter': return <RSpin icon={ArrowDownToLine} label="After" value={value} step={6} format={fmtPt} parse={parsePt} min={0} max={1584} disabled={!inPara} onCommit={v => run('format.setSpacing', { after: v })} />
+  }
+}
+
+export function LayoutTab(): JSX.Element {
   return <>
     <RGroup label="Page Setup" icon={PanelsTopLeft} priority={-1} compact launcher="layout.pageSetup">
       <RDropdown icon={PanelsTopLeft} label="Margins" large items={menus.marginsMenu} />
@@ -75,18 +98,18 @@ export function LayoutTab(): JSX.Element {
     <RGroup label="Paragraph" icon={IndentIncrease} priority={-1} launcher="format.paragraph">
       <RStack className="rb-spin-stack">
         <div className="rb-spin-title">Indent</div>
-        <RSpin icon={IndentIncrease} label="Left" value={f.indentLeft} step={u === 'cm' ? 7.2 : 9} format={fmt} parse={parse} min={-1584} max={1584} disabled={!inPara} onCommit={v => run('format.setIndent', { left: v })} />
-        <RSpin icon={IndentDecrease} label="Right" value={f.indentRight} step={u === 'cm' ? 7.2 : 9} format={fmt} parse={parse} min={-1584} max={1584} disabled={!inPara} onCommit={v => run('format.setIndent', { right: v })} />
+        <ParagraphSpin kind="indentLeft" />
+        <ParagraphSpin kind="indentRight" />
       </RStack>
       <RStack className="rb-spin-stack">
         <div className="rb-spin-title">Spacing</div>
-        <RSpin icon={ArrowUpToLine} label="Before" value={f.spaceBefore} step={6} format={fmtPt} parse={parsePt} min={0} max={1584} disabled={!inPara} onCommit={v => run('format.setSpacing', { before: v })} />
-        <RSpin icon={ArrowDownToLine} label="After" value={f.spaceAfter} step={6} format={fmtPt} parse={parsePt} min={0} max={1584} disabled={!inPara} onCommit={v => run('format.setSpacing', { after: v })} />
+        <ParagraphSpin kind="spaceBefore" />
+        <ParagraphSpin kind="spaceAfter" />
       </RStack>
     </RGroup>
     <RGroup label="Arrange" icon={BringToFront} compact>
-      <RDropdown icon={MoveHorizontal} label="Position" large items={menus.positionMenu} disabled={!isEnabled('picture.positionPreset', 'inline') && !isEnabled('picture.align', 'left')} />
-      <RDropdown icon={WrapText} label="Wrap Text" large items={menus.wrapMenu} disabled={!isEnabled('picture.wrap', 'inline')} />
+      <RDropdown icon={MoveHorizontal} label="Position" large items={menus.positionMenu} enabled={() => isEnabled('picture.positionPreset', 'inline') || isEnabled('picture.align', 'left')} />
+      <RDropdown icon={WrapText} label="Wrap Text" large items={menus.wrapMenu} enabled={() => isEnabled('picture.wrap', 'inline')} />
       <RStack>
         <RButton icon={BringToFront} label="Bring Forward" command="picture.order" arg="front" showLabel />
         <RButton icon={SendToBack} label="Send Backward" command="picture.order" arg="back" showLabel />

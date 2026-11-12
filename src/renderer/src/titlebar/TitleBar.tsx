@@ -5,10 +5,11 @@ import { ClaudeLogo } from '@renderer/claude/ClaudeLogo'
 import { documentTitle, useDoc } from '@renderer/state/doc'
 import { isMac, openMenuAt, shortcutLabel, useUi, type MenuItem } from '@renderer/state/ui'
 import { DEFAULT_QAT, useSettings } from '@renderer/state/settings'
-import { getCommand, isEnabled, run } from '@renderer/commands/registry'
+import { getCommand, run } from '@renderer/commands/registry'
 import { focusEditor } from '@renderer/commands/focus'
 import { fileCommand } from '@renderer/util/native'
 import { tip } from '@renderer/toolbar/controls'
+import { useCommandEnabled } from '@renderer/toolbar/commandState'
 
 type Icon = ComponentType<{ size?: number; strokeWidth?: number }>
 /** Commands available in the Quick Access Toolbar. file.* ids go to the IO handler. */
@@ -38,22 +39,24 @@ function customizeMenu(): MenuItem[] {
     { label: useUi.getState().ribbonCollapsed ? 'Show the Ribbon' : 'Collapse the Ribbon', command: 'view.toggleRibbon' }]
 }
 
+/** One Quick Access Toolbar button; subscribes to its command's availability only. */
+function QatButton({ id }: { id: string }): JSX.Element {
+  const it = QAT_ITEMS[id]
+  const enabled = useCommandEnabled(id.startsWith('file.') ? undefined : id)
+  const label = id === 'edit.undo' ? (enabled ? 'Undo' : "Can't Undo") : id === 'edit.redo' ? (enabled ? 'Redo' : "Can't Redo") : it.label
+  return <button type="button" className="icon-btn" aria-label={label} title={getCommand(id) ? tip(label, id) : it.shortcut ? `${label} (${shortcutLabel(it.shortcut)})` : label} disabled={!enabled}
+    onMouseDown={e => e.preventDefault()} onClick={() => runQat(id)}><it.icon size={15} strokeWidth={1.75} /></button>
+}
+
 export function TitleBar(): JSX.Element {
   const title = useDoc(s => documentTitle(s))
   const dirty = useDoc(s => s.dirty)
-  useDoc(s => s.tick)
   const qat = useSettings(s => s.qat)
   const showClaude = useUi(s => s.showClaude)
   const more = useRef<HTMLButtonElement>(null)
   return <header className={`titlebar ${isMac() ? 'mac' : ''}`}>
     <div className="qat" role="toolbar" aria-label="Quick Access Toolbar">
-      {qat.filter(id => QAT_ITEMS[id]).map(id => {
-        const it = QAT_ITEMS[id]
-        const enabled = id.startsWith('file.') || isEnabled(id)
-        const label = id === 'edit.undo' ? (enabled ? 'Undo' : "Can't Undo") : id === 'edit.redo' ? (enabled ? 'Redo' : "Can't Redo") : it.label
-        return <button key={id} type="button" className="icon-btn" aria-label={label} title={getCommand(id) ? tip(label, id) : it.shortcut ? `${label} (${shortcutLabel(it.shortcut)})` : label} disabled={!enabled}
-          onMouseDown={e => e.preventDefault()} onClick={() => runQat(id)}><it.icon size={15} strokeWidth={1.75} /></button>
-      })}
+      {qat.filter(id => QAT_ITEMS[id]).map(id => <QatButton key={id} id={id} />)}
       <button ref={more} type="button" className="icon-btn qat-more" aria-label="Customize Quick Access Toolbar" title="Customize Quick Access Toolbar" onMouseDown={e => e.preventDefault()} onClick={() => openMenuAt(more.current!, customizeMenu())}><ChevronDown size={12} /></button>
     </div>
     <div className="titlebar-name" title={title}>{title}{dirty ? ' •' : ''}<span className="titlebar-app"> — Quill</span></div>

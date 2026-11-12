@@ -2,7 +2,7 @@
  * Ribbon galleries: Styles (live previews), bullets / numbering / multilevel libraries, table grid
  * picker, table styles, shapes. Pure helpers (previews, list definitions) are exported for tests.
  */
-import { useLayoutEffect, useRef, useState, type CSSProperties, type JSX } from 'react'
+import { useLayoutEffect, useMemo, useRef, useState, type CSSProperties, type JSX } from 'react'
 import { ChevronDown, ChevronUp, Pilcrow } from 'lucide-react'
 import * as core from '@core/commands'
 import { docAttrs } from '@core/model/document'
@@ -12,6 +12,7 @@ import { can, docState, editingState, exec, focusEditor } from '@renderer/comman
 import { isEnabled, run } from '@renderer/commands/registry'
 import { closePopup, openPopupAt, useUi } from '@renderer/state/ui'
 import { useDoc } from '@renderer/state/doc'
+import { stableDocAttrs, useFormatting, useLive } from './commandState'
 
 // ---------------------------------------------------------------------------
 // Styles
@@ -51,11 +52,10 @@ function StyleTile({ s, sheet, current }: { s: StyleDef; sheet: StyleSheet; curr
 }
 
 export function StyleGallery(): JSX.Element {
-  useDoc(s => s.tick)
-  const state = docState()
-  const sheet = docAttrs(state.doc).styles
-  const f = core.formattingAt(state)
-  const { styles, current } = galleryState(sheet, f.styleId, f.charStyleId)
+  // The style sheet is a document attribute (same object until styles change); the current style is a string.
+  const sheet = useDoc(s => stableDocAttrs(s.state.doc).styles)
+  const current = useFormatting(f => f.charStyleId ?? f.styleId, 'document')
+  const styles = useMemo(() => quickStyles(sheet), [sheet])
   // Every tile is rendered in a one-row-high wrapping grid; the adaptive ribbon sets how many columns show
   // (CSS --gallery-cols per reduction), and the arrows page by whole rows, so paging works at any width.
   const items = useRef<HTMLDivElement>(null)
@@ -220,12 +220,13 @@ export function TableStyleThumb({ sheet, style }: { sheet: StyleSheet; style: St
 }
 
 export function TableStylesGallery(): JSX.Element {
-  useDoc(s => s.tick)
-  const state = docState()
-  const sheet = docAttrs(state.doc).styles
-  const current = core.ancestorOfType(state, 'table')?.node.attrs.styleId as string | undefined
+  const sheet = useDoc(s => stableDocAttrs(s.state.doc).styles)
+  const current = useDoc(s => core.ancestorOfType(s.state, 'table')?.node.attrs.styleId as string | undefined)
+  const list = useMemo(() => tableStyles(sheet), [sheet])
+  // One primitive for all tiles' availability ('1' = enabled), so typing in a cell renders nothing.
+  const enabled = useLive(() => tableStyles(docAttrs(docState().doc).styles).map(s => isEnabled('table.style', s.id) ? '1' : '0').join(''))
   return <div className="rb-gallery ts-gallery" role="listbox" aria-label="Table Styles">
-    <div className="rb-gallery-items">{tableStyles(sheet).map(s => <button type="button" key={s.id} role="option" aria-selected={s.id === current} className={`ts-tile ${s.id === current ? 'active' : ''}`} title={s.name} disabled={!isEnabled('table.style', s.id)} onMouseDown={e => e.preventDefault()} onClick={() => run('table.style', s.id)}><TableStyleThumb sheet={sheet} style={s} /></button>)}</div>
+    <div className="rb-gallery-items">{list.map((s, i) => <button type="button" key={s.id} role="option" aria-selected={s.id === current} className={`ts-tile ${s.id === current ? 'active' : ''}`} title={s.name} disabled={enabled[i] !== '1'} onMouseDown={e => e.preventDefault()} onClick={() => run('table.style', s.id)}><TableStyleThumb sheet={sheet} style={s} /></button>)}</div>
   </div>
 }
 

@@ -2,16 +2,47 @@
  * DOM renderers for inline objects, shared by node views (live editor) and the static renderer
  * (headers, footers, footnote areas). Only touch the DOM when called.
  */
-import katex from 'katex'
+import type Katex from 'katex'
 import { chartSvg, contrastText, shapeSvg, type ChartAttrs, type ShapeAttrs } from './layout/chart'
+import { requestRelayout } from './events'
 
 const PX = 96 / 72
 /** OMML skewed / linear fractions imported from DOCX. */
 export const KATEX_MACROS: Record<string, string> = { '\\sfrac': '{#1}/{#2}', '\\lfrac': '{#1}/{#2}' }
 
+// KaTeX (~0.5 MB + CSS) is a lazy chunk: most documents have no equations, so it is fetched the first
+// time one is rendered. Until then the equation shows its LaTeX source and re-renders once loaded.
+let katex: typeof Katex | null = null
+let katexLoad: Promise<typeof Katex> | null = null
+const pendingEquations = new Map<HTMLElement, [latex: string, display: boolean]>()
+export function loadKatex(): Promise<typeof Katex> {
+  katexLoad ??= import('./katexChunk').then(m => {
+    katex = m.default
+    const pending = [...pendingEquations]
+    pendingEquations.clear()
+    for (const [el, [latex, display]] of pending) { el.textContent = ''; renderEquation(el, latex, display) }
+    if (pending.length) requestRelayout()
+    return m.default
+  })
+  return katexLoad
+}
+/** Resolves when every equation rendered so far shows typeset maths (print / PDF wait for this). */
+export function whenEquationsReady(): Promise<void> {
+  return pendingEquations.size ? loadKatex().then(() => undefined, () => undefined) : Promise.resolve()
+}
+
 export function renderEquation(el: HTMLElement, latex: string, display: boolean): void {
   el.classList.add('q-equation')
   el.classList.toggle('q-equation-display', display)
+  if (!katex) {
+    el.textContent = latex
+    el.classList.add('q-equation-loading')
+    pendingEquations.set(el, [latex, display])
+    loadKatex().catch(() => { pendingEquations.clear() })
+    return
+  }
+  pendingEquations.delete(el)
+  el.classList.remove('q-equation-loading')
   try {
     katex.render(latex || '\\square', el, { macros: { ...KATEX_MACROS }, throwOnError: false, displayMode: display, output: 'htmlAndMathml', strict: 'ignore' })
   } catch {

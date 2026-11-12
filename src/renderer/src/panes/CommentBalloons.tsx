@@ -15,6 +15,7 @@ import { authorName } from '@renderer/state/settings'
 import { exec } from '@renderer/commands/focus'
 import { readOnly, selectRange } from '@renderer/commands/actions/common'
 import { CommentBody, Composer } from './RightPanes'
+import { commentThreads, threadAt } from './commentThreads'
 
 export interface BalloonInput { id: string; anchor: number; height: number }
 /**
@@ -51,7 +52,9 @@ export function balloonsVisible(mode: string, markup: string, count: number, rig
 }
 
 export function CommentBalloons(): JSX.Element | null {
-  const doc = useDoc(s => s.state.doc)
+  // Thread list and the thread under the cursor, both stable across keystrokes that don't affect them.
+  const allThreads = useDoc(s => commentThreads(s.state.doc))
+  const cursorThread = useDoc(s => threadAt(commentThreads(s.state.doc), s.state.selection.from, t => !t.def.resolved))
   const view = useDoc(s => s.view)
   const layout = useDoc(s => s.layout)
   const mode = useEditorView(s => s.mode)
@@ -60,8 +63,7 @@ export function CommentBalloons(): JSX.Element | null {
   const rightPane = useUi(s => s.rightPane)
   const enabled = useUi(s => s.commentBalloons)
   const activeId = useUi(s => s.activeComment)
-  const sel = useDoc(s => s.state.selection)
-  const threads = useMemo(() => core.listComments(doc).filter(t => !t.def.resolved || t.def.id === activeId), [doc, activeId])
+  const threads = useMemo(() => allThreads.filter(t => !t.def.resolved || t.def.id === activeId), [allThreads, activeId])
   const [roomy, setRoomy] = useState(true)
   // Give the page the space on narrow workspaces (e.g. with the Claude panel open).
   useEffect(() => {
@@ -76,7 +78,6 @@ export function CommentBalloons(): JSX.Element | null {
   const [anchors, setAnchors] = useState<Map<string, number>>(new Map())
   const [heights, setHeights] = useState<Map<string, number>>(new Map())
   const [replyTo, setReplyTo] = useState<string | null>(null)
-  const cursorThread = threads.find(t => sel.from >= t.from && sel.from <= t.to)?.def.id ?? null
   const active = activeId ?? cursorThread
 
   // Anchor tops (column coordinates) from the live view; recomputed on scroll, resize, zoom, edits, relayout.
@@ -98,7 +99,10 @@ export function CommentBalloons(): JSX.Element | null {
     measure()
     window.addEventListener('scroll', schedule, true)
     window.addEventListener('resize', schedule)
-    return () => { window.removeEventListener('scroll', schedule, true); window.removeEventListener('resize', schedule); if (raf) cancelAnimationFrame(raf) }
+    // Edits can move anchors without changing any thread (e.g. a larger font earlier on the page): re-measure
+    // after each document change; setAnchors keeps the old map (no render) when nothing moved.
+    const unsubscribe = useDoc.subscribe((st, prev) => { if (st.state.doc !== prev.state.doc) schedule() })
+    return () => { unsubscribe(); window.removeEventListener('scroll', schedule, true); window.removeEventListener('resize', schedule); if (raf) cancelAnimationFrame(raf) }
   }, [show, view, threads, layout, zoom])
 
   // Balloon heights for stacking.

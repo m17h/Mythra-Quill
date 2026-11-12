@@ -63,7 +63,7 @@ export interface MenuItem {
 
 /** Viewport rect of the control a menu/popup belongs to (used to flip above it when there is no room below). */
 export interface AnchorRect { left: number; top: number; right: number; bottom: number }
-export interface MenuState { x: number; y: number; items: MenuItem[]; minWidth?: number; anchor?: AnchorRect }
+export interface MenuState { x: number; y: number; items: MenuItem[]; minWidth?: number; anchor?: AnchorRect; /** The button that opened it (ribbon/QAT dropdowns): clicking it again closes the menu. */ opener?: Element }
 
 /** Custom popup (gallery, palette, grid picker) anchored under a ribbon control. */
 export interface PopupState { x: number; y: number; id: string; render: () => unknown; anchor?: AnchorRect }
@@ -135,13 +135,14 @@ export function toast(message: string, ms = 3500): void {
 }
 
 /** Open a menu below an element (ribbon dropdowns). */
-export function openMenu(x: number, y: number, items: MenuItem[], minWidth?: number, anchor?: AnchorRect): void {
-  useUi.getState().set({ menu: { x, y, items, minWidth, anchor }, popup: null })
+export function openMenu(x: number, y: number, items: MenuItem[], minWidth?: number, anchor?: AnchorRect, opener?: Element): void {
+  if (opener && useUi.getState().menu?.opener === opener) { useUi.getState().set({ menu: null }); return }
+  useUi.getState().set({ menu: { x, y, items, minWidth, anchor, opener }, popup: null })
 }
 const rectOf = (el: Element): AnchorRect => { const r = el.getBoundingClientRect(); return { left: r.left, top: r.top, right: r.right, bottom: r.bottom } }
 export function openMenuAt(el: Element, items: MenuItem[]): void {
   const r = rectOf(el)
-  openMenu(r.left, r.bottom + 2, items, undefined, r)
+  openMenu(r.left, r.bottom + 2, items, undefined, r, el)
 }
 export function openPopupAt(el: Element, id: string, render: () => unknown): void {
   const r = rectOf(el)

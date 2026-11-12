@@ -5,13 +5,14 @@ import { docAttrs, documentStats } from '@core/model/document'
 import { documentTitle, useDoc } from '@renderer/state/doc'
 import { useUi, type BackstagePage, toast } from '@renderer/state/ui'
 import { fileCommand } from '@renderer/util/native'
-import { exec, focusEditorSoon } from '@renderer/commands/focus'
+import { exec, focusEditor, focusEditorSoon } from '@renderer/commands/focus'
 import * as core from '@core/commands'
 import { run } from '@renderer/commands/registry'
 import { SettingsForm } from '@renderer/dialogs/DocumentDialogs'
 import { TEMPLATES } from './templates'
 import { useSettings } from '@renderer/state/settings'
 import { MOTION, motionState, usePresentValue } from '@renderer/motion/presence'
+import { useClosingSurface } from '@renderer/motion/surface'
 import './backstage.css'
 
 const close = () => { useUi.getState().set({ backstage: null }); focusEditorSoon() }
@@ -133,6 +134,8 @@ export function Backstage(): JSX.Element | null {
   const current = useUi(s => s.backstage)
   // Stays on screen while the rail slides out and the page fades (backstage.css).
   const { value: page, closing } = usePresentValue(current, MOTION.base)
+  // Inert while closing; focus that was inside goes back to where it came from (else the document).
+  const surface = useClosingSurface<HTMLDivElement>(!!current, closing, focusEditor)
   const title = useDoc(s => documentTitle(s))
   useEffect(() => {
     if (!current) return
@@ -142,7 +145,7 @@ export function Backstage(): JSX.Element | null {
     return () => window.removeEventListener('keydown', onKey)
   }, [current])
   if (!page) return null
-  return <div className="backstage" data-state={motionState(closing)} inert={closing} role="dialog" aria-modal="true" aria-label={`File — ${title}`}>
+  return <div {...surface} className="backstage" data-state={motionState(closing)} role="dialog" aria-modal="true" aria-label={`File — ${title}`}>
     <nav className="bs-nav">
       <button type="button" className="bs-back" aria-label="Back to document" onClick={close}><ArrowLeft size={18} /></button>
       {NAV.map(([id, label, I]) => <button type="button" key={id} className={page === id ? 'active' : ''} aria-current={page === id ? 'page' : undefined}
