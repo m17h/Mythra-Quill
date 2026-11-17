@@ -123,7 +123,7 @@ function OptionsPage(): JSX.Element {
   return <div className="bs-page"><h1>Options</h1>
     <SettingsForm />
     <fieldset className="box bs-options"><legend>Motion</legend>
-      <Toggle label="Reduce animations" hint="Open and close menus, dialogs and panels instantly. Quill also follows your system's reduced-motion setting." checked={reduceMotion} onChange={v => useSettings.getState().update({ reduceMotion: v })} />
+      <Toggle label="Reduce animations" hint="Open and close menus, dialogs and panels instantly. Mythra Quill also follows your system's reduced-motion setting." checked={reduceMotion} onChange={v => useSettings.getState().update({ reduceMotion: v })} />
     </fieldset>
   </div>
 }

@@ -23,7 +23,7 @@ export function useFileCommands(): void {
     const api = window.api
     if (!api?.files || !api?.app) return
     let disposed = false, queue = Promise.resolve(), saving: Promise<boolean> | null = null, recovering = false
-    const report = (error: unknown) => { console.error('Quill file operation:', error); void api.app.showError(error instanceof Error ? error.message : String(error)).catch(() => {}) }
+    const report = (error: unknown) => { console.error('Mythra Quill file operation:', error); void api.app.showError(error instanceof Error ? error.message : String(error)).catch(() => {}) }
     const syncTitle = () => { const s = useDoc.getState(); api.app.setTitle({ path: s.filePath, dirty: s.dirty, title: documentTitle(s) }) }
     const save = (saveAs = false): Promise<boolean> => {
       if (saving) return saving
@@ -34,7 +34,7 @@ export function useFileCommands(): void {
         if (saveAs || !path) path = await api.files.saveAsDialog(initial.filePath ?? undefined) ?? undefined
         if (!path || disposed || useDoc.getState().generation !== generation) return false
         const before = useDoc.getState(), metadata = before.state.doc.attrs.metadata ?? {}
-        before.dispatch(before.state.tr.setDocAttribute('metadata', { ...metadata, modified: new Date().toISOString(), lastModifiedBy: metadata.author || metadata.lastModifiedBy || 'Quill', revision: (Number(metadata.revision) || 0) + 1 }).setMeta('addToHistory', false).setMeta('quill:origin', 'system'))
+        before.dispatch(before.state.tr.setDocAttribute('metadata', { ...metadata, modified: new Date().toISOString(), lastModifiedBy: metadata.author || metadata.lastModifiedBy || 'Mythra Quill', revision: (Number(metadata.revision) || 0) + 1 }).setMeta('addToHistory', false).setMeta('quill:origin', 'system'))
         const snapshot = useDoc.getState(), version = snapshot.version
         const saved = await api.files.save(await exportDocx(snapshot.state.doc), path)
         if (!saved || disposed) return false

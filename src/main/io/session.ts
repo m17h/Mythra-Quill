@@ -93,7 +93,7 @@ async function checkDiscard(win: BrowserWindow): Promise<boolean> {
   if (!state.ready && !state.dirty) return true
   const answer = await askRenderer(win, 'query')
   if (!answer) {
-    await dialog.showMessageBox(win, { type: 'warning', message: 'Quill could not check for unsaved changes.', detail: 'Please wait for the document to respond, then try again.', buttons: ['Keep Open'] })
+    await dialog.showMessageBox(win, { type: 'warning', message: 'Mythra Quill could not check for unsaved changes.', detail: 'Please wait for the document to respond, then try again.', buttons: ['Keep Open'] })
     return false
   }
   if (!answer.dirty) return true
@@ -112,7 +112,7 @@ export function registerFileIpc(createWindow: () => BrowserWindow): void {
     if (!value.dirty && state.dirty) void clearRecovery(win.id)
     state.path = typeof value.path === 'string' ? value.path : null; state.dirty = value.dirty; state.title = typeof value.title === 'string' ? value.title.slice(0, 200) : undefined
     const title = state.path ? basename(state.path) : (state.title ?? 'Document1')
-    win.setTitle(`${state.dirty ? '● ' : ''}${title} — Quill`)
+    win.setTitle(`${state.dirty ? '● ' : ''}${title} — Mythra Quill`)
     if (process.platform === 'darwin') { win.setDocumentEdited(state.dirty); win.setRepresentedFilename(state.path ?? '') }
   })
   ipcMain.on('app:files-ready', event => {
@@ -230,7 +230,7 @@ export async function findRecoveries(): Promise<string[]> {
     try { await rename(path, target); paths.push(target) } catch { /* inaccessible snapshot */ }
   }
   if (!paths.length) return []
-  const { response } = await dialog.showMessageBox({ type: 'question', message: 'Restore recovered documents?', detail: `Quill found ${paths.length} document recovery file(s) from an interrupted session. Restored documents open as unsaved copies.`, buttons: ['Restore', 'Keep for Later', 'Discard'], defaultId: 0, cancelId: 1 })
+  const { response } = await dialog.showMessageBox({ type: 'question', message: 'Restore recovered documents?', detail: `Mythra Quill found ${paths.length} document recovery file(s) from an interrupted session. Restored documents open as unsaved copies.`, buttons: ['Restore', 'Keep for Later', 'Discard'], defaultId: 0, cancelId: 1 })
   if (response === 2) { await Promise.all(paths.map(p => unlink(p).catch(() => {}))); return [] }
   return response === 0 ? paths : []
 }

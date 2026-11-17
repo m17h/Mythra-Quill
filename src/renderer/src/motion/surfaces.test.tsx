@@ -119,7 +119,7 @@ describe('backstage', () => {
     expect(bs.dataset.state).toBe('open')
     expect(bs.querySelector('.bs-page-wrap')).toBeTruthy()
     const toggle = [...bs.querySelectorAll('label.bs-option')].find(l => l.textContent?.includes('Reduce animations'))!
-    expect(toggle.textContent).toContain('Quill also follows your system')
+    expect(toggle.textContent).toContain('Mythra Quill also follows your system')
     const box = toggle.querySelector('input')!
     expect(box.checked).toBe(false)
     act(() => useUi.getState().set({ backstage: null }))

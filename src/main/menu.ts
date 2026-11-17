@@ -66,7 +66,7 @@ export function installMenu(createWindow: () => BrowserWindow): void {
     { label: 'Review', submenu: items('review.spelling', 'review.wordCount', '-', 'review.trackChanges', 'review.acceptChange', 'review.rejectChange', 'review.acceptAll', 'review.rejectAll', 'review.previousChange', 'review.nextChange', '-', 'insert.comment', 'review.previousComment', 'review.nextComment', '-', 'references.updateToc', 'references.updateFields') },
     { label: 'Claude', submenu: items('claude.focus', 'claude.newChat', 'view.toggleClaude') },
     { label: 'Window', submenu: [{ role: 'minimize' }, { role: 'zoom' }, ...(mac ? [sep, { role: 'front' as const }] : []), { label: 'New Window', click: () => createWindow() }] },
-    { label: 'Help', submenu: [{ label: 'Word Processing Help', click: () => { void shell.openExternal('https://support.microsoft.com/word') } }, { label: 'About Quill', click: () => app.showAboutPanel() }] }
+    { label: 'Help', submenu: [{ label: 'Word Processing Help', click: () => { void shell.openExternal('https://support.microsoft.com/word') } }, { label: 'About Mythra Quill', click: () => app.showAboutPanel() }] }
   )
   Menu.setApplicationMenu(Menu.buildFromTemplate(template))
 }

@@ -1,5 +1,5 @@
-appId: com.morgangermani.quill
-productName: Quill
+appId: com.morgangermani.mythra.quill
+productName: Mythra Quill
 directories:
   buildResources: build
   output: dist
@@ -47,8 +47,8 @@ mac:
   entitlements: build/entitlements.mac.plist
   entitlementsInherit: build/entitlements.mac.inherit.plist
   extendInfo:
-    NSDocumentsFolderUsageDescription: Quill opens and saves your documents.
-    NSDownloadsFolderUsageDescription: Quill opens documents you download.
-    NSDesktopFolderUsageDescription: Quill opens and saves documents on your Desktop.
+    NSDocumentsFolderUsageDescription: Mythra Quill opens and saves your documents.
+    NSDownloadsFolderUsageDescription: Mythra Quill opens documents you download.
+    NSDesktopFolderUsageDescription: Mythra Quill opens and saves documents on your Desktop.
 dmg:
-  title: Quill
+  title: Mythra Quill

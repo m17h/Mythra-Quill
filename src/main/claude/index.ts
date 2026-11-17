@@ -23,7 +23,7 @@ async function history(): Promise<SessionSummary[]> {
   mkdirSync(sessionDirectory(), { recursive: true })
   return (await listSessions({ dir: sessionDirectory(), limit: 100, includeWorktrees: false })).map(s => ({ id: s.sessionId, title: s.summary.replace(/<quill_live_context[\s\S]*?<\/quill_live_context>\s*/, '').slice(0, 120) || 'Document chat', updatedAt: s.lastModified }))
 }
-async function validateSession(id: string): Promise<void> { if (!(await history()).some(s => s.id === id)) throw new Error('Session not found in Quill history.') }
+async function validateSession(id: string): Promise<void> { if (!(await history()).some(s => s.id === id)) throw new Error('Session not found in Mythra Quill history.') }
 
 /** Per-WebContents sessions: no global BrowserWindow, no cross-window tool replies. */
 export function registerClaudeIpc(): void {
@@ -45,7 +45,7 @@ export function registerClaudeIpc(): void {
     try {
       const { path: cliPath, source: cliSource } = findCli(getSettings().cliPath)
       const base = { cliPath, cliSource, secureStorage }
-      if (getApiKey()) return { ...base, ready: true, auth: 'api-key', message: 'Using the Anthropic API key you added in Quill settings.' } satisfies ClaudeStatus
+      if (getApiKey()) return { ...base, ready: true, auth: 'api-key', message: 'Using the Anthropic API key you added in Mythra Quill settings.' } satisfies ClaudeStatus
       if (process.env.CLAUDE_CODE_USE_BEDROCK === '1' || process.env.CLAUDE_CODE_USE_VERTEX === '1') return { ...base, ready: true, auth: 'api-key', message: 'Using the cloud provider configured for Claude Code.' } satisfies ClaudeStatus
       const login = await probeLogin(cliPath)
       if (login.loggedIn) return { ...base, ready: true, auth: 'claude-code', authMethod: login.method, message: login.method === 'claude.ai' ? 'Signed in to Claude Code with your Claude account.' : 'Signed in to Claude Code.' } satisfies ClaudeStatus

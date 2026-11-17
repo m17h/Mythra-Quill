@@ -1,0 +1,32 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="131 141 960 960" role="img" aria-labelledby="mq-title">
+  <title id="mq-title">Mythra Quill</title>
+  <defs>
+    <linearGradient id="mq-left" gradientUnits="userSpaceOnUse" x1="210" y1="190" x2="560" y2="980"><stop offset="0" stop-color="#40fcfb"/><stop offset=".33" stop-color="#1ee6f6"/><stop offset=".6" stop-color="#0fbcf5"/><stop offset=".85" stop-color="#02a6ee"/><stop offset="1" stop-color="#029fec"/></linearGradient>
+    <linearGradient id="mq-right" gradientUnits="userSpaceOnUse" x1="860" y1="470" x2="1020" y2="800"><stop offset="0" stop-color="#12dafb"/><stop offset=".5" stop-color="#05c4f9"/><stop offset="1" stop-color="#009cf4"/></linearGradient>
+    <linearGradient id="mq-band" gradientUnits="userSpaceOnUse" x1="856" y1="272" x2="880" y2="460"><stop offset="0" stop-color="#1b7cfc"/><stop offset=".3" stop-color="#0d5ff2"/><stop offset="1" stop-color="#0b49e4"/></linearGradient>
+    <linearGradient id="mq-doc" gradientUnits="userSpaceOnUse" x1="520" y1="560" x2="720" y2="1020"><stop offset="0" stop-color="#0a80f0"/><stop offset=".45" stop-color="#0866ec"/><stop offset="1" stop-color="#0a43ee"/></linearGradient>
+    <linearGradient id="mq-fold" gradientUnits="userSpaceOnUse" x1="690" y1="660" x2="735" y2="612"><stop offset="0" stop-color="#ffffff"/><stop offset="1" stop-color="#b8cdfc"/></linearGradient>
+    <linearGradient id="mq-line" gradientUnits="userSpaceOnUse" x1="543" y1="0" x2="720" y2="0"><stop offset="0" stop-color="#ffffff"/><stop offset="1" stop-color="#e2eafe"/></linearGradient>
+    <linearGradient id="mq-nib" gradientUnits="userSpaceOnUse" x1="580" y1="840" x2="680" y2="960"><stop offset="0" stop-color="#ffffff"/><stop offset="1" stop-color="#dfe8fe"/></linearGradient>
+    <clipPath id="mq-clip-left"><path d="M254.2 186.9L751.3 478.9A34 34 0 0 1 752.4 536.9L634.3 612.6A10 10 0 0 1 623.7 612.7L411.6 482.6A6 6 0 0 0 402.5 487.7L402.5 880.8A30 30 0 0 1 357.1 906.6L211.7 820A24 24 0 0 1 200 799.4L200 217.9A36 36 0 0 1 254.2 186.9Z"/></clipPath><clipPath id="mq-clip-right"><path d="M865.7 467.7L1015.8 370A4 4 0 0 1 1022 373.4L1022 781.1A14 14 0 0 1 1015.3 793.1L864.3 885A14 14 0 0 1 843 873.1L843 509.6A50 50 0 0 1 865.7 467.7Z"/></clipPath><clipPath id="mq-clip-band"><path d="M630 406L844.8 276.7A22 22 0 0 1 867.3 276.6L1012.5 362A6 6 0 0 1 1012.7 372.3L747.2 540.6A3 3 0 0 1 743.3 540L630 406Z"/></clipPath>
+    <mask id="mq-mask-left" maskUnits="userSpaceOnUse" x="0" y="0" width="1254" height="1254"><path d="M205 150L860 520L760 560L215 240Z" fill="#fff"/></mask>
+    <mask id="mq-mask-right" maskUnits="userSpaceOnUse" x="0" y="0" width="1254" height="1254"><path d="M830 455L1035 340L1035 378L850 500Z" fill="#fff"/></mask>
+    <mask id="mq-mask-band" maskUnits="userSpaceOnUse" x="0" y="0" width="1254" height="1254"><path d="M590 240H1045V345L885 448H590Z" fill="#fff"/></mask>
+    <filter id="mq-shadow" x="-10%" y="-10%" width="120%" height="125%" color-interpolation-filters="sRGB"><feDropShadow dx="0" dy="10" stdDeviation="14" flood-color="#1668e8" flood-opacity=".22"/></filter>
+  </defs>
+  
+  <g filter="url(#mq-shadow)">
+    <path d="M630 406L844.8 276.7A22 22 0 0 1 867.3 276.6L1012.5 362A6 6 0 0 1 1012.7 372.3L747.2 540.6A3 3 0 0 1 743.3 540L630 406Z" fill="url(#mq-band)"/>
+    <path d="M630 406L844.8 276.7A22 22 0 0 1 867.3 276.6L1012.5 362A6 6 0 0 1 1012.7 372.3L747.2 540.6A3 3 0 0 1 743.3 540L630 406Z" fill="none" stroke="#4a9bff" stroke-opacity=".75" stroke-width="7" clip-path="url(#mq-clip-band)" mask="url(#mq-mask-band)"/>
+    <path d="M498 500L683 500L683 586L763 666L762.5 910A14 14 0 0 1 755.6 922.1L536.6 1051.5A25 25 0 0 1 498.9 1030L498 500Z" fill="url(#mq-doc)"/>
+    <path d="M683 586L763 666L706 664Q686 662 683 644Z" fill="url(#mq-fold)"/>
+    <g fill="url(#mq-line)"><rect x="543" y="661.5" width="119" height="21" rx="10.5"/><rect x="543" y="707.5" width="176" height="21" rx="10.5"/><rect x="543" y="753.5" width="108" height="21" rx="10.5"/></g>
+    <path d="M680 787Q611 821 562 877Q555 885 558 893Q578 940 586 996C612 972 650 940 668 921Q676 912 677 898C678 860 675 820 680 787Z" fill="url(#mq-nib)"/>
+    <path d="M615 896L585.6 998" stroke="#0a4ae6" stroke-width="8"/>
+    <circle cx="615" cy="896" r="13.5" fill="#0a4ae6"/>
+    <path d="M254.2 186.9L751.3 478.9A34 34 0 0 1 752.4 536.9L634.3 612.6A10 10 0 0 1 623.7 612.7L411.6 482.6A6 6 0 0 0 402.5 487.7L402.5 880.8A30 30 0 0 1 357.1 906.6L211.7 820A24 24 0 0 1 200 799.4L200 217.9A36 36 0 0 1 254.2 186.9Z" fill="url(#mq-left)"/>
+    <path d="M254.2 186.9L751.3 478.9A34 34 0 0 1 752.4 536.9L634.3 612.6A10 10 0 0 1 623.7 612.7L411.6 482.6A6 6 0 0 0 402.5 487.7L402.5 880.8A30 30 0 0 1 357.1 906.6L211.7 820A24 24 0 0 1 200 799.4L200 217.9A36 36 0 0 1 254.2 186.9Z" fill="none" stroke="#a6fcfd" stroke-opacity=".8" stroke-width="7" clip-path="url(#mq-clip-left)" mask="url(#mq-mask-left)"/>
+    <path d="M865.7 467.7L1015.8 370A4 4 0 0 1 1022 373.4L1022 781.1A14 14 0 0 1 1015.3 793.1L864.3 885A14 14 0 0 1 843 873.1L843 509.6A50 50 0 0 1 865.7 467.7Z" fill="url(#mq-right)"/>
+    <path d="M865.7 467.7L1015.8 370A4 4 0 0 1 1022 373.4L1022 781.1A14 14 0 0 1 1015.3 793.1L864.3 885A14 14 0 0 1 843 873.1L843 509.6A50 50 0 0 1 865.7 467.7Z" fill="none" stroke="#8cf9fe" stroke-opacity=".75" stroke-width="7" clip-path="url(#mq-clip-right)" mask="url(#mq-mask-right)"/>
+  </g>
+</svg>

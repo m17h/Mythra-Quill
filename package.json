@@ -1,6 +1,6 @@
 {
-  "name": "quill",
-  "productName": "Quill",
+  "name": "mythra-quill",
+  "productName": "Mythra Quill",
   "version": "0.1.0",
   "description": "A desktop word processor with a built-in Claude agent",
   "main": "./out/main/index.js",
@@ -16,6 +16,7 @@
     "test": "vitest run",
     "test:watch": "vitest",
     "verify": "npm run typecheck && npm run test && npm run build",
+    "icon": "electron build/render-icon.cjs",
     "dist:win": "electron-vite build && electron-builder --win",
     "dist:mac": "electron-vite build && electron-builder --mac"
   },

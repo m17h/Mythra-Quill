@@ -4,6 +4,8 @@ import { registerClaudeIpc } from './claude'
 import { attachSession, bypassAllClose, confirmDiscard, loadRecentFiles, openInWindow, registerFileIpc, supportedFile, findRecoveries, restoreInWindow } from './io/session'
 import { installMenu } from './menu'
 import { initialBounds, rememberBounds } from './windows/bounds'
+import { migrateLegacyUserData } from './legacyData'
+import appIcon from '../../build/window-icon.png?asset'
 
 const earlyFiles: string[] = []
 let bootstrapped = false
@@ -14,8 +16,10 @@ function argvFiles(argv: string[], cwd = process.cwd()): string[] {
 }
 function createWindow(): BrowserWindow {
   const win = new BrowserWindow({
-    ...initialBounds(), minWidth: 900, minHeight: 600, title: 'Document1 \u2014 Quill', show: false,
+    ...initialBounds(), minWidth: 900, minHeight: 600, title: 'Document1 \u2014 Mythra Quill', show: false,
     backgroundColor: '#e8e8e8',
+    // Window/taskbar icon in development (packaged builds use the executable's icon; macOS uses the bundle).
+    ...(process.platform === 'darwin' ? {} : { icon: appIcon }),
     webPreferences: { preload: join(import.meta.dirname, '../preload/index.mjs'), sandbox: false, contextIsolation: true, nodeIntegration: false, spellcheck: true }
   })
   attachSession(win); rememberBounds(win)
@@ -33,7 +37,9 @@ function openFiles(paths: string[]): void {
     else openInWindow(createWindow(), path)
   }
 }
-app.setName('Quill')
+app.setName('Mythra Quill')
+// Renamed from "Quill": bring the old profile's settings, recent files and Claude history along once.
+migrateLegacyUserData(app.getPath('userData'), 'Mythra Quill')
 if (!app.requestSingleInstanceLock()) app.quit()
 else {
   app.on('second-instance', (_event, argv, cwd) => {

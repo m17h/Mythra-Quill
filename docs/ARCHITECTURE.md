@@ -1,8 +1,8 @@
-# Quill — Architecture & Team Contract
+# Mythra Quill — Architecture & Team Contract
 
-Quill is a desktop word processor (goal: near feature parity with Microsoft Word) with one key
+Mythra Quill is a desktop word processor (goal: near feature parity with Microsoft Word) with one key
 difference: users plug in their own installed Claude Code (via the Claude Agent SDK) so Claude can
-create and manage documents with full access to the app's features. Quill is the sibling of
+create and manage documents with full access to the app's features. Mythra Quill is the sibling of
 **Cellar** (spreadsheet, `../Spreadsheet`) in one suite: same stack, same layout, same Claude
 integration model. When in doubt, do what Cellar does. Never modify the Cellar project.
 

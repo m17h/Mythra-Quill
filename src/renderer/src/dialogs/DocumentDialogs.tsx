@@ -195,7 +195,7 @@ export function SettingsForm({ onChange }: { onChange?: () => void }): JSX.Eleme
   const s = useSettings()
   const update = (p: Parameters<typeof s.update>[0]) => { s.update(p); if (p.userName !== undefined) core.setTrackChangesAuthor(p.userName || 'Author'); if (p.theme) applyTheme(p.theme); onChange?.() }
   return <div className="settings-form">
-    <fieldset className="box"><legend>Personalize your copy of Quill</legend>
+    <fieldset className="box"><legend>Personalize your copy of Mythra Quill</legend>
       <Field label="User name (comments and tracked changes):"><input value={s.userName} placeholder="Author" onChange={e => update({ userName: e.target.value })} /></Field>
       <Field label="Initials:"><input value={s.initials} placeholder={initialsOf(s.userName) || 'A'} maxLength={6} onChange={e => update({ initials: e.target.value })} /></Field>
     </fieldset>
@@ -206,5 +206,5 @@ export function SettingsForm({ onChange }: { onChange?: () => void }): JSX.Eleme
   </div>
 }
 export function SettingsDialog(): JSX.Element {
-  return <Modal title="Quill Options" width={440}><SettingsForm /></Modal>
+  return <Modal title="Mythra Quill Options" width={440}><SettingsForm /></Modal>
 }

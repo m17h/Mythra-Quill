@@ -32,7 +32,7 @@ export function lazyComponent<M, P extends object>(
       let live = true
       preload().then(c => { if (live) setLoaded(() => c) }, error => {
         if (!live) return
-        console.error('Could not load a part of Quill:', error)
+        console.error('Could not load a part of Mythra Quill:', error)
         options.onError?.(error)
       })
       return () => { live = false }

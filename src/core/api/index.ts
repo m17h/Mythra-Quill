@@ -374,7 +374,7 @@ function tableOperation(op: Operation, raw: unknown): ToolResult {
 }
 
 export function executeTool(ctx: ToolContext, name: string, raw: unknown): ToolResult {
-  if (!isToolName(name)) throw new Error(`Unknown Quill tool: ${name}`)
+  if (!isToolName(name)) throw new Error(`Unknown Mythra Quill tool: ${name}`)
   const args = toolRegistry[name].schema.parse(raw) as Record<string, unknown>
   if (isReadTool(name, args)) return boundedResult(read(ctx, name, args))
   const state = ctx.getState()
@@ -402,7 +402,7 @@ export function executeTool(ctx: ToolContext, name: string, raw: unknown): ToolR
   if (name === 'apply_operations') {
     const a = toolRegistry.apply_operations.schema.parse(args)
     const prepared = a.operations.map(item => {
-      if (!isToolName(item.tool)) throw new Error(`Unknown Quill tool: ${item.tool}`)
+      if (!isToolName(item.tool)) throw new Error(`Unknown Mythra Quill tool: ${item.tool}`)
       const child = toolRegistry[item.tool].schema.parse(item.args) as Record<string, unknown>
       if (isReadTool(item.tool, child) || ['apply_operations', 'undo', 'redo', 'select_range', 'create_new_document'].includes(item.tool) || (item.tool === 'track_changes' && ['accept', 'reject'].includes(String(child.action)))) throw new Error(`Tool ${item.tool} is not allowed in apply_operations.`)
       return { tool: item.tool, args: child }
