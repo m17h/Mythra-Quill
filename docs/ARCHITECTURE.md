@@ -3,8 +3,8 @@
 Mythra Quill is a desktop word processor (goal: near feature parity with Microsoft Word) with one key
 difference: users plug in their own installed Claude Code (via the Claude Agent SDK) so Claude can
 create and manage documents with full access to the app's features. Mythra Quill is the sibling of
-**Cellar** (spreadsheet, `../Spreadsheet`) in one suite: same stack, same layout, same Claude
-integration model. When in doubt, do what Cellar does. Never modify the Cellar project.
+**Mythra Ledger** (spreadsheet, formerly Cellar, `../Spreadsheet`) in one suite: same stack, same layout, same Claude
+integration model. When in doubt, do what Mythra Ledger does. Never modify the Mythra Ledger project unless explicitly asked.
 
 **Must run on Windows and macOS.** Use `path.join`, `app.getPath()`, `CmdOrCtrl` accelerators,
 `e.metaKey || e.ctrlKey` (see `modKey` in `state/ui.ts`) for shortcuts, no Windows-only/mac-only APIs
