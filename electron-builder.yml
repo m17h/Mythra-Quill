@@ -52,3 +52,8 @@ mac:
     NSDesktopFolderUsageDescription: Mythra Quill opens and saves documents on your Desktop.
 dmg:
   title: Mythra Quill
+publish:
+  provider: github
+  owner: m17h
+  repo: Mythra-Quill
+  releaseType: release
