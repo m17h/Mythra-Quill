@@ -1,5 +1,5 @@
 /** Page Setup, Document Properties, Watermark, Zoom, Word Count and Settings dialogs. */
-import { useMemo, useState, type JSX } from 'react'
+import { useEffect, useMemo, useState, type JSX } from 'react'
 import * as core from '@core/commands'
 import { docAttrs, documentStats } from '@core/model/document'
 import { PAPER_SIZES, paperSizeFor, type PaperSize } from '@core/model/units'
@@ -203,7 +203,17 @@ export function SettingsForm({ onChange }: { onChange?: () => void }): JSX.Eleme
       <Field label="Office theme:"><select value={s.theme} onChange={e => update({ theme: e.target.value as Theme })}><option value="light">Light</option><option value="dark">Dark</option><option value="system">Use system setting</option></select></Field>
       <Field label="Show measurements in units of:"><select value={s.unit} onChange={e => update({ unit: e.target.value as Unit as 'in' })}><option value="in">Inches</option><option value="cm">Centimeters</option><option value="mm">Millimeters</option><option value="pt">Points</option></select></Field>
     </fieldset>
+    <UpdatesBox />
   </div>
+}
+function UpdatesBox(): JSX.Element {
+  const [version, setVersion] = useState('')
+  const [checking, setChecking] = useState(false)
+  useEffect(() => { let live = true; void window.api.app.version().then(v => { if (live) setVersion(v) }).catch(() => {}); return () => { live = false } }, [])
+  const check = () => { setChecking(true); void window.api.app.checkForUpdates().catch(() => {}).finally(() => setChecking(false)) }
+  return <fieldset className="box"><legend>Updates</legend>
+    <Field label={version ? `Mythra Quill ${version}` : 'Mythra Quill'}><button type="button" className="btn" disabled={checking} onClick={check}>{checking ? 'Checking…' : 'Check for Updates'}</button></Field>
+  </fieldset>
 }
 export function SettingsDialog(): JSX.Element {
   return <Modal title="Mythra Quill Options" width={440}><SettingsForm /></Modal>

@@ -32,6 +32,9 @@ export const appApi = {
   close: (): void => ipcRenderer.send('app:close'),
   print: (): Promise<void> => ipcRenderer.invoke('app:print'),
   showError: (message: string): Promise<void> => ipcRenderer.invoke('app:show-error', message),
+  version: (): Promise<string> => ipcRenderer.invoke('app:version'),
+  /** Checks GitHub for a newer Mythra Quill; main shows the result (or the restart prompt) itself. */
+  checkForUpdates: (): Promise<void> => ipcRenderer.invoke('app:check-updates'),
   /** Read the system clipboard via main (renderer clipboard-read permission is denied). */
   readClipboard: (): Promise<{ html?: string; text?: string; image: string | null }> => ipcRenderer.invoke('app:read-clipboard')
 }

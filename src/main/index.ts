@@ -5,7 +5,7 @@ import { attachSession, bypassAllClose, confirmDiscard, loadRecentFiles, openInW
 import { installMenu } from './menu'
 import { initialBounds, rememberBounds } from './windows/bounds'
 import { migrateLegacyUserData } from './legacyData'
-import { initUpdater } from './updater'
+import { initUpdater, registerUpdaterIpc } from './updater'
 import appIcon from '../../build/window-icon.png?asset'
 
 const earlyFiles: string[] = []
@@ -71,6 +71,7 @@ else {
     const recoveries = await findRecoveries()
     registerClaudeIpc()
     registerFileIpc(createWindow)
+    registerUpdaterIpc()
     await loadRecentFiles(() => installMenu(createWindow))
     installMenu(createWindow)
     bootstrapped = true

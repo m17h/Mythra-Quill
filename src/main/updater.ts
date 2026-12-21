@@ -1,10 +1,10 @@
-import { app, BrowserWindow, dialog, type MessageBoxOptions } from 'electron'
+import { app, BrowserWindow, dialog, ipcMain, type MessageBoxOptions } from 'electron'
 import electronUpdater from 'electron-updater'
 
 // Updates come from the GitHub releases named in electron-builder.yml's `publish` (m17h/Mythra-Quill):
 // latest.yml (Windows NSIS) and latest-mac.yml (the macOS zips, one per CPU).
 const { autoUpdater } = electronUpdater
-const FIRST_CHECK = 10_000
+const FIRST_CHECK = 1_000
 const CHECK_EVERY = 4 * 60 * 60 * 1000
 
 let approveQuit: () => Promise<boolean> = async () => true
@@ -45,7 +45,14 @@ async function promptRestart(): Promise<void> {
   } finally { prompting = false }
 }
 
-/** Help → Check for Updates… (the app menu on macOS). */
+/** Settings → Updates: the app version and its Check for Updates button. */
+export function registerUpdaterIpc(): void {
+  const trusted = (event: Electron.IpcMainInvokeEvent) => !!BrowserWindow.fromWebContents(event.sender) && event.senderFrame === event.sender.mainFrame
+  ipcMain.handle('app:version', () => app.getVersion())
+  ipcMain.handle('app:check-updates', async event => { if (trusted(event)) await checkForUpdatesNow() })
+}
+
+/** Help → Check for Updates… (the app menu on macOS) and the Settings button. */
 export async function checkForUpdatesNow(): Promise<void> {
   if (!app.isPackaged) { await box({ type: 'info', message: 'Updates are available in the installed app only.', buttons: ['OK'] }); return }
   if (readyVersion) { await promptRestart(); return }

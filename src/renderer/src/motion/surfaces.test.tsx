@@ -15,7 +15,11 @@ import { Backstage } from '@renderer/backstage/Backstage'
 import { MOTION } from './presence'
 
 ;(globalThis as unknown as { IS_REACT_ACT_ENVIRONMENT: boolean }).IS_REACT_ACT_ENVIRONMENT = true
-beforeAll(() => registerAllCommands())
+beforeAll(() => {
+  registerAllCommands()
+  // The Options page shows the app version and a Check for Updates button.
+  ;(window as unknown as { api: unknown }).api = { app: { version: () => Promise.resolve('0.0.0'), checkForUpdates: () => Promise.resolve() } }
+})
 
 let root: Root | null = null
 let host: HTMLDivElement
