@@ -32,11 +32,14 @@ win:
     - target: nsis
       arch: [x64, arm64]
 nsis:
+  artifactName: Mythra-Quill-Setup-${version}.${ext}
   oneClick: false
   allowToChangeInstallationDirectory: true
   perMachine: false
 mac:
   icon: build/icon.png
+  # No spaces: GitHub renames uploads, and latest-mac.yml must name assets as GitHub serves them.
+  artifactName: Mythra-Quill-${version}-${arch}.${ext}
   target:
     - target: dmg
       arch: [x64, arm64]

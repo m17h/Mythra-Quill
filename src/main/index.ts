@@ -5,6 +5,7 @@ import { attachSession, bypassAllClose, confirmDiscard, loadRecentFiles, openInW
 import { installMenu } from './menu'
 import { initialBounds, rememberBounds } from './windows/bounds'
 import { migrateLegacyUserData } from './legacyData'
+import { initUpdater } from './updater'
 import appIcon from '../../build/window-icon.png?asset'
 
 const earlyFiles: string[] = []
@@ -31,6 +32,13 @@ function createWindow(): BrowserWindow {
   else void win.loadFile(join(import.meta.dirname, '../renderer/index.html'))
   return win
 }
+/** Asks each window about unsaved changes; once all agree, windows close without asking again. */
+async function approveQuit(): Promise<boolean> {
+  try {
+    for (const win of BrowserWindow.getAllWindows()) if (!win.isDestroyed() && !await confirmDiscard(win)) return false
+  } catch { return false }
+  quitApproved = true; bypassAllClose(); return true
+}
 function openFiles(paths: string[]): void {
   for (const path of paths) {
     if (!bootstrapped) earlyFiles.push(path)
@@ -53,10 +61,7 @@ else {
     event.preventDefault()
     if (quitting) return
     quitting = true
-    void (async () => {
-      for (const win of BrowserWindow.getAllWindows()) if (!win.isDestroyed() && !await confirmDiscard(win)) { quitting = false; return }
-      quitApproved = true; bypassAllClose(); app.quit()
-    })().catch(() => { quitting = false })
+    void approveQuit().then(ok => { if (ok) app.quit() }).finally(() => { quitting = false })
   })
   void app.whenReady().then(async () => {
     // Only the top-level app may request local font enumeration. All other permissions denied.
@@ -73,6 +78,7 @@ else {
     recoveries.forEach((path, i) => restoreInWindow(i === 0 ? win : createWindow(), path))
     for (const [i, path] of [...argvFiles(process.argv), ...earlyFiles.splice(0)].entries()) openInWindow(i === 0 && !recoveries.length ? win : createWindow(), path)
     app.on('activate', () => { if (!BrowserWindow.getAllWindows().length) createWindow() })
+    initUpdater(approveQuit)
   })
   app.on('window-all-closed', () => { if (process.platform !== 'darwin') app.quit() })
 }

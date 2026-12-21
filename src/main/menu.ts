@@ -1,6 +1,7 @@
 import { app, BrowserWindow, Menu, shell, type MenuItemConstructorOptions } from 'electron'
 import type { AppCommand } from '../shared/appCommands'
 import { getRecentFiles, openInWindow } from './io/session'
+import { checkForUpdatesNow } from './updater'
 
 const mac = process.platform === 'darwin'
 const labels: Partial<Record<AppCommand, string>> = {
@@ -55,7 +56,8 @@ export function installMenu(createWindow: () => BrowserWindow): void {
   const openRecent: MenuItemConstructorOptions = { label: 'Open Recent', submenu: recent.length ? recent.map(path => ({ label: path, click: () => openInWindow(BrowserWindow.getFocusedWindow() ?? createWindow(), path) })) : [{ label: 'No Recent Files', enabled: false }] }
   const file: MenuItemConstructorOptions[] = [...items('file.new', 'file.open'), openRecent, sep, ...items('file.save', 'file.saveAs', 'file.exportPdf', 'file.export', '-', 'file.pageSetup', 'file.print', '-', 'file.properties', 'file.close')]
   const template: MenuItemConstructorOptions[] = []
-  if (mac) template.push({ label: app.name, submenu: [{ role: 'about' }, sep, item('app.settings'), sep, { role: 'services' }, sep, { role: 'hide' }, { role: 'hideOthers' }, { role: 'unhide' }, sep, { role: 'quit' }] })
+  const checkUpdates: MenuItemConstructorOptions = { label: 'Check for Updates…', click: () => { void checkForUpdatesNow() } }
+  if (mac) template.push({ label: app.name, submenu: [{ role: 'about' }, checkUpdates, sep, item('app.settings'), sep, { role: 'services' }, sep, { role: 'hide' }, { role: 'hideOthers' }, { role: 'unhide' }, sep, { role: 'quit' }] })
   else file.push(sep, { label: 'Exit', accelerator: 'Alt+F4', click: () => app.quit() })
   template.push(
     { label: 'File', submenu: file },
@@ -66,7 +68,7 @@ export function installMenu(createWindow: () => BrowserWindow): void {
     { label: 'Review', submenu: items('review.spelling', 'review.wordCount', '-', 'review.trackChanges', 'review.acceptChange', 'review.rejectChange', 'review.acceptAll', 'review.rejectAll', 'review.previousChange', 'review.nextChange', '-', 'insert.comment', 'review.previousComment', 'review.nextComment', '-', 'references.updateToc', 'references.updateFields') },
     { label: 'Claude', submenu: items('claude.focus', 'claude.newChat', 'view.toggleClaude') },
     { label: 'Window', submenu: [{ role: 'minimize' }, { role: 'zoom' }, ...(mac ? [sep, { role: 'front' as const }] : []), { label: 'New Window', click: () => createWindow() }] },
-    { label: 'Help', submenu: [{ label: 'Word Processing Help', click: () => { void shell.openExternal('https://support.microsoft.com/word') } }, { label: 'About Mythra Quill', click: () => app.showAboutPanel() }] }
+    { label: 'Help', submenu: [{ label: 'Word Processing Help', click: () => { void shell.openExternal('https://support.microsoft.com/word') } }, ...(mac ? [] : [sep, checkUpdates]), { label: 'About Mythra Quill', click: () => app.showAboutPanel() }] }
   )
   Menu.setApplicationMenu(Menu.buildFromTemplate(template))
 }
