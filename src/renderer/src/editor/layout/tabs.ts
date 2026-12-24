@@ -58,26 +58,35 @@ export interface TabLayoutParams {
  * Tabs are processed in order (each width depends on the previous ones), so this reads layout per tab.
  */
 export function layoutParagraphTabs(p: HTMLElement, params: TabLayoutParams, originX: number, scale: number): void {
-  const tabs = Array.from(p.querySelectorAll<HTMLElement>('.q-tab')).filter(t => t.closest('.q-p, p') === p)
-  if (!tabs.length) return
-  for (const t of tabs) { t.style.width = '0px' }
-  const firstTop = (tabs[0].getBoundingClientRect().top)
-  let lineTop = firstTop
-  for (let i = 0; i < tabs.length; i++) {
-    const tab = tabs[i]
-    const r = tab.getBoundingClientRect()
-    const firstLine = Math.abs(r.top - lineTop) < 2 && i === 0 ? isFirstLine(p, r, scale) : isFirstLine(p, r, scale)
-    lineTop = r.top
-    const xPt = (r.left - originX) / scale / PX
-    const stop = nextTabStop(xPt, params.stops, params.defaultTab, { indentLeft: params.indentLeft, hanging: params.indentFirstLine < 0, firstLine })
-    let seg = 0, before = 0
-    if (stop.align !== 'left') {
-      const m = measureSegment(tab, tabs[i + 1] ?? null, stop.align === 'decimal')
-      seg = m.width / scale / PX; before = m.beforeDecimal / scale / PX
-    }
-    const w = tabWidth(xPt, stop, seg, before)
-    tab.style.width = `${w * PX}px`
-    tab.dataset.leader = stop.leader && stop.leader !== 'none' ? stop.leader : ''
+  layoutTabsTogether([{ p, params, originX }], scale)
+}
+
+export interface TabParagraph { p: HTMLElement; params: TabLayoutParams; originX: number }
+
+/**
+ * The same for many paragraphs whose lines do not depend on each other's height (no floating objects beside
+ * them). Works tab by tab: reads the position of every paragraph's n-th tab, then writes their widths, so the
+ * browser lays the document out once per tab position instead of once per tab.
+ */
+export function layoutTabsTogether(paragraphs: TabParagraph[], scale: number): void {
+  let open = paragraphs.map(x => ({ ...x, tabs: Array.from(x.p.querySelectorAll<HTMLElement>('.q-tab')).filter(t => t.closest('.q-p, p') === x.p) })).filter(x => x.tabs.length)
+  for (const { tabs } of open) for (const t of tabs) t.style.width = '0px'
+  for (let i = 0; open.length; i++) {
+    const widths = open.map(({ p, params, originX, tabs }) => {
+      const tab = tabs[i]
+      const r = tab.getBoundingClientRect()
+      const firstLine = isFirstLine(p, r, scale)
+      const xPt = (r.left - originX) / scale / PX
+      const stop = nextTabStop(xPt, params.stops, params.defaultTab, { indentLeft: params.indentLeft, hanging: params.indentFirstLine < 0, firstLine })
+      let seg = 0, before = 0
+      if (stop.align !== 'left') {
+        const m = measureSegment(tab, tabs[i + 1] ?? null, stop.align === 'decimal')
+        seg = m.width / scale / PX; before = m.beforeDecimal / scale / PX
+      }
+      return { tab, width: tabWidth(xPt, stop, seg, before), leader: stop.leader && stop.leader !== 'none' ? stop.leader : '' }
+    })
+    for (const { tab, width, leader } of widths) { tab.style.width = `${width * PX}px`; tab.dataset.leader = leader }
+    open = open.filter(x => x.tabs.length > i + 1)
   }
 }
 

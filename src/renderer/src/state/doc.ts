@@ -13,6 +13,7 @@ import type { Node as PMNode } from 'prosemirror-model'
 import { createEditorState, originOf, type ChangeOrigin } from '@core/model/state'
 import { createDocument } from '@core/model/document'
 import { editorPlugins } from '@renderer/editor/plugins'
+import { updateView } from '@renderer/editor/attrUpdate'
 
 /** Published by the editor's paginator so tools/status bar can talk about pages. */
 export interface LayoutInfo {
@@ -69,7 +70,7 @@ export const useDoc = create<DocState>((set, get) => ({
   dispatch(tr) {
     const current = get()
     const next = current.state.apply(tr)
-    if (current.view && !current.view.isDestroyed) current.view.updateState(next)
+    if (current.view && !current.view.isDestroyed) updateView(current.view, next)
     const origin = originOf(tr)
     set({
       state: next,

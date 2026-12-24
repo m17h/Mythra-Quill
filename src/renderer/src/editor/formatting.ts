@@ -270,11 +270,11 @@ export function buildFormatting(state: EditorState): FormattingState {
   return { decorations: buildDecorationTree(doc, ctx.decos), labels, notes, shared: null }
 }
 
-/** Inputs shared by all blocks. Compared by identity: a changed document attribute or option redoes every block. */
-interface SharedInputs { attrs: unknown; metrics: number; showMarks: boolean; mode: string; markup: string }
+/** Inputs shared by all blocks. Compared by identity: changed styles or options redo every block. */
+interface SharedInputs { sheet: unknown; metrics: number; showMarks: boolean; mode: string; markup: string }
 function sharedInputs(state: EditorState, last: SharedInputs | null): SharedInputs {
   const o = viewOptions(state)
-  const next: SharedInputs = { attrs: state.doc.attrs, metrics: lineMetricsVersion(), showMarks: o.showMarks, mode: o.mode, markup: o.markup ?? 'all' }
+  const next: SharedInputs = { sheet: state.doc.attrs.styles, metrics: lineMetricsVersion(), showMarks: o.showMarks, mode: o.mode, markup: o.markup ?? 'all' }
   return last && (Object.keys(next) as (keyof SharedInputs)[]).every(k => last[k] === next[k]) ? last : next
 }
 

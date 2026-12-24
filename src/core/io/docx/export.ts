@@ -15,6 +15,8 @@ export async function exportDocx(doc: PMNode): Promise<Uint8Array> {
   const zip = new JSZip(), attrs = docAttrs(doc), types = new Map<string, string>(), relationships = new Map<string, Relationship[]>(), nums = new Map(attrs.numbering.map((n, i) => [n.id, i + 1]))
   const comments = new Map(attrs.comments.map((c, i) => [c.id, i])), noteLists: Record<string, { id: number; content: PMNode[] }[]> = { footnote: [], endnote: [] }
   let imageId = 0, bookmarkId = 0, shapeId = 0, headerId = 0, chartId = 0, drawingId = 0
+  /** Pictures already written, by data URL: one that is used many times is stored once, as Word does. */
+  const media = new Map<string, string>()
   const pending: Promise<void>[] = [], bookmarkRanges = new Map<string, number>()
   const commentTotals = new Map<string, Map<string, number>>(), commentSeen = new Map<string, Map<string, number>>()
   const countComments = (parent: PMNode, part: string) => {
@@ -49,8 +51,10 @@ export async function exportDocx(doc: PMNode): Promise<Uint8Array> {
   function image(n: PMNode, part: string): string {
     const a = n.attrs, match = /^data:([^;,]+);base64,([\s\S]+)$/.exec(a.src)
     if (!match) return textRun(a.alt || '[Image]') // Never fetch external URLs during export.
-    const mime = match[1], ext = ({ 'image/jpeg': 'jpeg', 'image/png': 'png', 'image/gif': 'gif', 'image/svg+xml': 'svg', 'image/webp': 'webp', 'image/bmp': 'bmp', 'image/tiff': 'tiff', 'image/emf': 'emf', 'image/wmf': 'wmf' } as Props)[mime] ?? 'bin', id = ++imageId
-    const filename = `image${id}.${ext}`; zip.file('word/media/' + filename, match[2], { base64: true }); types.set('/word/media/' + filename, mime)
+    const mime = match[1], ext = ({ 'image/jpeg': 'jpeg', 'image/png': 'png', 'image/gif': 'gif', 'image/svg+xml': 'svg', 'image/webp': 'webp', 'image/bmp': 'bmp', 'image/tiff': 'tiff', 'image/emf': 'emf', 'image/wmf': 'wmf' } as Props)[mime] ?? 'bin', stored = media.get(a.src)
+    const filename = stored ?? `image${++imageId}.${ext}`
+    // These formats are compressed already; deflating them again only takes time.
+    if (!stored) { media.set(a.src, filename); zip.file('word/media/' + filename, match[2], { base64: true, ...(['jpeg', 'png', 'gif', 'webp'].includes(ext) ? { compression: 'STORE' as const } : {}) }); types.set('/word/media/' + filename, mime) }
     const rid = rel(part, 'image', 'media/' + filename), cx = Math.max(1, Math.round((a.width ?? 144) * 12700)), cy = Math.max(1, Math.round((a.height ?? 108) * 12700))
     const pic = tag('pic:pic', {}, tag('pic:nvPicPr', {}, tag('pic:cNvPr', { id: 0, name: filename, descr: a.alt }) + tag('pic:cNvPicPr')) + tag('pic:blipFill', {}, tag('a:blip', { 'r:embed': rid }) + (a.crop ? tag('a:srcRect', Object.fromEntries(Object.entries(a.crop).map(([k, v]) => [({ top: 't', right: 'r', bottom: 'b', left: 'l' } as Props)[k] ?? k, Math.round(Number(v) * 1000)]))) : '') + tag('a:stretch', {}, tag('a:fillRect'))) + tag('pic:spPr', {}, tag('a:xfrm', { rot: Math.round((a.rotation ?? 0) * 60000) }, tag('a:off', { x: 0, y: 0 }) + tag('a:ext', { cx, cy })) + tag('a:prstGeom', { prst: 'rect' }, tag('a:avLst')) + (a.border ? tag('a:ln', { w: Math.round((a.border.width ?? .75) * 12700) }, tag('a:solidFill', {}, tag('a:srgbClr', { val: rgb(a.border.color ?? '#000000') })) + tag('a:prstDash', { val: ({ dashed: 'dash', dotted: 'dot' } as Props)[a.border.style] ?? 'solid' })) : '')))
     return run(drawing({ ...a, width: cx / 12700, height: cy / 12700 }, ++drawingId, filename, 'http://schemas.openxmlformats.org/drawingml/2006/picture', pic))

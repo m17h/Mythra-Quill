@@ -117,7 +117,7 @@ async function launchOnce({ app, profile, args = [], keepProfile = false }) {
   }
   while (!await evaluate('!!window.__quillView && window.__quillPaginationMs !== undefined')) await sleep(5)
   const ready = Date.now() - started
-  const firstPaint = await evaluate("(async () => { for (;;) { const e = performance.getEntriesByName('first-contentful-paint')[0]; if (e) return performance.timeOrigin + e.startTime; await new Promise(r => setTimeout(r, 5)) } })()") - started
+  const firstPaint = await evaluate("(async () => { for (;;) { const e = performance.getEntriesByName('first-paint')[0]; if (e) return performance.timeOrigin + e.startTime; await new Promise(r => setTimeout(r, 5)) } })()") - started
   await send('Performance.enable')
   await send('Emulation.setFocusEmulationEnabled', { enabled: true })
   await evaluate(`(${pageHelpers})()`)

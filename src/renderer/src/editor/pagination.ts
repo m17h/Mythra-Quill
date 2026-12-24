@@ -27,7 +27,7 @@ import type { BlockJSON, LineNumbering, ObjectPosition, SectionAttrs } from '@co
 import { planPages, pageIndexOfPos, segmentOfPos, type PagePlan, type PlanBlock, type PlanColumn, type PlanLine, type PlanNote, type PlanSection, type PlanSegment, type PageGeometry, type PlannedBreak, type PlannedPage, type Variant } from './layout/plan'
 import { resolveHeaderFooter, noteLabel, sectionColumns } from './layout/pure'
 import { lineNumberLabels, type NumberLine } from './layout/lineNumbers'
-import { layoutParagraphTabs } from './layout/tabs'
+import { layoutParagraphTabs, layoutTabsTogether, type TabParagraph } from './layout/tabs'
 import { renderBlocks, layoutStaticTabs, type StaticContext } from './staticRender'
 import { buildWidget, finishStaticContent, noteBody, notesSeparatorEl, type WidgetNote, type WidgetPage, type WidgetSpec } from './widgets'
 import { blockFormattingToken, effectiveOf, formattingKey } from './formatting'
@@ -370,8 +370,8 @@ class Paginator {
 
   /** Header, footer and note heights and the drawn widgets depend on the styles, not only on their content. */
   private checkStyles(): void {
-    const a = docAttrs(this.view.state.doc)
-    const key = [a.styles, a.numbering, a.settings.defaultTabStop]
+    const a = this.view.state.doc.attrs
+    const key = [a.styles, a.numbering, a.settings?.defaultTabStop]
     if (key.every((k, i) => k === this.styleKey[i])) return
     this.styleKey = key
     this.styleRev++
@@ -388,6 +388,9 @@ class Paginator {
       const columns = columnsOf(sec.node.attrs as SectionAttrs)
       // The width of a block is known without measuring in print layout, except in columns of different widths.
       const fixed = print && columns.every(c => Math.abs(c.width - columns[0].width) < 0.5)
+      // Plain paragraphs do not affect each other's lines, so their tabs are laid out together.
+      const independent = columns.length === 1 && !sec.blocks.some(b => blockFacts(b.node).floats)
+      const together: (TabParagraph & { node: PMNode })[] = []
       for (const b of sec.blocks) {
         const facts = blockFacts(b.node)
         if (!facts.tabs.length) continue
@@ -403,11 +406,15 @@ class Paginator {
           const eff = effectiveOf(f.node)
           const indentLeft = eff?.para.indentLeft ?? 0
           const origin = rect.left - indentLeft * PX * s
-          layoutParagraphTabs(p, { stops: eff?.para.tabs ?? [], defaultTab, indentLeft, indentFirstLine: eff?.para.indentFirstLine ?? 0 }, origin, s)
+          const params = { stops: eff?.para.tabs ?? [], defaultTab, indentLeft, indentFirstLine: eff?.para.indentFirstLine ?? 0 }
+          if (top && independent) { together.push({ p, params, originX: origin, node: f.node }); continue }
+          layoutParagraphTabs(p, params, origin, s)
           this.tabCache.set(p, { node: f.node, width: p.getBoundingClientRect().width })
         }
         this.tabBlocks.set(b.el, { token: b.token, width: columns[0].width })
       }
+      layoutTabsTogether(together, s)
+      for (const { p, node } of together) this.tabCache.set(p, { node, width: p.getBoundingClientRect().width })
     })
   }
 

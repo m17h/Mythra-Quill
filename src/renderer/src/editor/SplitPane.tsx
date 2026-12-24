@@ -7,6 +7,7 @@ import { useEffect, useRef, type JSX } from 'react'
 import { EditorView } from 'prosemirror-view'
 import { useDoc } from '@renderer/state/doc'
 import { useEditorView } from './viewState'
+import { updateView } from './attrUpdate'
 import { skipReactSelectionTracking } from './reactFocus'
 import { createNodeViews, markViews } from './nodeviews'
 
@@ -30,7 +31,7 @@ export function SplitPane({ zoom }: { zoom: number }): JSX.Element {
     })
     skipReactSelectionTracking(view.dom)
     ;(window as unknown as { __quillSplitView?: EditorView }).__quillSplitView = view
-    const unsub = useDoc.subscribe(s => { if (!view.isDestroyed && s.state !== view.state) view.updateState(s.state) })
+    const unsub = useDoc.subscribe(s => { if (!view.isDestroyed && s.state !== view.state) updateView(view, s.state) })
     const unsubView = useEditorView.subscribe(s => { if (!view.isDestroyed) view.setProps({ editable: () => s.mode !== 'read' && !s.headerFooter }) })
     return () => {
       unsub(); unsubView()

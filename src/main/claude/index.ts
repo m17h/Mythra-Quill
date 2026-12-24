@@ -1,12 +1,15 @@
 import { app, ipcMain, safeStorage, shell, type IpcMainInvokeEvent, type IpcMainEvent } from 'electron'
 import { mkdirSync } from 'node:fs'
 import { z } from 'zod'
-import { getSessionMessages, listSessions } from '@anthropic-ai/claude-agent-sdk'
 import type { ClaudeStatus, HistoryMessage, SessionSummary } from '../../core/api/protocol'
-import { ClaudeSession } from './session'
+import type { ClaudeSession } from './session'
 import { getApiKey, getSettings, updateSettings } from './settings'
 import { findCli, openLoginTerminal, probeLogin, sessionDirectory } from './runtime'
 import { assertTrustedSender } from './trusted'
+
+// The Agent SDK is large and nothing needs it until Claude is used: loaded on first use, not at launch.
+const loadSdk = () => import('@anthropic-ai/claude-agent-sdk')
+const loadSession = () => import('./session')
 
 const sessions = new Map<number, ClaudeSession>()
 const linked = new Set<number>()
@@ -20,6 +23,7 @@ function watchOwner(event: IpcMainInvokeEvent): void {
 }
 const trusted = assertTrustedSender
 async function history(): Promise<SessionSummary[]> {
+  const { listSessions } = await loadSdk()
   mkdirSync(sessionDirectory(), { recursive: true })
   return (await listSessions({ dir: sessionDirectory(), limit: 100, includeWorktrees: false })).map(s => ({ id: s.sessionId, title: s.summary.replace(/<quill_live_context[\s\S]*?<\/quill_live_context>\s*/, '').slice(0, 120) || 'Document chat', updatedAt: s.lastModified }))
 }
@@ -57,6 +61,7 @@ export function registerClaudeIpc(): void {
   ipcMain.handle('claude:history', event => { trusted(event); return history() })
   ipcMain.handle('claude:resume', async (event, raw: unknown) => {
     trusted(event); const id = z.string().uuid().parse(raw); await validateSession(id)
+    const { ClaudeSession } = await loadSession(), { getSessionMessages } = await loadSdk()
     if ([...sessions.values()].some(s => s.owner.id !== event.sender.id && s.id === id && !s.closed)) throw new Error('This chat is open in another window. Start a new chat instead.')
     sessions.get(event.sender.id)?.close()
     watchOwner(event)
@@ -75,6 +80,8 @@ export function registerClaudeIpc(): void {
     trusted(event)
     const turn = z.object({ text: z.string().trim().min(1).max(50000), context: z.record(z.string(), z.unknown()) }).parse(raw)
     if (JSON.stringify(turn.context).length > 20000) throw new Error('Live context too large.')
+    const { ClaudeSession } = await loadSession()
+    if (event.sender.isDestroyed()) return
     const settings = getSettings()
     const id = event.sender.id
     let session = sessions.get(id)

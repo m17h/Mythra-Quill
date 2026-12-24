@@ -9,7 +9,7 @@
  */
 import { EditorState, Plugin, PluginKey, type Transaction } from 'prosemirror-state'
 import { history } from 'prosemirror-history'
-import type { Node as PMNode } from 'prosemirror-model'
+import { Fragment, type Node as PMNode } from 'prosemirror-model'
 import { createDocument, newId } from './document'
 import { trackChangesPlugin } from '../commands/trackChanges'
 
@@ -93,8 +93,26 @@ function blockIdsStillUnique(before: PMNode, after: PMNode): boolean {
 }
 /** Same as fixBlockIds but returns a new document (for importers that build docs without a state). */
 export function withBlockIds(doc: PMNode): PMNode {
-  const state = EditorState.create({ doc })
-  return fixBlockIds(doc, state.tr).doc
+  if (checkedDocs.has(doc)) return doc
+  // Rebuilds the changed nodes in one walk: a transaction step per block takes long in big documents.
+  const seen = new Set<string>()
+  const visit = (node: PMNode): PMNode => {
+    const prefix = ID_PREFIX[node.type.name]
+    let id = node.attrs.id as string | null
+    if (prefix) { if (!id || seen.has(id)) id = newId(prefix); seen.add(id) }
+    const fresh = !!prefix && id !== node.attrs.id
+    let content = node.content
+    if (!node.isInline && node.type.name !== 'paragraph') {
+      let changed = false
+      const children: PMNode[] = []
+      node.forEach(child => { const next = visit(child); if (next !== child) changed = true; children.push(next) })
+      if (changed) content = Fragment.fromArray(children)
+    }
+    return fresh ? node.type.create({ ...node.attrs, id }, content, node.marks) : content === node.content ? node : node.copy(content)
+  }
+  const result = visit(doc)
+  checkedDocs.add(result)
+  return result
 }
 
 /** Core plugins present in every state. Additional core plugins (e.g. track changes) are appended here. */

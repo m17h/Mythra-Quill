@@ -1,7 +1,8 @@
 import { describe, expect, it } from 'vitest'
 import type { Node as PMNode } from 'prosemirror-model'
 import { createDocument } from './document'
-import { createEditorState, fixBlockIds } from './state'
+import { EditorState } from 'prosemirror-state'
+import { createEditorState, fixBlockIds, withBlockIds } from './state'
 import { randomBlocks, randomEdit, rng } from '@renderer/editor/randomEdits.testutil'
 
 function ids(doc: PMNode): (string | null)[] {
@@ -33,4 +34,20 @@ describe('block ids', () => {
     }
     expect(fixed).toBeGreaterThan(100)
   }, 60000)
+
+  it('are filled in for imported documents without touching anything else', () => {
+    for (let seed = 1; seed <= 20; seed++) {
+      const r = rng(seed * 7919)
+      const blocks = randomBlocks(r, 30)
+      // Every third block repeated: duplicates, also inside tables; paragraphs come without ids.
+      const doc = createDocument([...blocks, ...blocks.filter((_, i) => i % 3 === 0)])
+      const wanted = fixBlockIds(doc, EditorState.create({ doc }).tr).doc, got = withBlockIds(doc)
+      const before = ids(doc), a = ids(wanted), b = ids(got)
+      expect(new Set(b).size).toBe(b.length)
+      expect(b.map((id, i) => id === before[i])).toEqual(a.map((id, i) => id === before[i]))
+      const plain = (n: PMNode) => JSON.stringify(n.toJSON(), (k, v) => k === 'id' ? undefined : v)
+      expect(plain(got)).toBe(plain(wanted))
+      expect(withBlockIds(got)).toBe(got)
+    }
+  })
 })
