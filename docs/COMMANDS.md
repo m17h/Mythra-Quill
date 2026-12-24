@@ -80,3 +80,25 @@ Claude tool changes (strict schemas; normal approval rules still apply):
 Live SDK smoke is opt-in only: `QUILL_LIVE_SMOKE=1` enables `src/main/claude/live-smoke.test.ts`.
 Normal `npm run verify` skips it and does not invoke a model. It probes `claude auth status --json`,
 requires an installed signed-in CLI, and performs one read-only overview turn; no credentials are read.
+
+## 0.3.0: forms, restricted editing and mail merge
+
+Content controls (`contentControls.ts`; one `content_control` inline node each):
+- `insertContentControl(type, props?)`, `fillControl(pos, value, typing?)`, `setControlProperties(pos, props)`,
+  `removeContentControl(pos)` (its text stays), `resetControls`; `listControls(doc)` reads them.
+  With Track Changes on, filling records the old and new control; in a protected form it only sets the value.
+- `src/core/protection`: `startProtection({mode, ...hash})`, `stopProtection`, `setMarkedFinal(on)`,
+  `setReadOnlyRecommended(on)`, `editAnyway`, `hashPassword(text)`, `verifyPassword(text, protection)`.
+  `protectionPlugin` (in every editor state) is the only place that allows or blocks an edit. Transactions with
+  `quill:origin: 'system'` and `addToHistory: false` (fields, block ids) always pass. Ask `activeRestriction(state)`
+  or `textLocked(state)`; never test `settings.protection` yourself.
+
+Mail merge (`src/core/mailmerge`, no DOM or Node): `readMergeFile`, `newRecipientList`, `activeRows`, `previewField`,
+`mergeToDocument`, `mergeEach`, field code builders, and `stationery.ts` for envelopes and labels.
+Recipients live in the window (`useMailings`) and are never written into the document. The path of the list used
+with a document is kept on this computer in `merge-sources.json` (`src/main/merge.ts`).
+
+Claude tools:
+- `content_controls`: `list | create | fill | properties | remove`.
+- `mail_merge`: `status | insert_field | preview | merge`. `merge` takes `rows`, or the list chosen in the window,
+  and opens the result as a new document. Every tool answers with a clear error when the document is protected.

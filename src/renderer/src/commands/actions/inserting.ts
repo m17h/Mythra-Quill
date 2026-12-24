@@ -92,7 +92,7 @@ export function insertingCommands(): CommandDef[] {
     uiCmd('insert.footer', 'Edit Footer', () => editHeaderFooter('footer'), { enabled: () => !readOnly() }),
     { id: 'insert.pageNumber', label: 'Page Number', doc: true, run: arg => {
       if (arg === 'header' || arg === 'footer') { editHeaderFooter(arg); toast(`Editing the ${arg}: choose Page Number again to insert the number at the cursor.`); return }
-      exec(core.insertPageNumber(typeof arg === 'string' ? arg : undefined))
+      exec(core.insertPageNumber(typeof arg === 'string' ? arg : undefined), true, 'text')
     }, enabled: () => !readOnly() && can(core.insertPageNumber()) },
     dialogCmd('insert.dateTime', 'Date & Time…', { type: 'dateTime' }, { enabled: () => !readOnly() && can(core.insertDateTime('M/d/yyyy', false)) }),
     dialogCmd('insert.field', 'Field…', { type: 'field' }, { enabled: () => !readOnly() && can(core.insertField('PAGE')) }),

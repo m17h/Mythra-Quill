@@ -40,6 +40,8 @@ describe('restricted editing', () => {
     expect(c.listControls(apply(filled, undo).doc)[1].text).toBe('☐')
     for (const cmd of [c.insertText('no'), c.setControlProperties(name.pos, { title: 'Other' }), c.setSettings({ trackChanges: true })]) expect(blocked(s, cmd)).toMatch(/only fill in its forms/)
     expect(() => c.fillControl(fixed.pos, 'y')(s, () => undefined)).toThrow(/locked/)
+    const tracked = protect(apply(form(), c.toggleTrackChanges as Command), 'forms'), done = apply(tracked, c.fillControl(name.pos, 'Ada'))
+    expect(c.listControls(done.doc)[0].text).toBe('Ada'); expect(c.listChanges(done.doc)).toHaveLength(0)
   })
   it('keeps locked controls in an open document', () => {
     const s = form(), [, , fixed] = c.listControls(s.doc)

@@ -86,14 +86,15 @@ export const insertContentControl = (type: ControlType, opts: ControlProperties 
 function replaceControl(state: EditorState, pos: number, patch: Partial<ControlAttrs>, tracked: boolean, typing = false) {
   const node = state.doc.nodeAt(pos)!, tr = typing ? state.tr : closeHistory(state.tr)
   const next = node.type.create({ ...node.attrs, ...patch }, null, node.marks)
-  if (tracked && docAttrs(state.doc).settings.trackChanges) return tr.replaceWith(pos, pos + 1, next.type.create({ ...next.attrs, id: newId('cc') }, null, next.marks))
+  const { trackChanges, protection } = docAttrs(state.doc).settings
+  if (tracked && trackChanges && protection?.mode !== 'forms') return tr.replaceWith(pos, pos + 1, next.type.create({ ...next.attrs, id: newId('cc') }, null, next.marks))
   const selected = state.selection instanceof NodeSelection && state.selection.from === pos
   tr.replaceWith(pos, pos + 1, next).setMeta(TRACK_SKIP_STEPS, [0])
   return selected ? tr.setSelection(NodeSelection.create(tr.doc, pos)) : tr
 }
 const controlAt = (state: EditorState, pos: number): ControlAttrs | null => { const n = state.doc.nodeAt(pos); return n?.type.name === 'content_control' ? n.attrs as ControlAttrs : null }
 /**
- * Fill in a control. With change tracking on, the old and new control are recorded like any other edit.
+ * Fill in a control. With change tracking on, the old and new control are recorded like any other edit; a protected form is only filled in.
  * `typing` continues the undo step of the previous keystroke in the same control.
  */
 export const fillControl = (pos: number, value: unknown, typing = false): Command => (state, dispatch) => {
@@ -134,6 +135,6 @@ export function adjacentControl(doc: PMNode, from: number | null, back = false):
 export const resetControls: Command = (state, dispatch) => {
   const filled = listControls(state.doc).filter(c => !c.attrs.contentLocked && (c.attrs.controlType === 'checkbox' ? c.attrs.checked : c.attrs.value))
   if (!filled.length) return false
-  if (dispatch) { const tr = state.tr; for (const c of filled) tr.replaceWith(c.pos, c.pos + 1, c.node.type.create({ ...c.attrs, value: '', checked: false }, null, c.node.marks)); dispatch(tr.setMeta(TRACK_SKIP_STEPS, filled.map((_, i) => i))) }
+  if (dispatch) { const tr = closeHistory(state.tr); for (const c of filled) tr.replaceWith(c.pos, c.pos + 1, c.node.type.create({ ...c.attrs, value: '', checked: false }, null, c.node.marks)); dispatch(tr.setMeta(TRACK_SKIP_STEPS, filled.map((_, i) => i))) }
   return true
 }

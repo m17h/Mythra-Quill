@@ -45,5 +45,3 @@ export function protectCommands(): CommandDef[] {
     uiCmd('review.editAnyway', 'Edit Anyway', () => { exec(editAnyway) }, { enabled: () => restricted() && can(editAnyway) })
   ]
 }
-/** How many controls a form has; shown before protecting it. */
-export const controlCount = (): number => listControls(docState().doc).length
