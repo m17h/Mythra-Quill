@@ -1,6 +1,6 @@
 /** File tab backstage view: Info, New, Open, Save, Save As, Export, Print, Close, Options. */
 import { useEffect, useMemo, useState, type JSX } from 'react'
-import { ArrowLeft, FileDown, FileText, FilePlus, FolderOpen, Info, Printer, Save, SaveAll, Settings, X, FileCode, FileType2, Hash } from 'lucide-react'
+import { ArrowLeft, BookOpen, FileDown, FileText, FilePlus, FolderOpen, Info, Printer, Save, SaveAll, Settings, X, FileCode, FileType2, Hash } from 'lucide-react'
 import { docAttrs, documentStats } from '@core/model/document'
 import { documentTitle, useDoc } from '@renderer/state/doc'
 import { useUi, type BackstagePage, toast } from '@renderer/state/ui'
@@ -10,6 +10,8 @@ import * as core from '@core/commands'
 import { run } from '@renderer/commands/registry'
 import { SettingsForm } from '@renderer/dialogs/DocumentDialogs'
 import { TEMPLATES } from './templates'
+import { InfoCards } from './InfoCards'
+import { MyTemplates } from './MyTemplates'
 import { useSettings } from '@renderer/state/settings'
 import { MOTION, motionState, usePresentValue } from '@renderer/motion/presence'
 import { useClosingSurface } from '@renderer/motion/surface'
@@ -40,18 +42,14 @@ function InfoPage(): JSX.Element {
   const meta = docAttrs(doc).metadata
   const stats = useMemo(() => documentStats(doc), [doc])
   const [title, setTitle] = useState(meta.title)
-  const [author, setAuthor] = useState(meta.author || useSettings.getState().userName)
-  const comments = core.listComments(doc).length, changes = core.listChanges(doc).length
+  const [author, setAuthor] = useState(meta.author)
   const save = () => { if (title !== meta.title || author !== meta.author) exec(core.setMetadata({ title, author }), false) }
   return <div className="bs-page">
     <h1>Info</h1>
     <div className="bs-path">{path ?? 'This document has not been saved yet.'}</div>
     <div className="bs-info-grid">
       <div className="bs-cards">
-        <section className="bs-card"><h3>Inspect Document</h3><p>Before sharing, be aware that this document contains:</p>
-          <ul><li>{comments} comment{comments === 1 ? '' : 's'}</li><li>{changes} tracked change{changes === 1 ? '' : 's'}</li><li>Document properties and author name</li></ul>
-          <div className="row gap"><button type="button" className="btn" disabled={!comments} onClick={() => { close(); run('review.reviewingPane') }}>Review</button><button type="button" className="btn" disabled={!changes} onClick={() => { close(); run('review.acceptAll') }}>Accept All Changes</button></div>
-        </section>
+        <InfoCards />
         <section className="bs-card"><h3>Document Settings</h3><div className="row gap"><button type="button" className="btn" onClick={() => { close(); run('layout.pageSetup') }}>Page Setup…</button><button type="button" className="btn" onClick={() => { close(); run('file.properties') }}>Advanced Properties…</button></div></section>
       </div>
       <aside className="bs-props">
@@ -60,7 +58,7 @@ function InfoPage(): JSX.Element {
           <dt>Size</dt><dd>{stats.characters.toLocaleString()} characters</dd>
           <dt>Pages</dt><dd>{layout?.pageCount ?? 1}</dd><dt>Words</dt><dd>{stats.words.toLocaleString()}</dd>
           <dt>Title</dt><dd><input aria-label="Title" value={title} placeholder="Add a title" onChange={e => setTitle(e.target.value)} onBlur={save} /></dd>
-          <dt>Author</dt><dd><input aria-label="Author" value={author} placeholder="Add an author" onChange={e => setAuthor(e.target.value)} onBlur={save} /></dd>
+          <dt>Author</dt><dd><input aria-label="Author" value={author} placeholder={useSettings.getState().userName || 'Add an author'} onChange={e => setAuthor(e.target.value)} onBlur={save} /></dd>
           <dt>Created</dt><dd>{new Date(meta.created).toLocaleString()}</dd><dt>Last Modified</dt><dd>{new Date(meta.modified).toLocaleString()}</dd>
         </dl>
       </aside>
@@ -74,6 +72,7 @@ function NewPage(): JSX.Element {
       <button type="button" className="tpl" onClick={() => file('file.new')}><TemplatePreview id="blank" /><span>Blank document</span></button>
       {TEMPLATES.map(t => <button type="button" key={t.id} className="tpl" title={t.description} onClick={() => void newFromTemplate(t.id).catch(e => toast(String(e)))}><TemplatePreview id={t.id} /><span>{t.name}</span><small>{t.description}</small></button>)}
     </div>
+    <MyTemplates onOpen={p => file('file.open', p)} onSave={() => file('file.saveAsTemplate')} />
     <p className="muted small">Blank documents open in a new window. Templates replace the document in this window (you'll be asked to save changes first).</p>
   </div>
 }
@@ -96,7 +95,7 @@ function OpenPage(): JSX.Element {
 }
 
 function ExportPage(): JSX.Element {
-  const items: [string, string, string, typeof FileDown][] = [['pdf', 'PDF', 'Preserves layout and formatting; widely shared and printed.', FileDown], ['docx', 'Word Document (.docx)', 'Save a copy for Microsoft Word and compatible apps.', FileType2], ['html', 'Web Page (.html)', 'Publish as a single web page.', FileCode], ['md', 'Markdown (.md)', 'Plain text with lightweight formatting.', Hash], ['txt', 'Plain Text (.txt)', 'Text only, without formatting.', FileText]]
+  const items: [string, string, string, typeof FileDown][] = [['pdf', 'PDF', 'Preserves layout and formatting; widely shared and printed.', FileDown], ['docx', 'Word Document (.docx)', 'Save a copy for Microsoft Word and compatible apps.', FileType2], ['dotx', 'Word Template (.dotx)', 'A starting point for new documents, here and in Word.', FileType2], ['odt', 'OpenDocument Text (.odt)', 'For LibreOffice, OpenOffice and other office suites.', FileType2], ['rtf', 'Rich Text Format (.rtf)', 'Opens in almost any word processor, old or new.', FileType2], ['epub', 'EPUB Book (.epub)', 'For e-readers: a chapter for each Heading 1.', BookOpen], ['html', 'Web Page (.html)', 'Publish as a single web page.', FileCode], ['md', 'Markdown (.md)', 'Plain text with lightweight formatting.', Hash], ['txt', 'Plain Text (.txt)', 'Text only, without formatting.', FileText]]
   return <div className="bs-page"><h1>Export</h1>
     <div className="bs-export">{items.map(([fmt, label, desc, I]) => <button type="button" key={fmt} className="bs-export-item" onClick={() => fmt === 'pdf' ? file('file.exportPdf') : file('file.export', fmt)}><I size={26} /><span><strong>{label}</strong><small>{desc}</small></span></button>)}</div>
   </div>

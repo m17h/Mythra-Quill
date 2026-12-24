@@ -16,12 +16,14 @@ import { paginationPlugin } from './pagination'
 import { searchPlugin } from './search'
 import { proofingPlugin } from './proofing'
 import { interactionPlugin } from './interaction'
+import { pasteRtfPlugin } from './pasteRtf'
 
 export function editorPlugins(): Plugin[] {
   return [
     viewOptionsPlugin(),
     interactionPlugin(),
     autoCorrectPlugin(),
+    pasteRtfPlugin(),
     ...editingKeymaps(),
     columnResizing({ cellMinWidth: 24, lastColumnResizable: true, View: QuillTableView }),
     tableEditing(),

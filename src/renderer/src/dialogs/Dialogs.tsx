@@ -54,6 +54,13 @@ const quickPartsDialogs = () => import('./QuickPartsDialogs')
 const SaveQuickPartDialog = dialog(quickPartsDialogs, m => m.SaveQuickPartDialog)
 const QuickPartsDialog = dialog(quickPartsDialogs, m => m.QuickPartsDialog)
 const CrossReferenceDialog = dialog(() => import('./CrossReferenceDialog'), m => m.CrossReferenceDialog)
+const fileDialogs = () => import('./FileDialogs')
+const OpenPasswordDialog = dialog(fileDialogs, m => m.OpenPasswordDialog)
+const EncryptDialog = dialog(fileDialogs, m => m.EncryptDialog)
+const ExportPdfDialog = dialog(fileDialogs, m => m.ExportPdfDialog)
+const InspectDialog = dialog(fileDialogs, m => m.InspectDialog)
+const SaveTemplateDialog = dialog(fileDialogs, m => m.SaveTemplateDialog)
+const VersionHistoryDialog = dialog(() => import('./VersionHistoryDialog'), m => m.VersionHistoryDialog)
 
 function MessageDialog({ d }: { d: Extract<DialogState, { type: 'message' }> }): JSX.Element {
   const buttons = d.buttons ?? ['OK']
@@ -116,6 +123,12 @@ function DialogBody({ d }: { d: DialogState }): JSX.Element | null {
     case 'language': return <LanguageDialog />
     case 'saveQuickPart': return <SaveQuickPartDialog />
     case 'quickParts': return <QuickPartsDialog />
+    case 'openPassword': return <OpenPasswordDialog name={d.name} wrong={d.wrong} onPassword={d.onPassword} />
+    case 'encrypt': return <EncryptDialog />
+    case 'exportPdf': return <ExportPdfDialog />
+    case 'inspect': return <InspectDialog />
+    case 'saveTemplate': return <SaveTemplateDialog />
+    case 'versionHistory': return <VersionHistoryDialog />
     case 'message': return <MessageDialog d={d} />
     case 'prompt': return <PromptDialog d={d} />
     default: return null

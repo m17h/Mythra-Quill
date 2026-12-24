@@ -11,7 +11,7 @@ export interface AppExtras {
   spell: { isMisspelled(word: string): boolean; suggestions(word: string): string[] }
   fonts(): Promise<string[]>
   /** Electron clipboard (preload): html/text plus a PNG data URL when the clipboard holds an image. */
-  readClipboard(): Promise<{ html?: string; text?: string; image?: string | null }> | { html?: string; text?: string; image?: string | null }
+  readClipboard(): Promise<{ html?: string; text?: string; rtf?: string; image?: string | null }> | { html?: string; text?: string; rtf?: string; image?: string | null }
 }
 
 export function appExtras(): Partial<AppExtras> {

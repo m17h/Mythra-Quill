@@ -85,7 +85,7 @@ function paragraphDecos(ctx: Ctx, node: PMNode, pos: number, prev: PMNode | null
   if (label) {
     const lay = listLabelLayout(label.level)
     const run = c.eff.run
-    const font = label.level.font && !isSymbolFont(label.level.font) ? label.level.font : run.fontFamily
+    const font = label.level.font && (!isSymbolFont(label.level.font) || /[\uf020-\uf0ff]/.test(label.label)) ? label.level.font : run.fontFamily
     const css = [...runCss({ ...run, fontFamily: font, underline: undefined, strike: undefined, highlight: undefined }), `min-width:${lay.minWidth}pt`, `text-align:${lay.textAlign}`, `padding-right:${lay.paddingRight}pt`].join(';')
     const text = label.label
     ctx.decos.push(Decoration.widget(pos + 1, () => {

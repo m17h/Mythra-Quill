@@ -6,9 +6,10 @@
 import * as core from '@core/commands'
 import { pxToPt } from '@core/model/units'
 import { exec, target } from '@renderer/commands/focus'
+import { insertRtf, looksLikeWord } from '@renderer/editor/pasteRtf'
 import { appExtras } from '@renderer/util/native'
 
-export interface ClipboardData { html?: string; text?: string; image?: Blob }
+export interface ClipboardData { html?: string; text?: string; rtf?: string; image?: Blob }
 export type PasteKind = 'html' | 'merge' | 'text' | 'unicode' | 'picture'
 
 export async function readClipboard(): Promise<ClipboardData> {
@@ -20,6 +21,7 @@ export async function readClipboard(): Promise<ClipboardData> {
       const d = await native()
       if (d.html) out.html = d.html
       if (d.text) out.text = d.text
+      if (d.rtf) out.rtf = d.rtf
       if (d.image) out.image = dataUrlToBlob(d.image)
       if (out.html || out.text || out.image) return out
     } catch { /* fall back to the web Clipboard API */ }
@@ -94,6 +96,7 @@ export async function pasteAs(kind: PasteKind, data?: ClipboardData): Promise<bo
     const k = Math.min(1, 468 / Math.max(1, size.width))
     return exec(core.insertImage({ src, width: size.width * k, height: size.height * k, alt: 'Pasted picture' }), true, 'text')
   }
+  if (kind === 'html' && d.rtf && d.html && looksLikeWord(d.html) && !view.dom.classList.contains('q-nested') && await insertRtf(view, d.rtf, d.html)) return true
   if ((kind === 'html' || kind === 'merge') && d.html) {
     const pasteHTML = (view as unknown as { pasteHTML?: (html: string) => boolean }).pasteHTML
     if (pasteHTML) return pasteHTML.call(view, kind === 'merge' ? mergeFormattingHtml(d.html) : d.html)

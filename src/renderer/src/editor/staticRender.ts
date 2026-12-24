@@ -9,6 +9,7 @@ import { blocksFromJSON } from '@core/model/document'
 import type { StyleSheet } from '@core/model/styles'
 import { computeListLabels, type ListLabel } from '@core/model/numbering'
 import { fieldResult, type FieldContext } from '@core/commands/fields'
+import { tocLine } from '@core/io/generated'
 import { cellContext, cellCss, effectiveParagraph, paragraphRender, tableCss, type CellContext } from './layout/props'
 import { listLabelLayout, noteLabel } from './layout/pure'
 import { applyImageAttrs, applyWrap, renderChart, renderEquation, renderShape } from './render'
@@ -37,8 +38,17 @@ function getSerializer(ctx: () => StaticContext): DOMSerializer {
     footnote: node => { const s = document.createElement('sup'); s.className = 'q-note-ref'; const n = ctx().noteNumber?.(node.attrs.id); s.textContent = n ? noteLabel(n, node.attrs.kind) : '*'; return s },
     bookmark: () => document.createElement('span'),
     page_break: () => document.createElement('span'),
-    toc: node => { const d = document.createElement('div'); d.className = 'q-toc'; d.textContent = node.attrs.title || 'Contents'; return d }
+    toc: node => { const d = document.createElement('div'); d.className = 'q-toc'; d.textContent = node.attrs.title || 'Contents'; for (const e of node.attrs.entries ?? []) d.appendChild(tocEntry(node.attrs, e)); return d }
   }, base.marks)
+}
+
+/** One line of a contents list, index or bibliography, with its page number at the right. */
+function tocEntry(attrs: Record<string, any>, entry: Record<string, any>): HTMLElement {
+  const { text, page } = tocLine(attrs, entry), row = document.createElement('div'), left = document.createElement('span')
+  row.style.cssText = `display:flex;justify-content:space-between;gap:1em;margin:0 0 4pt ${((entry.level ?? 1) - 1) * 12}pt`
+  left.textContent = text; row.appendChild(left)
+  if (page) { const right = document.createElement('span'); right.textContent = page; row.appendChild(right) }
+  return row
 }
 
 let currentCtx: StaticContext | null = null

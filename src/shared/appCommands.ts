@@ -22,7 +22,8 @@ export const APP_COMMANDS = [
   'review.acceptAll', 'review.rejectAll', 'review.nextChange', 'review.previousChange', 'review.nextComment', 'review.previousComment',
   'references.updateToc', 'references.updateFields',
   'claude.newChat', 'claude.focus', 'app.settings',
-  'review.thesaurus', 'review.readAloud', 'review.language', 'review.autoCorrect', 'insert.quickParts'
+  'review.thesaurus', 'review.readAloud', 'review.language', 'review.autoCorrect', 'insert.quickParts',
+  'file.saveAsTemplate', 'file.encrypt', 'file.inspect', 'file.versionHistory', 'file.autoSave'
 ] as const
 
 export type AppCommand = (typeof APP_COMMANDS)[number]

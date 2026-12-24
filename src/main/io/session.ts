@@ -1,48 +1,51 @@
 import { app, BrowserWindow, clipboard, dialog, ipcMain, type IpcMainInvokeEvent, type IpcMainEvent } from 'electron'
 import { basename, dirname, extname, isAbsolute, join, resolve } from 'node:path'
-import { readFile, writeFile, rename, unlink, mkdir, readdir } from 'node:fs/promises'
+import { readFile, rename, unlink, mkdir, readdir } from 'node:fs/promises'
 import { randomUUID } from 'node:crypto'
 import type { DirtyQuery, DirtyResponse, DocumentState } from '../../preload/app'
 import { setSpellLanguages } from './spellLanguages'
+import { formatForPath, isForeignPath } from '../../core/io/paths'
+import { atomicWrite } from './disk'
+import { protections } from './stores'
 
-interface Session extends DocumentState { ready: boolean; pending: string[]; bypassClose: boolean; checking: boolean; recoveryPending: string[]; recoverySource?: string }
+interface Session extends DocumentState { ready: boolean; pending: string[]; bypassClose: boolean; checking: boolean; recoveryPending: string[]; recoverySource?: string; recovered?: boolean }
 const sessions = new Map<number, Session>()
 const queries = new Map<string, { windowId: number; resolve: (value: DirtyResponse | null) => void }>()
 const discardChecks = new Map<number, Promise<boolean>>()
 let recentFiles: string[] = []
 let onRecentChange = () => {}
-const extensions = new Set(['.docx', '.txt', '.md', '.markdown', '.html', '.htm'])
-const filters = [{ name: 'Documents', extensions: ['docx', 'txt', 'md', 'markdown', 'html', 'htm'] }, { name: 'Word Document', extensions: ['docx'] }, { name: 'All Files', extensions: ['*'] }]
 const recentPath = () => join(app.getPath('userData'), 'recent-files.json')
 export const getRecentFiles = () => [...recentFiles]
-export const supportedFile = (path: string) => extensions.has(extname(path).toLowerCase())
+/** Files the app opens, and the ones it can explain (.doc, .pages). */
+export const supportedFile = (path: string) => formatForPath(path) !== null || isForeignPath(path)
 
-function owner(event: IpcMainInvokeEvent | IpcMainEvent): BrowserWindow {
+export function owner(event: IpcMainInvokeEvent | IpcMainEvent): BrowserWindow {
   const win = BrowserWindow.fromWebContents(event.sender)
   if (!win || !sessions.has(win.id) || event.senderFrame !== event.sender.mainFrame) throw new Error('Untrusted IPC sender')
   return win
 }
-function checkedPath(path: unknown, docxOnly = false): string {
+/** An absolute path of a type the app handles; `only` narrows it to certain extensions. */
+export function checkedPath(path: unknown, only?: readonly string[]): string {
   if (typeof path !== 'string' || !isAbsolute(path) || path.includes('\0')) throw new Error('Expected an absolute file path')
-  if (docxOnly ? extname(path).toLowerCase() !== '.docx' : !supportedFile(path)) throw new Error('Unsupported file type')
+  if (only ? !only.includes(extname(path).slice(1).toLowerCase()) : !supportedFile(path)) throw new Error('Unsupported file type')
   return resolve(path)
-}
-async function atomicWrite(path: string, data: Uint8Array | string): Promise<void> {
-  const temp = join(dirname(path), `.${basename(path)}.${randomUUID()}.tmp`)
-  try { await writeFile(temp, data, { flag: 'wx' }); await rename(temp, path) }
-  finally { await unlink(temp).catch(() => {}) }
 }
 export async function loadRecentFiles(changed: () => void): Promise<void> {
   onRecentChange = changed
   try { const data: unknown = JSON.parse(await readFile(recentPath(), 'utf8')); if (Array.isArray(data)) recentFiles = data.filter((p): p is string => typeof p === 'string' && isAbsolute(p) && supportedFile(p)).slice(0, 12) } catch { /* first launch */ }
 }
-async function addRecent(path: string) {
-  recentFiles = [path, ...recentFiles.filter(p => process.platform === 'win32' ? p.toLowerCase() !== path.toLowerCase() : p !== path)].slice(0, 12)
-  app.addRecentDocument(path)
+const samePath = (a: string, b: string) => process.platform === 'win32' ? a.toLowerCase() === b.toLowerCase() : a === b
+async function writeRecent(next: string[]) {
+  recentFiles = next
   onRecentChange()
   await mkdir(app.getPath('userData'), { recursive: true })
   await atomicWrite(recentPath(), JSON.stringify(recentFiles)).catch(() => {})
 }
+export async function addRecent(path: string) {
+  app.addRecentDocument(path)
+  await writeRecent([path, ...recentFiles.filter(p => !samePath(p, path))].slice(0, 12))
+}
+export async function removeRecent(path: string) { if (recentFiles.some(p => samePath(p, path))) await writeRecent(recentFiles.filter(p => !samePath(p, path))) }
 export function openInWindow(win: BrowserWindow, path: string): void {
   if (!supportedFile(path)) return
   const state = sessions.get(win.id)
@@ -64,9 +67,8 @@ export function attachSession(win: BrowserWindow): void {
   })
   win.on('closed', () => {
     if (sessions.get(win.id)?.bypassClose) void clearRecovery(win.id)
-    const source = sessions.get(win.id)?.recoverySource
-    if (sessions.get(win.id)?.bypassClose && source) void unlink(source).catch(() => {})
     sessions.delete(win.id)
+    protections.release(win.id)
     for (const [id, query] of queries) if (query.windowId === win.id) { queries.delete(id); query.resolve(null) }
   })
 }
@@ -130,27 +132,25 @@ export function registerFileIpc(createWindow: () => BrowserWindow): void {
   ipcMain.on('app:replace-misspelling', (event, word: unknown) => { const win = owner(event); if (typeof word === 'string' && word.length <= 256) win.webContents.replaceMisspelling(word) })
   ipcMain.on('app:add-to-dictionary', (event, word: unknown) => { const win = owner(event); if (typeof word === 'string' && word.length > 0 && word.length <= 256 && !/[\r\n\0]/.test(word)) win.webContents.session.addWordToSpellCheckerDictionary(word) })
   ipcMain.on('app:set-spell-languages', (event, languages: unknown) => { const win = owner(event); if (Array.isArray(languages)) setSpellLanguages(win.webContents.session, languages.filter((l): l is string => typeof l === 'string').slice(0, 8)) })
-  ipcMain.handle('app:save-recovery', async (event, bytes: unknown) => {
-    const win = owner(event)
+  ipcMain.on('app:recovered', (event, path: unknown) => { const state = sessions.get(owner(event).id); if (state?.recoverySource && state.recoverySource === path) state.recovered = true })
+  ipcMain.handle('app:save-recovery', async (event, bytes: unknown, protection?: string | null) => {
+    const win = owner(event), held = protections.get(win.id, protection)
     if (!(bytes instanceof Uint8Array) || bytes.length > 128 * 1024 * 1024) throw new Error('Invalid recovery snapshot')
-    await recoveryWork(win.id, async () => { if (!sessions.get(win.id)?.dirty) return; await mkdir(recoveryDir(), { recursive: true }); await atomicWrite(recoveryPath(win.id), bytes) })
-  })
-  ipcMain.handle('files:choose-export-format', async event => {
-    const { response } = await dialog.showMessageBox(owner(event), { type: 'question', message: 'Export document', detail: 'Choose the format for a copy of this document.', buttons: ['PDF', 'Word (.docx)', 'Markdown', 'Web Page (.html)', 'Plain Text', 'Cancel'], cancelId: 5 })
-    return ['pdf', 'docx', 'md', 'html', 'txt'][response] ?? null
+    await recoveryWork(win.id, async () => { if (!sessions.get(win.id)?.dirty) return; await mkdir(recoveryDir(), { recursive: true }); await atomicWrite(recoveryPath(win.id), held ? await held.encrypt(bytes) : bytes) })
   })
   ipcMain.on('app:close', event => owner(event).close())
   ipcMain.handle('app:confirm-replace', event => confirmDiscard(owner(event)))
   ipcMain.handle('app:new-window', event => { owner(event); createWindow() })
   ipcMain.handle('app:read-clipboard', async event => {
     owner(event)
-    const out: { html?: string; text?: string; image: string | null } = { image: null }
+    const out: { html?: string; text?: string; rtf?: string; image: string | null } = { image: null }
     for (const item of await clipboard.read()) {
       for (const type of item.types) {
         const value = await item.getType(type)
         if (!(value instanceof Blob)) continue
         if (type === 'text/html' && !out.html) out.html = await value.text()
         else if (type === 'text/plain' && !out.text) out.text = await value.text()
+        else if (type === 'text/rtf' && !out.rtf && value.size < 60_000_000) out.rtf = await value.text()
         else if (type.startsWith('image/') && !out.image) out.image = `data:${type};base64,${Buffer.from(await value.arrayBuffer()).toString('base64')}`
       }
     }
@@ -161,57 +161,10 @@ export function registerFileIpc(createWindow: () => BrowserWindow): void {
     const win = owner(event)
     await new Promise<void>((resolve, reject) => win.webContents.print({ printBackground: true }, (ok, reason) => ok || reason === 'cancelled' ? resolve() : reject(new Error(reason))))
   })
-  ipcMain.handle('files:open-dialog', async event => {
-    const result = await dialog.showOpenDialog(owner(event), { properties: ['openFile'], filters })
-    return result.canceled ? null : result.filePaths[0] ?? null
-  })
-  ipcMain.handle('files:read', async (event, path: string) => {
-    owner(event); path = checkedPath(path)
-    const bytes = new Uint8Array(await readFile(path)); if (dirname(path) !== recoveryDir()) await addRecent(path); return bytes
-  })
-  const exportTypes: Record<string, { name: string; ext: string }> = {
-    docx: { name: 'Word Document', ext: 'docx' }, pdf: { name: 'PDF', ext: 'pdf' }, txt: { name: 'Plain Text', ext: 'txt' },
-    md: { name: 'Markdown', ext: 'md' }, html: { name: 'Web Page', ext: 'html' }
-  }
-  const saveDialog = async (win: BrowserWindow, suggested?: string, kind = 'docx') => {
-    const type = exportTypes[kind] ?? exportTypes.docx
-    const base = suggested ? suggested.replace(/\.[^.\\/]+$/, '') + '.' + type.ext : join(app.getPath('documents'), `Document1.${type.ext}`)
-    const result = await dialog.showSaveDialog(win, { defaultPath: base, filters: [{ name: type.name, extensions: [type.ext] }], properties: ['showOverwriteConfirmation', 'createDirectory'] })
-    if (result.canceled || !result.filePath) return null
-    return extname(result.filePath) ? result.filePath : `${result.filePath}.${type.ext}`
-  }
-  ipcMain.handle('files:save-as-dialog', (event, suggested?: string) => saveDialog(owner(event), suggested))
-  ipcMain.handle('files:save', async (event, bytes: Uint8Array, path?: string) => {
-    const win = owner(event)
-    if (!(bytes instanceof Uint8Array)) throw new Error('Expected document bytes')
-    const target = path ?? await saveDialog(win)
-    if (!target) return null
-    const valid = checkedPath(target, true)
-    await atomicWrite(valid, bytes); await addRecent(valid); return valid
-  })
-  /** Export text/bytes as another format (txt, md, html, docx copy). Does not change the document's path. */
-  ipcMain.handle('files:export', async (event, kind: string, data: Uint8Array | string, suggested?: string) => {
-    if (!Object.hasOwn(exportTypes, kind) || kind === 'pdf') throw new Error('Unsupported export type')
-    if (typeof data !== 'string' && !(data instanceof Uint8Array)) throw new Error('Expected export data')
-    const target = await saveDialog(owner(event), suggested, kind)
-    if (!target) return null
-    const valid = checkedPath(target)
-    if (extname(valid).toLowerCase() !== '.' + exportTypes[kind].ext) throw new Error('Export extension does not match the selected format')
-    await atomicWrite(valid, data); return valid
-  })
-  /** Export the window's print rendering as PDF (renderer applies print layout CSS first). */
-  ipcMain.handle('files:export-pdf', async (event, suggested?: string) => {
-    const win = owner(event)
-    const target = await saveDialog(win, suggested, 'pdf')
-    if (!target) return null
-    if (extname(target).toLowerCase() !== '.pdf' || !isAbsolute(target)) throw new Error('Expected a .pdf path')
-    const pdf = await win.webContents.printToPDF({ printBackground: true, preferCSSPageSize: true, margins: { top: 0, bottom: 0, left: 0, right: 0 } })
-    await atomicWrite(resolve(target), new Uint8Array(pdf)); return target
-  })
-  ipcMain.handle('files:recent', event => { owner(event); return getRecentFiles() })
 }
 
 const recoveryDir = () => join(app.getPath('userData'), 'recovery')
+export const isRecoveryFile = (path: string) => dirname(path) === recoveryDir()
 const recoveryPath = (id: number) => join(recoveryDir(), `${id}.docx`)
 const recoveryWrites = new Map<number, Promise<void>>()
 function recoveryWork(id: number, work: () => Promise<void>): Promise<void> {
@@ -220,8 +173,9 @@ function recoveryWork(id: number, work: () => Promise<void>): Promise<void> {
   void pending.finally(() => { if (recoveryWrites.get(id) === pending) recoveryWrites.delete(id) }).catch(() => {})
   return pending
 }
-async function clearRecovery(id: number): Promise<void> {
-  const source = sessions.get(id)?.recoverySource
+export async function clearRecovery(id: number): Promise<void> {
+  // A copy that was never opened (its password prompt was cancelled) stays for the next start.
+  const session = sessions.get(id), source = session?.recovered ? session.recoverySource : undefined
   await recoveryWork(id, async () => { await unlink(recoveryPath(id)).catch(() => {}); if (source) await unlink(source).catch(() => {}) })
 }
 /** Move old window ids aside before new windows can write snapshots with the same id. */
@@ -238,7 +192,7 @@ export async function findRecoveries(): Promise<string[]> {
 }
 export function restoreInWindow(win: BrowserWindow, path: string): void {
   const state = sessions.get(win.id); if (!state) return
-  state.recoverySource = path
+  state.recoverySource = path; state.recovered = false
   if (state.ready) win.webContents.send('app:restore-recovery', path)
   else state.recoveryPending.push(path)
 }

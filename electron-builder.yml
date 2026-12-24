@@ -46,6 +46,24 @@ mac:
       arch: [arm64]
     - target: zip
       arch: [arm64]
+  # Offered under Open With; the default app for these files stays what it is. Windows: build/installer.nsh.
+  fileAssociations:
+    - ext: rtf
+      name: Rich Text Document
+      role: Editor
+      rank: Alternate
+    - ext: odt
+      name: OpenDocument Text
+      role: Editor
+      rank: Alternate
+    - ext: dotx
+      name: Word Template
+      role: Editor
+      rank: Alternate
+    - ext: [docm, dotm]
+      name: Word Macro-Enabled Document
+      role: Viewer
+      rank: Alternate
   minimumSystemVersion: '12.0'
   category: public.app-category.productivity
   hardenedRuntime: true

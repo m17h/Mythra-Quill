@@ -6,6 +6,7 @@ import { checkForUpdatesNow } from './updater'
 const mac = process.platform === 'darwin'
 const labels: Partial<Record<AppCommand, string>> = {
   'file.new': 'New Document', 'file.open': 'Open…', 'file.save': 'Save', 'file.saveAs': 'Save As…', 'file.exportPdf': 'Export as PDF…', 'file.export': 'Export…',
+  'file.saveAsTemplate': 'Save as Template…', 'file.versionHistory': 'Version History…', 'file.encrypt': 'Encrypt with Password…', 'file.inspect': 'Inspect Document…',
   'file.print': 'Print…', 'file.pageSetup': 'Page Setup…', 'file.properties': 'Properties…', 'file.close': 'Close Window',
   'edit.pasteSpecial': 'Paste Special…', 'edit.pasteText': 'Paste and Match Formatting', 'edit.find': 'Find…', 'edit.replace': 'Replace…', 'edit.goTo': 'Go To…',
   'view.printLayout': 'Print Layout', 'view.webLayout': 'Web Layout', 'view.readMode': 'Read Mode', 'view.zoomIn': 'Zoom In', 'view.zoomOut': 'Zoom Out', 'view.zoomReset': 'Actual Size',
@@ -56,7 +57,7 @@ const items = (...commands: (AppCommand | '-')[]): MenuItemConstructorOptions[] 
 export function installMenu(createWindow: () => BrowserWindow): void {
   const recent = getRecentFiles()
   const openRecent: MenuItemConstructorOptions = { label: 'Open Recent', submenu: recent.length ? recent.map(path => ({ label: path, click: () => openInWindow(BrowserWindow.getFocusedWindow() ?? createWindow(), path) })) : [{ label: 'No Recent Files', enabled: false }] }
-  const file: MenuItemConstructorOptions[] = [...items('file.new', 'file.open'), openRecent, sep, ...items('file.save', 'file.saveAs', 'file.exportPdf', 'file.export', '-', 'file.pageSetup', 'file.print', '-', 'file.properties', 'file.close')]
+  const file: MenuItemConstructorOptions[] = [...items('file.new', 'file.open'), openRecent, sep, ...items('file.save', 'file.saveAs', 'file.saveAsTemplate', 'file.exportPdf', 'file.export', '-', 'file.versionHistory', 'file.encrypt', 'file.inspect', '-', 'file.pageSetup', 'file.print', '-', 'file.properties', 'file.close')]
   const template: MenuItemConstructorOptions[] = []
   const checkUpdates: MenuItemConstructorOptions = { label: 'Check for Updates…', click: () => { void checkForUpdatesNow() } }
   if (mac) template.push({ label: app.name, submenu: [{ role: 'about' }, checkUpdates, sep, item('app.settings'), sep, { role: 'services' }, sep, { role: 'hide' }, { role: 'hideOthers' }, { role: 'unhide' }, sep, { role: 'quit' }] })

@@ -2,6 +2,7 @@ import { app, BrowserWindow, session, shell } from 'electron'
 import { join, resolve } from 'node:path'
 import { registerClaudeIpc } from './claude'
 import { attachSession, bypassAllClose, confirmDiscard, loadRecentFiles, openInWindow, registerFileIpc, supportedFile, findRecoveries, restoreInWindow } from './io/session'
+import { registerDocumentIpc } from './io/documentIpc'
 import { installMenu } from './menu'
 import { initialBounds, rememberBounds } from './windows/bounds'
 import { migrateLegacyUserData } from './legacyData'
@@ -71,6 +72,7 @@ else {
     const recoveries = await findRecoveries()
     registerClaudeIpc()
     registerFileIpc(createWindow)
+    registerDocumentIpc()
     registerUpdaterIpc()
     await loadRecentFiles(() => installMenu(createWindow))
     installMenu(createWindow)

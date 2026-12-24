@@ -10,6 +10,7 @@ import { focusEditor } from '@renderer/commands/focus'
 import { fileCommand } from '@renderer/util/native'
 import { tip } from '@renderer/toolbar/controls'
 import { useCommandEnabled } from '@renderer/toolbar/commandState'
+import { AutoSaveSwitch } from './AutoSaveSwitch'
 
 type Icon = ComponentType<{ size?: number; strokeWidth?: number }>
 /** Commands available in the Quick Access Toolbar. file.* ids go to the IO handler. */
@@ -58,6 +59,7 @@ export function TitleBar(): JSX.Element {
     <div className="qat" role="toolbar" aria-label="Quick Access Toolbar">
       {qat.filter(id => QAT_ITEMS[id]).map(id => <QatButton key={id} id={id} />)}
       <button ref={more} type="button" className="icon-btn qat-more" aria-label="Customize Quick Access Toolbar" title="Customize Quick Access Toolbar" onMouseDown={e => e.preventDefault()} onClick={() => openMenuAt(more.current!, customizeMenu())}><ChevronDown size={12} /></button>
+      <AutoSaveSwitch />
     </div>
     <div className="titlebar-name" title={title}>{title}{dirty ? ' •' : ''}<span className="titlebar-app"> — Mythra Quill</span></div>
     <button type="button" className={`ribbon-claude-btn ${showClaude ? 'active' : ''}`} aria-pressed={showClaude} title={showClaude ? 'Hide Claude (your chat stays open)' : 'Ask Claude'} onClick={() => run('view.toggleClaude')}><ClaudeLogo size={15} /><span>Claude</span></button>

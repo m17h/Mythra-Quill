@@ -1,17 +1,20 @@
 import { XMLParser, XMLBuilder } from 'fast-xml-parser'
 export interface X { name: string; attrs: Record<string, string>; children: X[]; text: string }
 const local = (s: string) => s.split(':').at(-1)!
+/** The XML parser leaves &#8217; as it is; XML markup characters stay escaped. */
+const numericReferences = (xml: string): string => !xml.includes('&#') ? xml : xml.replace(/&#(?:x([\da-f]{1,6})|(\d{1,7}));/gi, (_, hex, dec) => { const code = hex ? parseInt(hex, 16) : Number(dec); return code > 0x10ffff || code === 0 ? '' : NAMED[code] ?? String.fromCodePoint(code) })
+const NAMED: Record<number, string> = { 34: '&quot;', 38: '&amp;', 39: '&apos;', 60: '&lt;', 62: '&gt;' }
 export function parse(xml: string): X {
   // Do not expand document-defined entities (OOXML does not require a DTD).
   if (/<!DOCTYPE|<!ENTITY/i.test(xml)) throw new Error('DTD is not allowed in document XML')
-  const parser = new XMLParser({ preserveOrder: true, ignoreAttributes: false, attributeNamePrefix: '', trimValues: false, parseTagValue: false })
+  const parser = new XMLParser({ preserveOrder: true, ignoreAttributes: false, attributeNamePrefix: '', trimValues: false, parseTagValue: false, maxNestedTags: 4000 })
   const convert = (items: Record<string, any>[]): X[] => items.flatMap(item => {
     const key = Object.keys(item).find(k => k !== ':@')!
     if (key === '#text' || key === '#cdata') return [{ name: '#text', attrs: {}, children: [], text: String(item[key]) }]
     if (!key || key.startsWith('?') || key.startsWith('#')) return []
     return [{ name: local(key), attrs: Object.fromEntries(Object.entries(item[':@'] ?? {}).map(([k, v]) => [local(k), String(v)])), children: convert(item[key] ?? []), text: '' }]
   })
-  return { name: 'root', attrs: {}, children: convert(parser.parse(xml)), text: '' }
+  return { name: 'root', attrs: {}, children: convert(parser.parse(numericReferences(xml))), text: '' }
 }
 export const kids = (x: X | undefined, name: string): X[] => x?.children.filter(c => c.name === name) ?? []
 export const child = (x: X | undefined, name: string): X | undefined => kids(x, name)[0]
@@ -40,7 +43,7 @@ export function orderedXml(source: string): string {
     pBdr: 'top left bottom right between bar', tblBorders: 'top left bottom right insideH insideV', tcBorders: 'top left bottom right insideH insideV',
     tblCellMar: 'top left bottom right', tcMar: 'top left bottom right'
   }).map(([name, list]) => [name, list.split(' ')]))
-  const options = { preserveOrder: true, ignoreAttributes: false, attributeNamePrefix: '', trimValues: false, parseTagValue: false }
+  const options = { preserveOrder: true, ignoreAttributes: false, attributeNamePrefix: '', trimValues: false, parseTagValue: false, maxNestedTags: 4000 }
   const nodes = new XMLParser(options).parse(source) as Record<string, any>[]
   const visit = (items: Record<string, any>[]) => { for (const item of items) for (const [name, children] of Object.entries(item)) if (Array.isArray(children)) { visit(children); const order = orders[local(name)]; if (order) children.sort((a, b) => { const rank = (x: Record<string, any>) => { const i = order.indexOf(local(Object.keys(x).find(k => k !== ':@') ?? '')); return i < 0 ? order.length : i }; return rank(a) - rank(b) }) } }
   visit(nodes)
