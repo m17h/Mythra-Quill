@@ -5,6 +5,9 @@ import { docAttrs, paragraphText } from '../model/document'
 import { insertText } from './insert'
 import { computeListLabels, formatNumber } from '../model/numbering'
 import { assertObjectAttrs } from './objects'
+import { formatDate } from '../model/dates'
+import { controlText } from '../model/controls'
+export { formatDate }
 
 export interface FieldContext {
   page?: number; numPages?: number; sectionPages?: number; fileName?: string; now?: Date; doc?: PMNode; sequence?: number
@@ -60,6 +63,7 @@ function visibleText(doc: PMNode, from: number, to: number, ctx: FieldContext = 
     if (node.isText) text += node.text!.slice(Math.max(0, from - pos), Math.min(node.nodeSize, to - pos))
     else if (node.type.name === 'field') text += fieldResult(node, { ...ctx, doc, pos, page: (ctx.pageOfPos ?? ctx.pageOf)?.(pos) ?? ctx.page })
     else if (node.type.name === 'tab') text += '\t'
+    else if (node.type.name === 'content_control') text += controlText(node.attrs)
     else if (node.type.name === 'hard_break') text += '\n'
     return !node.isInline
   })
@@ -88,15 +92,6 @@ export function referenceTarget(doc: PMNode, name: string, allowPoint = false): 
     return { from: start, to: end }
   }
   return target
-}
-/** Word date tokens, including quoted literal text. Locale is deliberately stable across platforms. */
-export function formatDate(date: Date, wordFormat: string): string {
-  const months = ['January', 'February', 'March', 'April', 'May', 'June', 'July', 'August', 'September', 'October', 'November', 'December']
-  const days = ['Sunday', 'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday']
-  const pad = (v: number) => String(v).padStart(2, '0')
-  const hour12 = date.getHours() % 12 || 12
-  const tokens: Record<string, string> = { yyyy: String(date.getFullYear()), yy: pad(date.getFullYear() % 100), MMMM: months[date.getMonth()], MMM: months[date.getMonth()].slice(0, 3), MM: pad(date.getMonth() + 1), M: String(date.getMonth() + 1), dddd: days[date.getDay()], ddd: days[date.getDay()].slice(0, 3), dd: pad(date.getDate()), d: String(date.getDate()), HH: pad(date.getHours()), H: String(date.getHours()), hh: pad(hour12), h: String(hour12), mm: pad(date.getMinutes()), m: String(date.getMinutes()), ss: pad(date.getSeconds()), s: String(date.getSeconds()), 'am/pm': date.getHours() < 12 ? 'am' : 'pm', 'AM/PM': date.getHours() < 12 ? 'AM' : 'PM' }
-  return wordFormat.replace(/"[^"]*"|'[^']*'|AM\/PM|am\/pm|yyyy|MMMM|dddd|MMM|ddd|yy|MM|dd|HH|hh|mm|ss|M|d|H|h|m|s/g, token => token.startsWith('"') || token.startsWith("'") ? token.slice(1, -1) : tokens[token])
 }
 export function fieldResult(node: PMNode, ctx: FieldContext = {}): string {
   const attrs = node.attrs, metadata = ctx.doc ? docAttrs(ctx.doc).metadata : undefined

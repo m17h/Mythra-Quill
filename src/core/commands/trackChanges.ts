@@ -10,7 +10,7 @@ const ORIGIN = 'quill:origin'
 export const TRACK_RESOLUTION = 'quill:revision-resolution'
 export const TRACK_SKIP_STEPS = 'quill:revision-skip-steps'
 export const TRACK_AUTHOR = 'quill:revision-author'
-const corrected = new PluginKey('quill:tracked')
+export const corrected = new PluginKey('quill:tracked')
 let author = 'User'
 export function setTrackChangesAuthor(name: string): void { author = name.trim() || 'User' }
 export interface Change {

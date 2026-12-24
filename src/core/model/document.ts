@@ -2,6 +2,7 @@ import type { Node as PMNode } from 'prosemirror-model'
 import { schema, type BlockJSON, type CommentDef, type DocMetadata, type DocSettings, type SectionAttrs } from './schema'
 import { defaultStyleSheet, type StyleSheet } from './styles'
 import { defaultNumbering, type NumberingDef } from './numbering'
+import { controlText } from './controls'
 
 let counter = 0
 /** Short unique id ('p-lq3k2a-1f'); `prefix` names the kind (p = paragraph, t = table, s = section, c = comment, ...). */
@@ -86,6 +87,7 @@ export function paragraphText(p: PMNode): string {
     else if (child.type.name === 'tab') s += '\t'
     else if (child.type.name === 'hard_break') s += '\n'
     else if (child.type.name === 'field') s += child.attrs.result ?? ''
+    else if (child.type.name === 'content_control' && !child.marks.some(m => m.type.name === 'deletion')) s += controlText(child.attrs)
   })
   return s
 }
