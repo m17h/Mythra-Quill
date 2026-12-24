@@ -30,7 +30,8 @@ const labels: Partial<Record<AppCommand, string>> = {
   'mailings.envelopes': 'Envelopes…', 'mailings.labels': 'Labels…', 'mailings.useList': 'Use an Existing List…', 'mailings.newList': 'Type a New List…', 'mailings.editList': 'Edit Recipient List…', 'mailings.insertField': 'Insert Merge Field…', 'mailings.preview': 'Preview Results', 'mailings.finish': 'Finish & Merge…',
   'review.restrictEditing': 'Restrict Editing…', 'review.markFinal': 'Mark as Final',
   'insert.coverPage': 'Cover Page', 'insert.blankPage': 'Blank Page', 'insert.icons': 'Icons…', 'insert.diagram': 'Diagram…', 'insert.wordArt': 'WordArt', 'insert.textBox': 'Text Box',
-  'design.pageBorders': 'Page Borders…', 'design.customColors': 'Theme Colors…', 'design.customFonts': 'Theme Fonts…', 'picture.compress': 'Compress Pictures…'
+  'design.pageBorders': 'Page Borders…', 'design.customColors': 'Theme Colors…', 'design.customFonts': 'Theme Fonts…', 'picture.compress': 'Compress Pictures…',
+  'claude.write': 'Write with Claude…', 'claude.improve': 'Improve Writing', 'claude.proofread': 'Fix Spelling and Grammar', 'review.compare': 'Compare Documents…', 'review.combine': 'Combine Documents…', 'review.accessibility': 'Check Accessibility'
 }
 const accelerators: Partial<Record<AppCommand, string>> = {
   'file.new': 'CmdOrCtrl+N', 'file.open': 'CmdOrCtrl+O', 'file.save': 'CmdOrCtrl+S', 'file.saveAs': 'CmdOrCtrl+Shift+S', 'file.print': 'CmdOrCtrl+P', 'file.close': 'CmdOrCtrl+W',
@@ -45,7 +46,8 @@ const accelerators: Partial<Record<AppCommand, string>> = {
   'insert.pageBreak': 'CmdOrCtrl+Return', 'insert.link': 'CmdOrCtrl+K', 'insert.comment': 'CmdOrCtrl+Alt+M', 'insert.footnote': 'CmdOrCtrl+Alt+F', 'insert.endnote': 'CmdOrCtrl+Alt+D',
   'view.zoomIn': 'CmdOrCtrl+Alt+=', 'view.zoomOut': 'CmdOrCtrl+-', 'view.zoomReset': 'CmdOrCtrl+0', 'view.toggleFormattingMarks': 'CmdOrCtrl+Shift+8', 'view.toggleClaude': 'CmdOrCtrl+Shift+L',
   'review.trackChanges': 'CmdOrCtrl+Shift+E', 'review.spelling': 'F7', 'review.wordCount': 'CmdOrCtrl+Shift+G', 'app.settings': 'CmdOrCtrl+,',
-  'review.thesaurus': 'Shift+F7', 'review.readAloud': 'Ctrl+Alt+Space'
+  'review.thesaurus': 'Shift+F7', 'review.readAloud': 'Ctrl+Alt+Space',
+  'claude.write': 'CmdOrCtrl+Shift+J'
 }
 /** Default menu shortcuts by command, for the renderer's tooltips and the Customize Keyboard dialog. */
 export const defaultAccelerators = (): Record<string, string> => ({ ...accelerators })
@@ -81,9 +83,9 @@ export function installMenu(createWindow: () => BrowserWindow): void {
     { label: 'Insert', submenu: items('insert.coverPage', 'insert.blankPage', 'insert.pageBreak', 'insert.sectionBreak', '-', 'insert.table', 'insert.image', 'insert.shape', 'insert.icons', 'insert.diagram', 'insert.chart', 'insert.textBox', 'insert.wordArt', '-', 'insert.link', 'insert.bookmark', 'insert.comment', '-', 'insert.header', 'insert.footer', 'insert.pageNumber', '-', 'insert.footnote', 'insert.endnote', 'insert.caption', 'insert.toc', '-', 'insert.quickParts', 'insert.dateTime', 'insert.field', 'insert.symbol', 'insert.equation', 'insert.horizontalRule') },
     { label: 'References', submenu: items('insert.toc', 'references.insertTableOfFigures', 'references.insertBibliography', '-', 'references.insertCitation', 'references.manageSources', '-', 'references.markIndexEntry', 'references.insertIndex', '-', 'table.formula', '-', 'references.updateToc', 'references.updateFields') },
     { label: 'Format', submenu: [...items('format.font', 'format.paragraph', 'format.styles', '-', 'format.bold', 'format.italic', 'format.underline', 'format.strike', 'format.superscript', 'format.subscript', 'format.changeCase', 'format.growFont', 'format.shrinkFont', 'format.clear', '-', 'format.bullets', 'format.numbering', 'format.increaseIndent', 'format.decreaseIndent', '-', 'format.alignLeft', 'format.alignCenter', 'format.alignRight', 'format.justify', '-', 'format.borders', 'format.columns'), sep, { label: 'Layout', submenu: items('layout.margins', 'layout.orientation', 'layout.size') }, { label: 'Design', submenu: items('design.customColors', 'design.customFonts', 'design.pageBorders') }, item('picture.compress')] },
-    { label: 'Review', submenu: items('review.spelling', 'review.thesaurus', 'review.wordCount', 'review.readAloud', '-', 'review.language', 'review.autoCorrect', '-', 'review.trackChanges', 'review.acceptChange', 'review.rejectChange', 'review.acceptAll', 'review.rejectAll', 'review.previousChange', 'review.nextChange', '-', 'insert.comment', 'review.previousComment', 'review.nextComment', '-', 'review.restrictEditing', 'review.markFinal') },
+    { label: 'Review', submenu: items('review.spelling', 'review.thesaurus', 'review.wordCount', 'review.readAloud', '-', 'review.language', 'review.autoCorrect', '-', 'review.trackChanges', 'review.acceptChange', 'review.rejectChange', 'review.acceptAll', 'review.rejectAll', 'review.previousChange', 'review.nextChange', '-', 'insert.comment', 'review.previousComment', 'review.nextComment', '-', 'review.compare', 'review.combine', 'review.accessibility', '-', 'review.restrictEditing', 'review.markFinal') },
     { label: 'Mailings', submenu: items('mailings.envelopes', 'mailings.labels', '-', 'mailings.useList', 'mailings.newList', 'mailings.editList', '-', 'mailings.insertField', 'mailings.preview', '-', 'mailings.finish') },
-    { label: 'Claude', submenu: items('claude.focus', 'claude.newChat', 'view.toggleClaude') },
+    { label: 'Claude', submenu: items('claude.write', 'claude.improve', 'claude.proofread', '-', 'claude.focus', 'claude.newChat', 'view.toggleClaude') },
     { label: 'Window', submenu: [{ role: 'minimize' }, { role: 'zoom' }, ...(mac ? [sep, { role: 'front' as const }] : []), { label: 'New Window', click: () => createWindow() }, ...items('window.arrangeAll', 'window.sideBySide')] },
     { label: 'Help', submenu: [...items('help.open', 'app.search', 'help.shortcuts', 'help.whatsNew'), ...(mac ? [] : [sep, checkUpdates]), { label: 'About Mythra Quill', click: () => app.showAboutPanel() }] }
   )

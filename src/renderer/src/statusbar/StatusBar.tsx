@@ -17,6 +17,7 @@ import { run } from '@renderer/commands/registry'
 import { useOutlineView } from '@renderer/editor/outlineView'
 import { stopExtend, useExtend } from '@renderer/commands/extend'
 import { stepZoom } from '@renderer/commands/actions/view'
+import { AccessibilityStatus } from '@renderer/accessibility/StatusItem'
 
 /** Zoom slider mapping like Word: 10%–100% on the left half, 100%–500% on the right half. */
 export function sliderToZoom(v: number): number { return v <= 50 ? 0.1 + (v / 50) * 0.9 : 1 + ((v - 50) / 50) * 4 }
@@ -82,6 +83,7 @@ export function StatusBar(): JSX.Element {
     <button type="button" className="sb-item" title="Proofing language — click to change" onClick={() => run('review.language')}>{languageName(language)}</button>
     <button type="button" className={`sb-item ${trackChanges ? 'sb-on' : ''}`} title="Track Changes — click to toggle" onClick={() => run('review.trackChanges')}>Track Changes: {trackChanges ? 'On' : 'Off'}</button>
     {extending && <button type="button" className="sb-item sb-on" title="F8 is on: moving the insertion point extends the selection. Click or press Esc to turn it off." onClick={stopExtend}>Extend Selection</button>}
+    <AccessibilityStatus />
     {painter && <span className="sb-item sb-static">Format Painter</span>}
     <span className="sb-toast" aria-live="polite">{toastMsg ?? ''}</span>
     <span className="sb-spacer" />

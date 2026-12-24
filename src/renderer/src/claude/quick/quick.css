@@ -1,0 +1,68 @@
+/* Write with Claude: selection toolbar, card and the marks it leaves in the document while it is open. */
+.q-mini-toolbar { position: fixed; z-index: 700; display: flex; align-items: center; gap: 1px; padding: 3px; background: var(--surface); color: var(--text); border: 1px solid var(--border); border-radius: var(--radius); box-shadow: var(--shadow); animation: q-claude-in 0.12s ease-out; }
+.q-mini-sep { width: 1px; height: 18px; margin: 0 3px; background: var(--border); }
+.q-mini-claude { display: inline-flex; align-items: center; gap: 5px; height: 26px; padding: 0 9px 0 7px; border: 0; border-radius: 4px; background: none; color: var(--text); font: 600 12px var(--ui-font); cursor: pointer; }
+.q-mini-claude:hover { background: var(--hover); }
+.q-mini-claude svg, .q-claude-head > svg { color: var(--claude); flex: none; }
+
+.q-claude-card { position: fixed; z-index: 720; display: flex; flex-direction: column; box-sizing: border-box; max-width: calc(100vw - 24px); overflow: hidden; background: var(--surface); color: var(--text); border: 1px solid var(--border-strong); border-radius: 8px; box-shadow: var(--shadow); font: 13px/1.45 var(--ui-font); animation: q-claude-in 0.14s ease-out; }
+.q-claude-card:focus { outline: none; }
+.q-claude-card :is(button, input, textarea):focus-visible, .q-claude-body:focus-visible { outline: 2px solid var(--focus); outline-offset: -1px; }
+@keyframes q-claude-in { from { opacity: 0; transform: translateY(3px); } }
+.q-claude-head { display: flex; align-items: flex-start; gap: 8px; padding: 9px 10px; }
+.q-claude-head > svg { margin-top: 5px; }
+.q-claude-head > strong { flex: 1; min-width: 0; padding-top: 3px; font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.q-claude-toggle { display: flex; align-items: center; gap: 5px; padding-top: 4px; font-size: 12px; color: var(--text-muted); white-space: nowrap; }
+.q-claude-ask { flex: 1; min-width: 0; display: flex; align-items: flex-end; gap: 6px; }
+.q-claude-ask textarea { flex: 1; min-width: 0; resize: none; border: 0; padding: 4px 2px; background: none; color: inherit; font: inherit; line-height: 1.45; max-height: 140px; }
+.q-claude-card .q-claude-ask textarea:focus-visible { outline: none; }
+.q-claude-ask textarea::placeholder { color: var(--text-muted); }
+.q-claude-send { flex: none; display: grid; place-items: center; width: 26px; height: 26px; border: 0; border-radius: 5px; background: var(--accent); color: var(--accent-text); cursor: pointer; }
+.q-claude-send:disabled { background: var(--surface-3); color: var(--text-muted); cursor: default; }
+.q-claude-caption { padding: 0 14px 4px; font-size: 11px; color: var(--text-muted); }
+.q-claude-actions { display: grid; grid-template-columns: 1fr 1fr; gap: 1px 4px; padding: 5px 6px 7px; border-top: 1px solid var(--border); }
+.q-claude-actions button, .q-claude-starters button { display: flex; align-items: center; gap: 8px; padding: 6px 8px; border: 0; border-radius: 4px; background: none; color: inherit; font: inherit; text-align: left; cursor: pointer; }
+.q-claude-actions button:hover, .q-claude-starters button:hover { background: var(--hover); }
+.q-claude-actions svg { color: var(--text-muted); flex: none; }
+.q-claude-more { margin-left: auto; color: var(--text-muted); }
+.q-claude-starters { display: flex; flex-direction: column; padding: 5px 6px 7px; border-top: 1px solid var(--border); }
+.q-claude-body { flex: 0 1 auto; min-height: 40px; max-height: 320px; overflow: auto; padding: 9px 13px; border-top: 1px solid var(--border); background: var(--surface-2); user-select: text; }
+.q-claude-text { white-space: pre-wrap; overflow-wrap: anywhere; font-size: 13.5px; line-height: 1.6; }
+.q-claude-text ins { color: var(--ins); text-decoration: underline; text-underline-offset: 2px; }
+.q-claude-text del { color: var(--del); text-decoration: line-through; }
+.q-claude-object { padding: 0 5px; border: 1px solid var(--border-strong); border-radius: 3px; font-size: 11px; color: var(--text-muted); white-space: nowrap; }
+.q-claude-md { font-size: 13.5px; line-height: 1.55; overflow-wrap: anywhere; }
+.q-claude-md > :first-child { margin-top: 0; }
+.q-claude-md > :last-child { margin-bottom: 0; }
+.q-claude-md :is(h1, h2, h3, h4) { margin: 10px 0 4px; font-size: 14.5px; }
+.q-claude-md :is(ul, ol) { margin: 6px 0; padding-left: 22px; }
+.q-claude-md table { border-collapse: collapse; font-size: 12.5px; }
+.q-claude-md :is(td, th) { border: 1px solid var(--border-strong); padding: 3px 7px; text-align: left; vertical-align: top; }
+.q-claude-link { text-decoration: underline; }
+.q-claude-status { display: flex; align-items: center; gap: 8px; padding: 8px 12px; border-top: 1px solid var(--border); color: var(--text-muted); }
+.q-claude-status > span { flex: 1; }
+.q-claude-note, .q-claude-hint { padding: 7px 13px; font-size: 12px; border-top: 1px solid var(--border); }
+.q-claude-note { background: var(--accent-soft); }
+.q-claude-note.error { background: none; color: var(--danger); overflow-wrap: anywhere; max-height: 120px; overflow: auto; }
+.q-claude-hint { color: var(--text-muted); }
+.q-claude-buttons { display: flex; flex-wrap: wrap; gap: 6px; padding: 9px 10px; border-top: 1px solid var(--border); }
+.q-claude-buttons .btn, .q-claude-status .btn { display: inline-flex; align-items: center; gap: 5px; }
+.q-claude-refine { display: flex; align-items: center; gap: 8px; padding: 4px 10px 8px 13px; color: var(--text-muted); }
+.q-claude-refine .q-claude-ask { color: var(--text); padding: 1px 1px 1px 8px; border: 1px solid var(--border); border-radius: 6px; }
+.q-claude-refine .q-claude-ask:focus-within { border-color: var(--focus); }
+.q-claude-refine .q-claude-send { width: 22px; height: 22px; margin: 2px; }
+
+/* In the document (always white paper). */
+.q-claude-target { background: rgba(217, 119, 87, 0.2); box-shadow: 0 1px 0 rgba(217, 119, 87, 0.7); }
+.ProseMirror [data-claude-hint] { position: relative; }
+.ProseMirror-focused [data-claude-hint]::after { content: attr(data-claude-hint); position: absolute; left: 4px; top: 0; color: #767676; font-family: var(--ui-font); font-size: 9.5pt; font-style: italic; font-weight: 400; text-transform: none; letter-spacing: 0; text-indent: 0; white-space: nowrap; pointer-events: none; opacity: 0; animation: q-claude-hint 0.4s ease-out 0.9s forwards; }
+@keyframes q-claude-hint { to { opacity: 1; } }
+@keyframes claude-spin { to { transform: rotate(360deg); } }
+.q-claude-card .claude-spin { animation: claude-spin 1.4s linear infinite; }
+@media (prefers-reduced-motion: reduce) { .q-claude-card, .q-mini-toolbar { animation: none; } .q-claude-card .claude-spin { animation: none; } }
+@media print { .q-claude-card, .q-mini-toolbar { display: none !important; } .q-claude-target { background: none; box-shadow: none; } .ProseMirror [data-claude-hint]::after { display: none; } }
+.ask-claude { display: inline-flex; align-items: center; gap: 5px; }
+.ask-claude svg:not(.claude-spin) { color: var(--claude); }
+.claude-spin { animation: claude-spin 1.4s linear infinite; }
+.comment-claude { display: flex; align-items: center; gap: 6px; margin-top: 6px; font-size: 12px; color: var(--text-muted); }
+.comment-claude.error { flex-direction: column; align-items: stretch; color: var(--danger); }

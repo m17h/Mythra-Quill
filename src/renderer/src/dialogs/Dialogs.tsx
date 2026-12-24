@@ -60,6 +60,8 @@ const SaveQuickPartDialog = dialog(quickPartsDialogs, m => m.SaveQuickPartDialog
 const QuickPartsDialog = dialog(quickPartsDialogs, m => m.QuickPartsDialog)
 const CustomizeDialog = dialog(() => import('./CustomizeDialog'), m => m.CustomizeDialog)
 const HelpDialog = dialog(() => import('@renderer/help/HelpDialog'), m => m.HelpDialog)
+const AltTextDialog = dialog(() => import('./AltTextDialog'), m => m.AltTextDialog)
+const CompareDialog = dialog(() => import('./CompareDialog'), m => m.CompareDialog)
 const CrossReferenceDialog = dialog(() => import('./CrossReferenceDialog'), m => m.CrossReferenceDialog)
 const fileDialogs = () => import('./FileDialogs')
 const OpenPasswordDialog = dialog(fileDialogs, m => m.OpenPasswordDialog)
@@ -177,6 +179,8 @@ function DialogBody({ d }: { d: DialogState }): JSX.Element | null {
     case 'formatObject': return <FormatObjectDialog tab={d.tab} />
     case 'customize': return <CustomizeDialog tab={d.tab} command={d.command} />
     case 'help': return <HelpDialog page={d.page} topic={d.topic} query={d.query} />
+    case 'altText': return <AltTextDialog pos={d.pos} />
+    case 'compare': return <CompareDialog mode={d.mode} />
     case 'message': return <MessageDialog d={d} />
     case 'prompt': return <PromptDialog d={d} />
     default: return null

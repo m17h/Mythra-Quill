@@ -26,6 +26,9 @@ import { StatusBar } from '@renderer/statusbar/StatusBar'
 import { NavigationPane } from '@renderer/panes/NavigationPane'
 import { RightPaneHost } from '@renderer/panes/RightPanes'
 import { CommentBalloons } from '@renderer/panes/CommentBalloons'
+import { QuickHost } from '@renderer/claude/quick/QuickHost'
+import { installAccessibilityChecker } from '@renderer/accessibility/checker'
+import { receiveResultInfo } from '@renderer/compare/client'
 import { Dialogs } from '@renderer/dialogs/Dialogs'
 import { MOTION, motionState, usePresence } from '@renderer/motion/presence'
 import { useClosingSurface } from '@renderer/motion/surface'
@@ -157,6 +160,8 @@ export function App(): JSX.Element {
   useEffect(() => installProofing(), [])
   const reading = useReadAloud(s => s.open)
   useEffect(() => installInterface(), [])
+  useEffect(() => installAccessibilityChecker(), [])
+  useEffect(() => { void receiveResultInfo().catch(() => {}) }, [])
   const painter = useUi(s => s.painter)
 
   return <div className={`app ${intro ? 'app-intro' : ''} ${painter ? 'painting' : ''}`}>
@@ -175,6 +180,7 @@ export function App(): JSX.Element {
     <MenuHost />
     <PopupHost />
     {reading && <ReadAloudBar />}
+    <QuickHost />
     <Dialogs />
     <BackstageHost />
     <CommandSearch />

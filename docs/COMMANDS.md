@@ -91,6 +91,20 @@ Claude tool changes (strict schemas; normal approval rules still apply):
 Proofing commands (0.3.0): `proofingAt(state)`, `setProofing({lang?, noProof?}, range?)`, `setDocumentLanguage(tag)`.
 `insertBuildingBlock(block, replace?)` is in `core/proofing/buildingBlocks.ts`.
 
+- New `propose_edit`: `{target, text}` rewrites a span as Claude's tracked changes, also when tracking is off. No approval.
+- New `accessibility`: `{action:'check'|'fix', rule?, ids?}`. New `compare_document`: `{with:'saved'|attached name}`, read-only.
+
+## Round 3: rewriting, comparing, accessibility
+
+- `readPassage(doc, from, to)` -> `{text, objects, paragraphs}`: one line per paragraph, objects as `⟦n⟧`, line breaks as `↵`.
+- `rewritePassage(tr, from, to, text)` applies new wording as the smallest set of edits; returns their number.
+- `markdownBlocks(tr, md)`, `plainParagraphs`, `matchSurroundings`, `wholeParagraphs`, `replaceParagraphs`, `insertBelow`.
+- `TRACK_FORCE` (transaction meta) records a transaction as tracked changes although Track Changes is off.
+- `page_break` and `horizontal_rule` carry a `revision` attr too; `listChanges` reports them as `paragraph_insert` / `paragraph_delete`.
+- `compareDocuments(original, revised, options)` / `combineDocuments(a, b, options)` in `@core/compare` -> `{doc, summary}`.
+  Accepting everything gives the revised text, rejecting everything the original.
+- `checkAccessibility(doc)`, `applyAccessibilityFix(tr, issue)`, `applyAccessibilityFixes(tr, issues)` in `@core/accessibility`.
+
 Live SDK smoke is opt-in only: `QUILL_LIVE_SMOKE=1` enables `src/main/claude/live-smoke.test.ts`.
 Normal `npm run verify` skips it and does not invoke a model. It probes `claude auth status --json`,
 requires an installed signed-in CLI, and performs one read-only overview turn; no credentials are read.

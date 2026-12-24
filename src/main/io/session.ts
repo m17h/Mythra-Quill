@@ -17,6 +17,8 @@ let onRecentChange = () => {}
 const recentPath = () => join(app.getPath('userData'), 'recent-files.json')
 export const getRecentFiles = () => [...recentFiles]
 /** Files the app opens, and the ones it can explain (.doc, .pages). */
+/** Saved files open in windows other than `except`. */
+export const openDocumentPaths = (except?: number): string[] => [...new Set([...sessions].flatMap(([id, s]) => id !== except && s.path ? [s.path] : []))]
 export const supportedFile = (path: string) => formatForPath(path) !== null || isForeignPath(path)
 
 export function owner(event: IpcMainInvokeEvent | IpcMainEvent): BrowserWindow {

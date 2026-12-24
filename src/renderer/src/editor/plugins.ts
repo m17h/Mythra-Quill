@@ -24,6 +24,7 @@ import { objectGroupPlugin } from './arrange'
 import { editLocationsPlugin } from './editLocations'
 import { findRangePlugin } from './findRange'
 import { outlineViewPlugin } from './outlineView'
+import { claudeTargetPlugin } from './claudeTarget'
 
 export function editorPlugins(): Plugin[] {
   return [
@@ -45,6 +46,7 @@ export function editorPlugins(): Plugin[] {
     mergePreviewPlugin(),
     editLocationsPlugin(),
     outlineViewPlugin(), findRangePlugin(),
+    claudeTargetPlugin(),
     paginationPlugin()
   ]
 }

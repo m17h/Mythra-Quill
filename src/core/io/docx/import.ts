@@ -25,6 +25,7 @@ import { lineMark, readCitationResult, readListEntries, readSources } from './re
 import { parseListCode } from '../../refs/listCodes'
 import type { ListEntry } from '../../refs/indexEntries'
 import { findStyleByName } from '../../model/styles'
+import { fromWordMarks, mapSections } from './paragraphMarks'
 import { readRevision, readPara, readRun, readStyles, readBorders, styleId, type Props } from './properties'
 const node = (name: string, attrs: Props = {}, content: PMNode[] = [], marks: readonly Mark[] = []) => schema.nodes[name].create(attrs, content, marks as Mark[])
 const para = () => node('paragraph')
@@ -191,13 +192,13 @@ export async function importDocx(bytes: Uint8Array): Promise<PMNode> {
       if (field && !field.separate && field.muted == null && e.name === 'fldSimple') { field.instruction += nestedSimple(e); return }
       if (field && !field.separate && field.muted == null && (e.name === 'cr' || e.name === 'br' || e.name === 'tab')) { field.instruction += e.name === 'tab' ? '\t' : '\n'; return }
       if (e.name === 'sdt') { const c = readControl(e, name => placeholders.get(name)); if (c) emit(node('content_control', c.attrs as unknown as Props, [], [...annotations, ...withoutPlaceholderColor(marksFor(c.rPr))])); else for (const k of child(e, 'sdtContent')?.children ?? []) walk(k, marks); return }
-      if (e.name === 'instrText') { if (field && !field.separate && field.muted == null && !(field.depth && field.separate)) field.instruction += txt(e); else if (field?.depth) { const ref = /^\s*PAGEREF\s+(\S+)/i.exec(txt(e)); if (ref) field.result.push(node('bookmark', { name: '__toc_ref_' + ref[1] })) } return }
+      if (e.name === 'instrText' || e.name === 'delInstrText') { if (field && !field.separate && field.muted == null && !(field.depth && field.separate)) field.instruction += txt(e); else if (field?.depth) { const ref = /^\s*PAGEREF\s+(\S+)/i.exec(txt(e)); if (ref) field.result.push(node('bookmark', { name: '__toc_ref_' + ref[1] })) } return }
       if (e.name === 'fldChar') { if (e.attrs.fldCharType === 'begin') { if (field) { field.depth++; if (!field.separate && field.muted == null) field.instruction += '{' } else field = { instruction: '', result: [], separate: false, depth: 0, form: child(e, 'ffData') } } else if (e.attrs.fldCharType === 'separate' && field) { if (!field.depth) field.separate = true; else if (!field.separate) field.muted ??= field.depth } else if (e.attrs.fldCharType === 'end' && field) { if (field.depth) { if (field.muted === field.depth) field.muted = undefined; field.depth--; if (!field.separate && field.muted == null) field.instruction += '}' } else { const f = field; field = null; if (!f.flushed) finish(f.instruction, f.result, annotations, f.form, f.tabs) } } return }
       if (e.name === 'fldSimple') { finish(e.attrs.instr ?? '', inlines(e, part, annotations), annotations); return }
       if (e.name === 'hyperlink') { const href = (r.get(e.attrs.id)?.target ?? '') + (e.attrs.anchor ? '#' + e.attrs.anchor : ''); for (const c of e.children) walk(c, [...annotations, schema.marks.link.create({ href, title: e.attrs.tooltip ?? null })]); return }
       if (e.name === 'ins' || e.name === 'del') { for (const c of e.children) walk(c, [...annotations, schema.marks[e.name === 'ins' ? 'insertion' : 'deletion'].create({ id: e.attrs.id, author: e.attrs.author ?? '', date: e.attrs.date ?? '' })]); return }
       if (e.name === 'tab') { emit(node('tab', {}, [], annotations)); return }
-      if (e.name === 'br' || e.name === 'cr') { emit(e.attrs.type === 'page' ? node('field', { fieldType: '__PAGE_BREAK' }) : node('hard_break', { type: e.attrs.type === 'column' ? 'column' : 'line' }, [], annotations)); return }
+      if (e.name === 'br' || e.name === 'cr') { emit(e.attrs.type === 'page' ? node('field', { fieldType: '__PAGE_BREAK' }, [], annotations) : node('hard_break', { type: e.attrs.type === 'column' ? 'column' : 'line' }, [], annotations)); return }
       if (e.name === 'noBreakHyphen' || e.name === 'softHyphen') { emit(schema.text(e.name === 'noBreakHyphen' ? '\u2011' : '\u00ad', annotations)); return }
       if (e.name === 'sym') { let code = parseInt(e.attrs.char, 16); if (code < 0x100) code += 0xf000; if (Number.isFinite(code)) emit(schema.text(String.fromCodePoint(code), [...annotations, schema.marks.font_family.create({ name: e.attrs.font ?? 'Symbol' })])); return }
       if (e.name === 'bookmarkStart' || e.name === 'bookmarkEnd') {
@@ -205,7 +206,7 @@ export async function importDocx(bytes: Uint8Array): Promise<PMNode> {
         if (info && info.name !== '_GoBack' && !info.name?.startsWith('_quill_') && !(e.name === 'bookmarkEnd' && info.point)) emit(node('bookmark', { name: info.name, kind: info.point ? 'point' : e.name === 'bookmarkStart' ? 'start' : 'end' }, [], annotations))
         return
       }
-      if (e.name === 'footnoteReference' || e.name === 'endnoteReference') { const kind = e.name === 'footnoteReference' ? 'footnote' : 'endnote', key = kind + e.attrs.id; if (noteBusy.has(key)) return; noteBusy.add(key); const path = partFor(kind + 's'), body = all(parts.get(path), kind).find(n => n.attrs.id === e.attrs.id); const content = body ? blocks(body, path) : [para()]; noteBusy.delete(key); emit(node('footnote', { id: e.attrs.id, kind, content: content.map(n => n.toJSON()) }, [], annotations)); return }
+      if (e.name === 'footnoteReference' || e.name === 'endnoteReference') { const kind = e.name === 'footnoteReference' ? 'footnote' : 'endnote', key = kind + e.attrs.id; if (noteBusy.has(key)) return; noteBusy.add(key); const path = partFor(kind + 's'), body = all(parts.get(path), kind).find(n => n.attrs.id === e.attrs.id); const content = body ? fromWordMarks(blocks(body, path)) : [para()]; noteBusy.delete(key); emit(node('footnote', { id: e.attrs.id, kind, content: content.map(n => n.toJSON()) }, [], annotations)); return }
       if (e.name === 'drawing' || e.name === 'pict' || e.name === 'object') {
         if (all(e, 'textpath').length) return
         for (const o of readDrawing(e, { ...drawingContext, media: id => media.get(r.get(id ?? '')?.target ?? ''), chart: id => { const target = r.get(id ?? '')?.target; return readChart(target ? parts.get(target) : undefined, colorOf) } })) emit(node(o.type, o.attrs, [], annotations))
@@ -245,11 +246,11 @@ export async function importDocx(bytes: Uint8Array): Promise<PMNode> {
     const out: PMNode[] = []
     for (const c of unwrapBlocks(e.children)) {
       if (c.name === 'p') { const a = readPara(child(c, 'pPr')), inline = inlines(c, part, inherited); let run: PMNode[] = []; const flush = () => { out.push(node('paragraph', a, run)); run = [] }
-        if (!inline.length && a.borders?.bottom && Object.keys(a.borders).length === 1 && Object.keys(a).every(k => k === 'borders')) { out.push(node('horizontal_rule')); continue }
+        if (!inline.length && a.borders?.bottom && Object.keys(a.borders).length === 1 && Object.keys(a).every(k => k === 'borders' || k === 'markRevision')) { out.push(node('horizontal_rule', { revision: a.markRevision ?? null })); continue }
         const anchor = kids(c, 'bookmarkStart').find(b => b.attrs.name?.startsWith('_quill_'))
         if (anchor) a.id = anchor.attrs.name
         for (const n of inline) {
-          if (n.type.name === 'field' && n.attrs.fieldType === '__PAGE_BREAK') { if (run.length) flush(); out.push(node('page_break')) }
+          if (n.type.name === 'field' && n.attrs.fieldType === '__PAGE_BREAK') { if (run.length) flush(); const rev = n.marks.find(m => m.type.name === 'insertion' || m.type.name === 'deletion'); out.push(node('page_break', { revision: rev ? { type: rev.type.name === 'insertion' ? 'insert' : 'delete', id: rev.attrs.id, author: rev.attrs.author, date: rev.attrs.date } : null })) }
           else if (tocCache.has(n)) {
             if (run.length) flush()
             out.push(node('toc', tocCache.get(n)!))
@@ -277,7 +278,7 @@ export async function importDocx(bytes: Uint8Array): Promise<PMNode> {
     a.breakType = val(pr, 'type') ?? 'nextPage'; a.titlePage = on(child(pr, 'titlePg')); a.vAlign = val(pr, 'vAlign') ?? 'top'
     a.pageBorders = readPageBorders(child(pr, 'pgBorders'))
     if (num) { a.pageNumberStart = num.start != null ? Number(num.start) : null; a.pageNumberFormat = num.fmt ?? 'decimal' }
-    for (const [kind, key] of [['header', 'headers'], ['footer', 'footers']]) for (const ref of kids(pr, kind + 'Reference')) { const path = rels.get(ref.attrs.id)?.target, body = path ? all(parts.get(path), kind === 'header' ? 'hdr' : 'ftr')[0] : undefined; if (body && path) a[key][ref.attrs.type ?? 'default'] = blocks(body, path).map(n => n.toJSON()) }
+    for (const [kind, key] of [['header', 'headers'], ['footer', 'footers']]) for (const ref of kids(pr, kind + 'Reference')) { const path = rels.get(ref.attrs.id)?.target, body = path ? all(parts.get(path), kind === 'header' ? 'hdr' : 'ftr')[0] : undefined; if (body && path) a[key][ref.attrs.type ?? 'default'] = fromWordMarks(blocks(body, path)).map(n => n.toJSON()) }
     return a
   }
   const sections: PMNode[] = []; let pending: PMNode[] = []
@@ -297,7 +298,7 @@ export async function importDocx(bytes: Uint8Array): Promise<PMNode> {
     s.forEach(n => { const previous = content.at(-1); if (n.type.name === 'toc' && n.attrs.kind === 'toc' && previous?.type.name === 'paragraph' && previous.attrs.styleId === 'TOCHeading') { content.pop(); content.push(node('toc', { ...n.attrs, title: previous.textContent })) } else content.push(n) })
     return node('section', s.attrs, content)
   })
-  const withIds = withBlockIds(unicodeSymbols(node('doc', attrs, folded))), anchors = new Map<string, string>()
+  const withIds = withBlockIds(unicodeSymbols(mapSections(node('doc', attrs, folded), fromWordMarks))), anchors = new Map<string, string>()
   withIds.descendants(n => { if (n.type.name === 'paragraph') { n.forEach(c => { if (c.type.name === 'bookmark') anchors.set(c.attrs.name, n.attrs.id) }); return false } return true })
   const tr = EditorState.create({ doc: withIds }).tr
   withIds.descendants((n, pos) => { if (n.type.name === 'toc') { const entries = (n.attrs.entries as Props[]).map(e => ({ ...e, target: anchors.get(e.target) ?? e.target })); tr.setNodeAttribute(pos, 'entries', entries) } })

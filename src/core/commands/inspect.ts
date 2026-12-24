@@ -46,7 +46,7 @@ function usedBookmarks(doc: PMNode): Set<string> {
 
 export function inspectDocument(doc: PMNode): InspectResult[] {
   const attrs = docAttrs(doc), styles = attrs.styles, found: Record<InspectItem, [number, string]> = { comments: [0, ''], changes: [0, ''], properties: [0, ''], headersFooters: [0, ''], hidden: [0, ''], bookmarks: [0, ''] }
-  let hidden = 0, bookmarks = 0, kept = 0, headers = 0, inParts = 0
+  let hidden = 0, bookmarks = 0, kept = 0, headers = 0
   const used = usedBookmarks(doc), names = new Set<string>()
   doc.descendants((n, _pos, parent) => {
     if (n.type.name === 'section') headers += setHasText(n.attrs.headers) + setHasText(n.attrs.footers)
@@ -54,8 +54,8 @@ export function inspectDocument(doc: PMNode): InspectResult[] {
     if (n.isText && parent && isHidden(styles, parent.attrs.styleId, n.marks)) hidden += n.text!.length
     return true
   })
-  for (const blocks of parts(doc)) walk(blocks, (n, para) => { if (n.marks?.some(m => REVISIONS.includes(m.type)) || n.attrs?.markRevision || n.attrs?.propRevision || n.attrs?.revision) inParts++; if (n.type === 'text' && jsonHidden(styles, n, para)) hidden += n.text!.length })
-  const changes = listChanges(doc).length + inParts, m = attrs.metadata, comments = attrs.comments, authors = new Set(comments.map(c => c.author).filter(Boolean))
+  for (const blocks of parts(doc)) walk(blocks, (n, para) => { if (n.type === 'text' && jsonHidden(styles, n, para)) hidden += n.text!.length })
+  const changes = listChanges(doc).length, m = attrs.metadata, comments = attrs.comments, authors = new Set(comments.map(c => c.author).filter(Boolean))
   const properties = [['title', m.title], ['subject', m.subject], ['author', m.author], ['keywords', m.keywords], ['comments', m.description], ['last modified by', m.lastModifiedBy]].filter(([, v]) => v).map(([k]) => k)
   const people = new Set([...comments.map(c => c.author), ...listChanges(doc).map(c => c.author)].filter(a => a && a !== 'Author'))
   found.comments = [comments.length, comments.length ? `${plural(comments.length, 'comment')}${authors.size ? ` by ${[...authors].slice(0, 3).join(', ')}${authors.size > 3 ? ' and others' : ''}` : ''}` : '']

@@ -29,7 +29,8 @@ export const APP_COMMANDS = [
   'review.restrictEditing', 'review.markFinal',
   'insert.coverPage', 'insert.blankPage', 'insert.icons', 'insert.diagram', 'insert.wordArt', 'insert.textBox', 'design.pageBorders', 'design.customColors', 'design.customFonts', 'picture.compress',
   'app.search', 'app.customizeKeyboard', 'help.open', 'help.shortcuts', 'help.whatsNew', 'edit.repeat',
-  'view.outline', 'view.focusMode', 'view.multiplePages', 'window.arrangeAll', 'window.sideBySide'
+  'view.outline', 'view.focusMode', 'view.multiplePages', 'window.arrangeAll', 'window.sideBySide',
+  'claude.write', 'claude.improve', 'claude.proofread', 'review.compare', 'review.combine', 'review.accessibility'
 ] as const
 
 export type AppCommand = (typeof APP_COMMANDS)[number]

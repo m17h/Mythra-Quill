@@ -17,6 +17,10 @@ export interface UserSettings extends WritingSettings {
   recentSymbols: string[]
   /** Turn off opening/closing animations (File › Options › Reduce animations). */
   reduceMotion: boolean
+  /** Show the mini toolbar when text is selected with the mouse. */
+  miniToolbar: boolean
+  /** Show the "draft with Claude" hint on an empty line. */
+  claudeHint: boolean
 }
 
 const KEY = 'quill.settings'
@@ -27,7 +31,8 @@ export function initialsOf(name: string): string {
 }
 
 export function loadSettings(storage: Pick<Storage, 'getItem'> | undefined = globalThis.localStorage): UserSettings {
-  const defaults: UserSettings = { userName: '', initials: '', theme: 'light', qat: DEFAULT_QAT, unit: 'in', recentSymbols: [], reduceMotion: false, ...DEFAULT_WRITING }
+  const defaults: UserSettings = { userName: '', initials: '', theme: 'light', qat: DEFAULT_QAT, unit: 'in', recentSymbols: [], reduceMotion: false, ...DEFAULT_WRITING,
+    miniToolbar: true, claudeHint: true }
   try {
     const raw = storage?.getItem(KEY)
     if (!raw) return defaults
@@ -37,7 +42,9 @@ export function loadSettings(storage: Pick<Storage, 'getItem'> | undefined = glo
       qat: Array.isArray(parsed.qat) ? parsed.qat.filter(x => typeof x === 'string') : defaults.qat,
       recentSymbols: Array.isArray(parsed.recentSymbols) ? parsed.recentSymbols.slice(0, 20) : [],
       reduceMotion: typeof parsed.reduceMotion === 'boolean' ? parsed.reduceMotion : defaults.reduceMotion,
-      ...readWriting(parsed)
+      ...readWriting(parsed),
+      miniToolbar: parsed.miniToolbar !== false,
+      claudeHint: parsed.claudeHint !== false
     }
   } catch { return defaults }
 }

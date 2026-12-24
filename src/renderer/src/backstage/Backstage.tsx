@@ -115,6 +115,14 @@ function Toggle(props: { label: string; hint: string; checked: boolean; onChange
   </label>
 }
 
+function WritingOptions(): JSX.Element {
+  const miniToolbar = useSettings(s => s.miniToolbar), claudeHint = useSettings(s => s.claudeHint)
+  return <fieldset className="box bs-options"><legend>Writing</legend>
+    <Toggle label="Show mini toolbar on selection" hint="Formatting and Claude appear above text you select with the mouse." checked={miniToolbar} onChange={v => useSettings.getState().update({ miniToolbar: v })} />
+    <Toggle label="Suggest drafting with Claude on empty lines" hint="Shows a short reminder of the shortcut. Nothing is sent to Claude until you ask." checked={claudeHint} onChange={v => useSettings.getState().update({ claudeHint: v })} />
+  </fieldset>
+}
+
 function OptionsPage(): JSX.Element {
   const reduceMotion = useSettings(s => s.reduceMotion)
   return <div className="bs-page"><h1>Options</h1>
@@ -123,6 +131,7 @@ function OptionsPage(): JSX.Element {
       <Toggle label="Reduce animations" hint="Open and close menus, dialogs and panels instantly. Mythra Quill also follows your system's reduced-motion setting." checked={reduceMotion} onChange={v => useSettings.getState().update({ reduceMotion: v })} />
     </fieldset>
     <StartOptions />
+    <WritingOptions />
   </div>
 }
 

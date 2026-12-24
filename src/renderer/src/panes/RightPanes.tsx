@@ -19,11 +19,15 @@ import { stylePreviewCss } from '@renderer/toolbar/galleries'
 import { Field } from '@renderer/dialogs/Modal'
 import { RestrictPane } from './RestrictPane'
 import { commentThreads, threadAt } from './commentThreads'
+import { AccessibilityPane } from '@renderer/accessibility/AccessibilityPane'
+import { CompareSummary } from '@renderer/compare/CompareSummary'
+import { AskClaudeButton, ClaudeThreadStatus, commentPosted } from '@renderer/claude/quick/comments'
 import { stableDocAttrs, useCommandEnabled, useFormatting } from '@renderer/toolbar/commandState'
 import { EditorPane } from './EditorPane'
 import { ThesaurusPane } from './ThesaurusPane'
 
-const TITLES: Record<Exclude<RightPane, null>, string> = { comments: 'Comments', styles: 'Styles', reviewing: 'Revisions', spelling: 'Editor', thesaurus: 'Thesaurus', restrict: 'Restrict Editing' }
+const TITLES: Record<Exclude<RightPane, null>, string> = { comments: 'Comments', styles: 'Styles', reviewing: 'Revisions', spelling: 'Editor', thesaurus: 'Thesaurus', restrict: 'Restrict Editing',
+  accessibility: 'Accessibility' }
 
 export function RightPaneHost(): JSX.Element | null {
   const pane = useUi(s => s.rightPane)
@@ -43,6 +47,7 @@ export function RightPaneHost(): JSX.Element | null {
       {pane === 'spelling' && <EditorPane />}
       {pane === 'thesaurus' && <ThesaurusPane />}
       {pane === 'restrict' && <RestrictPane />}
+      {pane === 'accessibility' && <AccessibilityPane />}
     </aside>
   </>
 }
@@ -104,6 +109,7 @@ export function CommentsPane(): JSX.Element {
     const ok = exec(core.addComment(text, authorName()), false)
     if (!ok) { toast('Select some text to comment on.'); return false }
     useUi.getState().set({ composingComment: false })
+    commentPosted(null, text)
     return true
   }
   const select = (id: string, from: number, to: number) => { useUi.getState().set({ activeComment: id }); useEditorView.getState().set({ activeCommentId: id }); selectRange(from, to, false) }
@@ -115,19 +121,21 @@ export function CommentsPane(): JSX.Element {
       <label className="check small"><input type="checkbox" checked={showResolved} onChange={e => setShowResolved(e.target.checked)} />Show resolved</label>
     </div>
     {composing && <div className="comment-card active"><div className="comment-head"><span className="avatar" style={{ background: avatarColor(authorName()) }}>{authorInitials()}</span><div className="comment-meta"><strong>{authorName()}</strong></div></div>
-      <Composer placeholder="Start a conversation" autoFocus onPost={post} onCancel={() => { useUi.getState().set({ composingComment: false }); focusEditor() }} /></div>}
+      <Composer placeholder="Start a conversation, or mention @Claude" autoFocus onPost={post} onCancel={() => { useUi.getState().set({ composingComment: false }); focusEditor() }} /></div>}
     {!visible.length && !composing && <p className="pane-empty">There are no comments{threads.length ? ' to show' : ' in this document'}.<br /><br />Select text and choose New Comment (Ctrl+Alt+M) to start a conversation.</p>}
     {visible.map(t => <article key={t.def.id} className={`comment-card ${t.def.id === active ? 'active' : ''} ${t.def.resolved ? 'resolved' : ''}`} onClick={() => select(t.def.id, t.from, t.to)} aria-label={`Comment by ${t.def.author}`}>
       {t.quote && <blockquote className="comment-quote">{t.quote.length > 120 ? `${t.quote.slice(0, 120)}…` : t.quote}</blockquote>}
       <CommentBody c={t.def} threadId={t.def.id} />
       {t.replies.map(r => <div key={r.id} className="comment-reply"><CommentBody c={r} threadId={t.def.id} /></div>)}
       {t.def.resolved && <div className="small muted">Resolved</div>}
+      <ClaudeThreadStatus id={t.def.id} />
       <div className="comment-actions" onClick={e => e.stopPropagation()}>
         {replyTo === t.def.id
-          ? <Composer placeholder="Reply" autoFocus onPost={text => { exec(core.replyToComment(t.def.id, text, authorName()), false); setReplyTo(null) }} onCancel={() => setReplyTo(null)} />
+          ? <Composer placeholder="Reply, or mention @Claude" autoFocus onPost={text => { exec(core.replyToComment(t.def.id, text, authorName()), false); commentPosted(t.def.id, text); setReplyTo(null) }} onCancel={() => setReplyTo(null)} />
           : <>
             <button type="button" className="btn small-btn" onClick={() => setReplyTo(t.def.id)}><Reply size={12} /> Reply</button>
             <button type="button" className="btn small-btn" onClick={() => exec(core.resolveComment(t.def.id, !t.def.resolved), false)}>{t.def.resolved ? <><RotateCcw size={12} /> Reopen</> : <><Check size={12} /> Resolve</>}</button>
+            {!t.def.resolved && <AskClaudeButton id={t.def.id} />}
             <button type="button" className="btn small-btn" aria-label="Delete thread" onClick={() => { exec(core.deleteComment(t.def.id), false); if (activeId === t.def.id) useUi.getState().set({ activeComment: null }) }}><Trash2 size={12} /></button>
           </>}
       </div>
@@ -197,14 +205,17 @@ export function ReviewingPane(): JSX.Element {
   const sum = summarize(changes)
   const ro = readOnly()
   const current = changes.find(c => sel.from <= c.to && sel.to >= c.from)
+  // A comparison of long documents can have thousands of changes.
+  const [shown, setShown] = useState(300)
   return <div className="pane-body reviewing-pane">
+    <CompareSummary left={changes.length} />
     <div className="review-summary">{changes.length + threads.length} revisions · {sum.insertions} insertions · {sum.deletions} deletions · {sum.formatting} formatting{sum.other ? ` · ${sum.other} paragraph/row` : ''} · {threads.length} comments</div>
     <div className="row gap pane-toolbar">
       <button type="button" className="btn" disabled={ro || !changes.length || !can(core.acceptAllChanges)} onClick={() => exec(core.acceptAllChanges)}>Accept All</button>
       <button type="button" className="btn" disabled={ro || !changes.length || !can(core.rejectAllChanges)} onClick={() => exec(core.rejectAllChanges)}>Reject All</button>
     </div>
     {!changes.length && !threads.length && <p className="pane-empty">No revisions. Turn on Track Changes ({shortcutLabel('Mod+Shift+E')}) to record edits.</p>}
-    {changes.map(c => {
+    {changes.slice(0, shown).map(c => {
       const text = c.text.length > 160 ? `${c.text.slice(0, 160)}…` : c.text
       return <div key={`${c.id}-${c.kind}-${c.from}`} className={`review-item ${changeClass(c.kind)} ${current === c ? 'current' : ''}`} role="button" tabIndex={0} aria-label={`${describeChange(doc, c, unit)} by ${c.author || 'Unknown'}`}
         onClick={() => selectRange(c.from, c.to, false)} onKeyDown={e => { if (e.key === 'Enter') selectRange(c.from, c.to, false) }}>
@@ -217,6 +228,7 @@ export function ReviewingPane(): JSX.Element {
         </div>
       </div>
     })}
+    {changes.length > shown && <button type="button" className="btn" onClick={() => setShown(n => n + 300)}>Show more ({(changes.length - shown).toLocaleString()} left)</button>}
     {threads.map(t => <div key={t.def.id} className="review-item comment" role="button" tabIndex={0} onClick={() => selectRange(t.from, t.to, false)}>
       <div className="review-head"><strong>{t.def.author}</strong> <span className="muted">Commented</span></div><div className="review-text">{t.def.text}</div>
     </div>)}

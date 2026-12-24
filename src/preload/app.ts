@@ -33,6 +33,10 @@ export const appApi = {
   },
   confirmReplace: (): Promise<boolean> => ipcRenderer.invoke('app:confirm-replace'),
   newWindow: (): Promise<void> => ipcRenderer.invoke('app:new-window'),
+  /** Open a document made by the app as a new, unsaved document in its own window. */
+  openResult: (bytes: Uint8Array, info: string): Promise<void> => ipcRenderer.invoke('app:open-result', bytes, info),
+  resultInfo: (): Promise<string | null> => ipcRenderer.invoke('app:result-info'),
+  documents: (): Promise<{ open: string[]; recent: string[] }> => ipcRenderer.invoke('app:documents'),
   close: (): void => ipcRenderer.send('app:close'),
   print: (): Promise<void> => ipcRenderer.invoke('app:print'),
   showError: (message: string): Promise<void> => ipcRenderer.invoke('app:show-error', message),

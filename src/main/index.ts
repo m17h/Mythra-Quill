@@ -1,6 +1,7 @@
 import { app, BrowserWindow, session, shell } from 'electron'
 import { join, resolve } from 'node:path'
 import { registerClaudeIpc } from './claude'
+import { registerResultWindowIpc } from './io/resultWindow'
 import { attachSession, bypassAllClose, confirmDiscard, loadRecentFiles, openInWindow, registerFileIpc, supportedFile, findRecoveries, restoreInWindow } from './io/session'
 import { registerDocumentIpc } from './io/documentIpc'
 import { defaultAccelerators, installMenu } from './menu'
@@ -76,6 +77,7 @@ else {
     registerClaudeIpc()
     registerFileIpc(createWindow)
     registerDocumentIpc()
+    registerResultWindowIpc(createWindow)
     registerUpdaterIpc()
     registerMergeIpc(createWindow)
     loadShortcutOverrides()

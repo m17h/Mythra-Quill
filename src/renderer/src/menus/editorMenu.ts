@@ -27,6 +27,7 @@ import { openThesaurus } from '@renderer/panes/ThesaurusPane'
 import { selectedControl } from '@renderer/commands/actions/protect'
 import { objectItems } from '@renderer/toolbar/visualMenus'
 import { referenceItems, selectReferenceAt } from './referenceMenu'
+import { claudeItems } from '@renderer/claude/quick/actions'
 
 const sep: MenuItem = { separator: true }
 
@@ -110,7 +111,7 @@ export function editorMenuItems(state: EditorState, info: Pick<ContextMenuInfo, 
   if (comment) items.push({ label: 'Delete Comment', command: 'review.deleteComment' }, { label: comment.def.resolved ? 'Reopen Comment' : 'Resolve Comment', command: 'review.resolveComment' })
   const { from, to } = state.selection
   if (listChanges(state.doc).some(c => from <= c.to && to >= c.from)) items.push(sep, { label: 'Accept Change', command: 'review.acceptThisChange' }, { label: 'Reject Change', command: 'review.rejectThisChange' })
-  items.push(sep, { label: 'Ask Claude', command: 'claude.focus' })
+  items.push(sep, { label: 'Write with Claude', submenu: claudeItems() }, { label: 'Ask Claude', command: 'claude.focus' })
   return items
 }
 const commentAtCursorIn = (state: EditorState) => state === docState() ? commentAtCursor() : null

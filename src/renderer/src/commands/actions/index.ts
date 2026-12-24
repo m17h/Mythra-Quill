@@ -16,6 +16,8 @@ import { docState } from '../focus'
 import { visualCommands, withShapeText } from './visual'
 import { wordCommands } from './word'
 import { viewModeCommands } from './views'
+import { reviewToolCommands } from './reviewTools'
+import { quickCommands } from '@renderer/claude/quick/actions'
 
 /** Document-level ids under otherwise text-level prefixes (always act on the main document). */
 const DOCUMENT_LEVEL = new Set(['format.columns', 'format.styles', 'format.newStyle', 'format.modifyStyle', 'format.deleteStyle', 'format.updateStyleFromSelection', 'format.showMarks', 'edit.find', 'edit.advancedFind', 'edit.replace', 'edit.goTo'])
@@ -31,7 +33,8 @@ let registered = false
 export function registerAllCommands(): void {
   if (registered) return
   registered = true
-  const defs = withShapeText([...editingCommands(), ...formattingCommands(), ...insertingCommands(), ...layoutCommands(), ...reviewCommands(), ...viewCommands(), ...tableCommands(), ...writingCommands(), ...mailingsCommands(), ...protectCommands(), ...visualCommands(), ...wordCommands(), ...viewModeCommands(), ...referenceCommands()])
+  const defs = withShapeText([...editingCommands(), ...formattingCommands(), ...insertingCommands(), ...layoutCommands(), ...reviewCommands(), ...viewCommands(), ...tableCommands(), ...writingCommands(), ...mailingsCommands(), ...protectCommands(), ...visualCommands(), ...wordCommands(), ...viewModeCommands(), ...referenceCommands(),
+    ...quickCommands(), ...reviewToolCommands()])
   // Restrict Editing > Tracked changes: tracking stays on and changes are not resolved.
   for (const d of defs) if (/^review\.(trackChanges|accept|reject)/.test(d.id)) { const enabled = d.enabled; d.enabled = arg => activeRestriction(docState()) !== 'trackedChanges' && (enabled?.(arg) ?? true) }
   for (const d of defs) d.scope ??= scopeOf(d.id)

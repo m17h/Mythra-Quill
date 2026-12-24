@@ -19,6 +19,7 @@ import { CUSTOM_PROPERTIES_TYPE, finalPropertyXml, protectionXml } from './prote
 import { citationXml, fieldBegin, fieldEnd, listXml, markerFieldXml, sourcesPropsXml, sourcesXml } from './references'
 import { listCode, type ListAttrs } from '../../refs/listCodes'
 import { findStyle } from '../../model/styles'
+import { mapSections, toWordMarks } from './paragraphMarks'
 import { revisionAttrs, writePara, writeRun, writeBorders, rgb, type Props } from './properties'
 import { writeProofing } from './proofing'
 const REL = 'http://schemas.openxmlformats.org/officeDocument/2006/relationships/'
@@ -38,6 +39,7 @@ export interface DocxOptions {
 }
 export async function exportDocx(doc: PMNode, options: DocxOptions = {}): Promise<Uint8Array> {
   doc.check()
+  doc = mapSections(doc, toWordMarks)
   const zip = new JSZip(), attrs = docAttrs(doc), types = new Map<string, string>(), relationships = new Map<string, Relationship[]>(), nums = new Map(attrs.numbering.map((n, i) => [n.id, i + 1]))
   const comments = new Map(attrs.comments.map((c, i) => [c.id, i])), noteLists: Record<string, { id: number; content: PMNode[] }[]> = { footnote: [], endnote: [] }
   const theme = themeOf(attrs.settings), rasters = await rasterize(doc), mediaFiles = new Map<string, { file: string; mime: string }>()
@@ -112,7 +114,7 @@ export async function exportDocx(doc: PMNode, options: DocxOptions = {}): Promis
         else { const id = bookmarkId++; out = tag('w:bookmarkStart', { 'w:id': id, 'w:name': a.name }); if (a.kind === 'start') bookmarkRanges.set(part + ':' + a.name, id); else out += tag('w:bookmarkEnd', { 'w:id': id }) }
         break
       }
-      case 'footnote': { const kind = a.kind === 'endnote' ? 'endnote' : 'footnote', list = noteLists[kind], id = list.length + 1; list.push({ id, content: blocksFromJSON(a.content) }); out = run(tag(`w:${kind}Reference`, { 'w:id': id }), w('rStyle', 'FootnoteReference')); break }
+      case 'footnote': { const kind = a.kind === 'endnote' ? 'endnote' : 'footnote', list = noteLists[kind], id = list.length + 1; list.push({ id, content: toWordMarks(blocksFromJSON(a.content)) }); out = run(tag(`w:${kind}Reference`, { 'w:id': id }), w('rStyle', 'FootnoteReference')); break }
       case 'image': out = image(n, part); break
       case 'equation': out = latexToOmml(a.latex, a.display); break
       case 'shape': out = run(drawing(a, ++drawingId, 'Shape', SHAPE_URI, shapeXml(a))); break
@@ -166,8 +168,8 @@ export async function exportDocx(doc: PMNode, options: DocxOptions = {}): Promis
     const a = n.attrs
     if (n.type.name === 'paragraph') { let content = prefix; n.forEach(c => { content += inline(c, part) }); content += suffix; if (a.id) { const id = bookmarkId++; content = tag('w:bookmarkStart', { 'w:id': id, 'w:name': anchorName(a.id) }) + content + tag('w:bookmarkEnd', { 'w:id': id }) } return tag('w:p', {}, tag('w:pPr', {}, writePara(a, nums) + noList(a) + sect) + content) }
     if (n.type.name === 'table') return table(n, part)
-    if (n.type.name === 'page_break') return tag('w:p', {}, run(tag('w:br', { 'w:type': 'page' })))
-    if (n.type.name === 'horizontal_rule') return tag('w:p', {}, tag('w:pPr', {}, writeBorders('pBdr', { bottom: { style: 'single', width: .5, color: '#000000' } })))
+    if (n.type.name === 'page_break') { const br = run(tag('w:br', { 'w:type': 'page' })), rev = a.revision; return tag('w:p', {}, rev ? tag('w:pPr', {}, writePara({ markRevision: rev }, nums)) + tag(rev.type === 'delete' ? 'w:del' : 'w:ins', revisionAttrs(rev), br) : br) }
+    if (n.type.name === 'horizontal_rule') return tag('w:p', {}, tag('w:pPr', {}, (a.revision ? writePara({ markRevision: a.revision }, nums) : '') + writeBorders('pBdr', { bottom: { style: 'single', width: .5, color: '#000000' } })))
     if (n.type.name === 'toc') return listXml(refs(part), n, codeOf(n), textWidth, { open, close, lock: a.kind === 'bibliography' && notesStyle })
     return ''
   }
@@ -182,7 +184,7 @@ export async function exportDocx(doc: PMNode, options: DocxOptions = {}): Promis
     const firstSection = sectionIndex++ === 0
     let out = ''
     for (const [kind, key] of [['header', 'headers'], ['footer', 'footers']]) for (const [variant, json] of Object.entries({ ...(firstSection && kind === 'header' && attrs.settings.watermark ? { default: [] } : {}), ...(a[key] ?? {}) })) {
-      const filename = `${kind}${++headerId}.xml`, part = 'word/' + filename, content = blocksFromJSON(json as Props[]).map(n => block(n, part)).join('') + (kind === 'header' && variant === 'default' ? watermark() : '')
+      const filename = `${kind}${++headerId}.xml`, part = 'word/' + filename, content = toWordMarks(blocksFromJSON(json as Props[])).map(n => block(n, part)).join('') + (kind === 'header' && variant === 'default' ? watermark() : '')
       addPart(part, wrap(kind === 'header' ? 'hdr' : 'ftr', content), CT + kind + '+xml'); out += tag(`w:${kind}Reference`, { 'w:type': variant, 'r:id': rel('word/document.xml', kind, filename) })
     }
     out += w('type', a.breakType) + tag('w:pgSz', { 'w:w': Math.round(a.pageWidth * 20), 'w:h': Math.round(a.pageHeight * 20), 'w:orient': a.orientation }) + tag('w:pgMar', Object.fromEntries(Object.entries(a.margins ?? {}).map(([k, v]) => ['w:' + k, Math.round(Number(v) * 20)])))

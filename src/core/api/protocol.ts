@@ -9,9 +9,13 @@ export interface ClaudeSettings { model: ClaudeModel; effort: ClaudeEffort; allo
 export interface ClaudeStatus { ready: boolean; auth: 'api-key' | 'claude-code' | 'missing' | 'unknown'; message: string; cliPath?: string; cliSource?: 'custom' | 'installed' | 'bundled'; authMethod?: string; secureStorage: boolean }
 export interface ToolRequest { requestId: string; sessionId: string; tool: string; args: Record<string, unknown>; deadline: number }
 export interface ToolResponse { requestId: string; result?: Record<string, unknown>; error?: string }
-export interface ChatTurn { text: string; context: Record<string, unknown> }
-export interface SessionSummary { id: string; title: string; updatedAt: number }
-export interface HistoryMessage { id: string; role: 'user' | 'assistant'; text: string }
+/** A file the user added to a message: its text, or a picture. */
+export type ChatAttachment = { kind: 'text'; name: string; text: string } | { kind: 'image'; name: string; mediaType: 'image/png' | 'image/jpeg' | 'image/gif' | 'image/webp'; data: string } | { kind: 'pdf'; name: string; data: string }
+export const ATTACHMENT_LIMITS = { count: 8, text: 200_000, image: 7_000_000, total: 20_000_000 } as const
+export interface ChatDocument { path: string | null; name: string }
+export interface ChatTurn { text: string; context: Record<string, unknown>; attachments?: ChatAttachment[]; document?: ChatDocument }
+export interface SessionSummary { id: string; title: string; updatedAt: number; document?: ChatDocument }
+export interface HistoryMessage { id: string; role: 'user' | 'assistant'; text: string; attachments?: string[] }
 export type ClaudeEvent =
   | { type: 'text' | 'thinking'; text: string }
   | { type: 'assistant'; id: string; text: string }

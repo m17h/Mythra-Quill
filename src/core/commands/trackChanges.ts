@@ -1,33 +1,40 @@
 /** Revision recording is an appended correction, grouped with the originating edit in history. */
-import { Plugin, PluginKey, Selection, type Command, type EditorState } from 'prosemirror-state'
+import { Plugin, PluginKey, Selection, type Command, type EditorState, type Transaction } from 'prosemirror-state'
 import { AddMarkStep, RemoveMarkStep, Mapping, ReplaceStep, canJoin } from 'prosemirror-transform'
 import { isHistoryTransaction } from 'prosemirror-history'
 import type { Mark, Node as PMNode } from 'prosemirror-model'
 import { FORMAT_MARKS } from '../model/schema'
 import { docAttrs, newId } from '../model/document'
+import { listStoryChanges, resolveStories } from './storyChanges'
 
 const ORIGIN = 'quill:origin'
 export const TRACK_RESOLUTION = 'quill:revision-resolution'
 export const TRACK_SKIP_STEPS = 'quill:revision-skip-steps'
 export const TRACK_AUTHOR = 'quill:revision-author'
+/** Record this transaction as tracked changes even when Track Changes is off (Claude's suggestions). */
+export const TRACK_FORCE = 'quill:revision-force'
 export const corrected = new PluginKey('quill:tracked')
 let author = 'User'
 export function setTrackChangesAuthor(name: string): void { author = name.trim() || 'User' }
 export interface Change {
   id: string; kind: 'insertion' | 'deletion' | 'format' | 'paragraph_format' | 'paragraph_insert' | 'paragraph_delete' | 'row_insert' | 'row_delete'
   author: string; date: string; from: number; to: number; text: string; description: string
+  /** Set when the change is inside a note, header or footer; from/to then point at its place in the body. */
+  story?: 'footnote' | 'endnote' | 'header' | 'footer'
 }
 const formats = (marks: readonly Mark[]) => marks.filter(m => FORMAT_MARKS.includes(m.type.name)).map(m => m.toJSON())
 const equal = (a: unknown, b: unknown) => JSON.stringify(a) === JSON.stringify(b)
 const paraProps = (attrs: Record<string, unknown>) => Object.fromEntries(Object.entries(attrs).filter(([k]) => !['id', 'markRevision', 'propRevision'].includes(k)))
 const label = (name: string, attrs: Record<string, unknown> = {}) => ({ bold: 'Bold', italic: 'Italic', underline: 'Underline', font_family: `Font: ${attrs.name}`, font_size: `Size: ${attrs.size}`, text_color: `Colour: ${attrs.color}`, highlight: `Highlight: ${attrs.color}`, char_style: `Character style: ${attrs.styleId}`, run_off: `Off: ${(attrs.props as string[] ?? []).join(', ')}` }[name] ?? name.replace(/_/g, ' '))
+/** Blocks other than paragraphs that record their own insertion/deletion in `revision`. */
+const BLOCK_NAMES: Record<string, string> = { table_row: 'row', page_break: 'page break', horizontal_rule: 'horizontal line' }
 export function listChanges(doc: PMNode): Change[] {
   const out: Change[] = []
   doc.descendants((node, pos) => {
-    const block = node.type.name === 'table_row' ? node.attrs.revision : node.attrs.markRevision
+    const block = node.type.name in BLOCK_NAMES ? node.attrs.revision : node.attrs.markRevision
     if (block) {
       const row = node.type.name === 'table_row', inserted = block.type === 'insert'
-      out.push({ ...block, kind: row ? inserted ? 'row_insert' : 'row_delete' : inserted ? 'paragraph_insert' : 'paragraph_delete', from: pos, to: pos + node.nodeSize, text: '', description: `${inserted ? 'Inserted' : 'Deleted'} ${row ? 'row' : 'paragraph'}` })
+      out.push({ ...block, kind: row ? inserted ? 'row_insert' : 'row_delete' : inserted ? 'paragraph_insert' : 'paragraph_delete', from: pos, to: pos + node.nodeSize, text: '', description: `${inserted ? 'Inserted' : 'Deleted'} ${BLOCK_NAMES[node.type.name] ?? 'paragraph'}` })
     }
     if (node.attrs.propRevision) out.push({ ...node.attrs.propRevision, kind: 'paragraph_format', from: pos, to: pos + node.nodeSize, text: '', description: 'Formatted paragraph: ' + Object.keys(paraProps(node.attrs)).filter(k => !equal(node.attrs[k], node.attrs.propRevision.before[k])).join(', ') })
     if (!node.isInline) return true
@@ -44,18 +51,27 @@ export function listChanges(doc: PMNode): Change[] {
     }
     return false
   })
+  out.push(...listStoryChanges(doc))
   return out.sort((a, b) => a.from - b.from || a.to - b.to)
 }
 export const toggleTrackChanges: Command = (state, dispatch) => {
   if (dispatch) dispatch(state.tr.setDocAttribute('settings', { ...docAttrs(state.doc).settings, trackChanges: !docAttrs(state.doc).settings.trackChanges }))
   return true
 }
+/** Delete a whole block; a section left with nothing goes too, unless it is the only one. */
+function deleteBlock(tr: Transaction, pos: number): void {
+  const $p = tr.doc.resolve(pos), node = $p.nodeAfter!
+  if ($p.parent.type.name === 'section' && $p.parent.childCount === 1 && tr.doc.childCount > 1) tr.delete($p.before(), $p.after())
+  else tr.delete(pos, pos + node.nodeSize)
+}
 function resolveChanges(accept: boolean, predicate: (c: Change, state: EditorState) => boolean, clip: boolean | { from: number; to: number } = false): Command {
   return (state, dispatch) => {
-    const changes = listChanges(state.doc).filter(c => predicate(c, state)).map(c => clip && ['insertion', 'deletion', 'format'].includes(c.kind) ? { ...c, from: Math.max(c.from, typeof clip === 'object' ? clip.from : state.selection.from), to: Math.min(c.to, typeof clip === 'object' ? clip.to : state.selection.to) } : c)
-    if (!changes.length) return false
+    const all = listChanges(state.doc).filter(c => predicate(c, state)), stories = all.filter(c => c.story)
+    const changes = all.filter(c => !c.story).map(c => clip && ['insertion', 'deletion', 'format'].includes(c.kind) ? { ...c, from: Math.max(c.from, typeof clip === 'object' ? clip.from : state.selection.from), to: Math.min(c.to, typeof clip === 'object' ? clip.to : state.selection.to) } : c)
+    if (!all.length) return false
     if (dispatch) {
       const tr = state.tr.setMeta(TRACK_RESOLUTION, true)
+      if (stories.length) resolveStories(tr, accept, new Set(stories.map(c => c.id)))
       // Resolve inline records first; map every subsequent range through earlier decisions.
       const blocks = changes.filter(c => !['insertion', 'deletion', 'format', 'paragraph_format'].includes(c.kind))
       for (const c of changes.filter(c => !blocks.includes(c)).sort((a, b) => b.from - a.from)) {
@@ -76,15 +92,16 @@ function resolveChanges(accept: boolean, predicate: (c: Change, state: EditorSta
       for (const c of blocks.sort((a, b) => b.from - a.from)) {
         const from = tr.mapping.map(c.from, 1), node = tr.doc.nodeAt(from)
         if (!node) continue
-        const row = c.kind.startsWith('row'), key = row ? 'revision' : 'markRevision', rev = node.attrs[key]
+        const row = c.kind.startsWith('row'), key = node.type.name in BLOCK_NAMES ? 'revision' : 'markRevision', rev = node.attrs[key]
         if (rev?.id !== c.id) continue
         const remove = (rev.type === 'delete') === accept
         if (!remove) { tr.setNodeAttribute(from, key, null); continue }
         if (row) {
           const $p = tr.doc.resolve(from), table = $p.parent
-          if (table.childCount === 1) tr.delete($p.before(), $p.after())
+          if (table.childCount === 1) deleteBlock(tr, $p.before())
           else tr.delete(from, from + node.nodeSize)
-        } else {
+        } else if (node.isAtom) deleteBlock(tr, from)
+        else {
           // The record belongs to the new paragraph on split, and the preceding paragraph on join.
           // Whole blocks lose all text in the inline pass; partial boundary edits retain text.
           const boundary = rev.type === 'insert' ? from : from + node.nodeSize
@@ -103,7 +120,7 @@ function resolveChanges(accept: boolean, predicate: (c: Change, state: EditorSta
                 if (canJoin(tr.doc, paragraphBoundary)) tr.join(paragraphBoundary)
               }
             }
-          } else tr.delete(from, from + node.nodeSize)
+          } else deleteBlock(tr, from)
         }
       }
       dispatch(tr)
@@ -125,8 +142,9 @@ export const rejectAllChanges = resolveChanges(false, () => true)
 export const acceptChangesInSelection = resolveChanges(true, (c, s) => c.from < s.selection.to && c.to > s.selection.from, true)
 export const rejectChangesInSelection = resolveChanges(false, (c, s) => c.from < s.selection.to && c.to > s.selection.from, true)
 export function changeNear(state: EditorState, dir: 1 | -1): { from: number; to: number } | null {
-  const changes = listChanges(state.doc)
-  return dir === 1 ? changes.find(c => c.to > state.selection.to) ?? changes[0] ?? null : [...changes].reverse().find(c => c.from < state.selection.from) ?? changes.at(-1) ?? null
+  const changes = listChanges(state.doc), { from, to, empty } = state.selection
+  // The selection of a changed row or paragraph lies inside the change, so look for one that starts or ends beyond it.
+  return dir === 1 ? changes.find(c => empty ? c.to > to : c.from > from) ?? changes[0] ?? null : [...changes].reverse().find(c => empty ? c.from < from : c.to <= from) ?? changes.at(-1) ?? null
 }
 
 export function trackChangesPlugin(): Plugin {
@@ -147,7 +165,7 @@ export function trackChangesPlugin(): Plugin {
         const attrs = { id: newId('rev'), author: who, date: new Date().toISOString() }
         for (const [stepIndex, step] of input.steps.entries()) {
           const bridge = bridgeToRebuild()
-          const tracking = docAttrs(rebuild.doc).settings.trackChanges && origin !== 'import' && origin !== 'system' && !((input.getMeta(TRACK_SKIP_STEPS) ?? []) as number[]).includes(stepIndex)
+          const tracking = (docAttrs(rebuild.doc).settings.trackChanges || input.getMeta(TRACK_FORCE)) && origin !== 'import' && origin !== 'system' && !((input.getMeta(TRACK_SKIP_STEPS) ?? []) as number[]).includes(stepIndex)
           if (tracking && step instanceof ReplaceStep && (step as ReplaceStep & { structure?: boolean }).structure && step.from === step.to && step.slice.size) {
             // Enter inserts only boundary tokens, never existing inline content. Do not let
             // replaceRange expand a start-of-paragraph split into a whole-block insertion.
@@ -165,7 +183,7 @@ export function trackChangesPlugin(): Plugin {
             const from = bridge.map(step.from, 1), to = bridge.map(step.to, -1)
             const own: { from: number; to: number }[] = []
             if (to > from) rebuild.doc.nodesBetween(from, to, (node, pos) => {
-              const row = node.type.name === 'table_row'
+              const row = node.type.name in BLOCK_NAMES
               const whole = from <= pos && to >= pos + node.nodeSize
               const boundary = node.type.name === 'paragraph' && pos + node.nodeSize - 1 >= from && pos + node.nodeSize <= to
               if ((row && whole) || boundary) {
@@ -193,7 +211,7 @@ export function trackChangesPlugin(): Plugin {
                 if (b > a) intervals.push({ from: rebuild.mapping.slice(i + 1).map(a, -1), to: rebuild.mapping.slice(i + 1).map(b, 1) })
               })
               for (const r of intervals) rebuild.doc.nodesBetween(r.from, r.to, (node, pos) => {
-                if (node.type.name === 'table_row' && pos >= r.from) { rebuild.setNodeAttribute(pos, 'revision', { ...attrs, type: 'insert' }); return false }
+                if (node.type.name in BLOCK_NAMES && pos >= r.from) { rebuild.setNodeAttribute(pos, 'revision', { ...attrs, type: 'insert' }); return false }
                 if (node.type.name === 'paragraph' && pos >= r.from) rebuild.setNodeAttribute(pos, 'markRevision', { ...attrs, type: 'insert' })
                 if (node.isInline) { rebuild.removeMark(Math.max(pos, r.from), Math.min(pos + node.nodeSize, r.to), state.schema.marks.deletion); rebuild.addMark(Math.max(pos, r.from), Math.min(pos + node.nodeSize, r.to), state.schema.marks.insertion.create(attrs)); return false }
                 return true

@@ -125,7 +125,7 @@ export function listKind(): string | null {
   return docAttrs(docState().doc).numbering.find(d => d.id === f.numId)?.kind ?? null
 }
 
-export function togglePane(pane: 'comments' | 'styles' | 'reviewing' | 'spelling' | 'restrict'): void {
+export function togglePane(pane: 'comments' | 'styles' | 'reviewing' | 'spelling' | 'restrict' | 'accessibility'): void {
   const ui = useUi.getState()
   ui.set({ rightPane: ui.rightPane === pane ? null : pane })
 }
