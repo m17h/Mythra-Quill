@@ -133,3 +133,17 @@ Types in `src/core/model/schema.ts`. All additive; old documents load unchanged.
 - **Mark `text_effect`** `{ shadow, outline, glow }`, part of FORMAT_MARKS.
 - **field** types CITATION, XE, MERGEFIELD, FORMULA (raw Word field code stays in `instruction`).
 - **DocSettings**: `bibliography`, `theme`, `protection`, `autoHyphenation`.
+
+## Design and graphics (0.3.0)
+- **Theme colours stay concrete `#rrggbb` in the document.** A theme change maps values (each slot and Word's tints and
+  shades of it) from the old theme to the new one, and .docx export writes `w:themeColor`/`schemeClr` for values that
+  match. So the twelve colours of a built-in theme must all differ. `settings.theme` null = Office.
+- **Generated pictures** (diagrams, icons) are SVG images drawn by `drawSource(source)` (`model/generated.ts`). The source
+  is also kept in the SVG's `<metadata>`, which survives a save in Word. .docx stores SVG plus a PNG fallback.
+- **Shapes**: `model/shapeGeometry.ts` holds the preset geometry for screen, print and diagrams. Paths use absolute
+  M/L/C/Q/A/Z only. `editor/picture.ts` draws pictures and shapes for the editor, print and PDF alike.
+- **PNG rendering for .docx** (fallbacks, saturation) is a hook in `io/docx/raster.ts`; the renderer supplies it, so
+  `src/core` stays free of the DOM.
+- **Charts**: `editor/layout/chartDraw.ts` draws; `io/docx/charts.ts` writes `c:chart` with an embedded workbook.
+- **Covers** are an own first section marked with the bookmark `_QuillCover`.
+- `build/lucide-data.ts` is a Vite plugin that offers the icon outlines as `virtual:lucide-data`. Import it lazily only.

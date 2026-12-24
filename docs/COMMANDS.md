@@ -80,3 +80,23 @@ Claude tool changes (strict schemas; normal approval rules still apply):
 Live SDK smoke is opt-in only: `QUILL_LIVE_SMOKE=1` enables `src/main/claude/live-smoke.test.ts`.
 Normal `npm run verify` skips it and does not invoke a model. It probes `claude auth status --json`,
 requires an installed signed-in CLI, and performs one read-only overview turn; no credentials are read.
+
+## Design and graphics (0.3.0)
+
+Commands from `@core/commands`; each is one transaction and theme/cover changes are never tracked revisions.
+
+- `applyTheme(patch: Partial<DocTheme>)` restyles styles, text, tables, shapes, charts, diagrams, icons, headers and
+  notes by matching colours to the old theme's slots and tints. `themeByName(name)` finds a built-in theme.
+- `setPageBorders(borders | null, 'document' | 'section')`, `boxBorders(style, width, color, extra?)`.
+- `insertCover(id, text?)` (replaces an existing cover), `removeCover`, `hasCover(doc)`, `insertBlankPage`. `COVERS` lists the ids.
+- `patchObject(pos, make)`, `setEffectsAt(pos, patch)` (null removes a key), `pictureStylePatch`, `shapeStylePatch`,
+  `textStylePatch`, `insertWordArt(id, text, fontSize?)`, `stackObject(pos, move)`, `placeObjects(moves)`.
+
+Claude tools (both allowed in `apply_operations`, except their read actions):
+- `document_design`: `list` (read), `theme` {theme?, colors?, fonts?}, `page_borders` {borders | null, section?},
+  `cover` {cover, title?, subtitle?, author?, date?}, `remove_cover` (asks for approval), `blank_page`.
+- `graphics`: `list` and `search_icons` (read), `icon`, `diagram` (outline text; `update: true` edits the one at `target`),
+  `word_art`, `style`, `effects`, `text_effect`, `order`.
+- Icon outlines are a lazy renderer chunk. The executor loads them when `needsIcons(tool, args)` says so and passes
+  them as `ToolContext.icons`.
+- Claude may only insert SVG that equals `drawSource(source)`, so no foreign SVG gets in through a tool.

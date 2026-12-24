@@ -41,7 +41,7 @@ function Sheet({ cells, onChange }: { cells: Cells; onChange: (c: Cells) => void
     else if (mod && e.key.toLowerCase() === 'y') { e.preventDefault(); undo(true) }
   }
   const copy = (e: React.ClipboardEvent, cut: boolean) => { e.preventDefault(); e.clipboardData.setData('text/plain', copyCells(cells, a.r1, a.c1, a.r2, a.c2)); if (cut) clear() }
-  const paste = (e: React.ClipboardEvent) => { e.preventDefault(); const text = e.clipboardData.getData('text/plain'); if (!text) return; const r = pasteCells(cells, a.r1, a.c1, text); change(r.cells); setSel({ r: a.r1, c: a.c1, r2: a.r1 + r.rows - 1, c2: a.c1 + r.cols - 1 }) }
+  const paste = (e: React.ClipboardEvent) => { e.preventDefault(); const text = e.clipboardData.getData('text/plain'); if (!text) return; let r = pasteCells(cells, a.r1, a.c1, text); if (cells === START && !a.r1 && !a.c1 && r.rows > 1 && r.cols > 1) r = pasteCells([], 0, 0, text) /* a whole table replaces the sample data */; change(r.cells); setSel({ r: a.r1, c: a.c1, r2: a.r1 + r.rows - 1, c2: a.c1 + r.cols - 1 }) }
   const btn = (label: string, run: () => void, disabled = false) => <button type="button" className="btn small-btn" disabled={disabled} onMouseDown={e => e.preventDefault()} onClick={() => { commit(); run(); focus() }}>{label}</button>
   return <div className="col gap no-enter">
     <div className="sheet" ref={wrap} onScroll={e => { const y = e.currentTarget.scrollTop; if (Math.abs(y - top) > H * 2) setTop(y) }} onMouseUp={() => { dragging.current = false }} onMouseLeave={() => { dragging.current = false }}>
