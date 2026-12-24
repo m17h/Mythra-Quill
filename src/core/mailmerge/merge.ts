@@ -170,42 +170,67 @@ export interface MergeRecord { doc: PMNode; /** Position in the merge order of t
 /** One document per record (or per sheet of labels), in order. Records skipped by a rule are left out. */
 export async function* mergeEach(doc: PMNode, list: RecipientList, options: MergeOptions = {}): AsyncGenerator<MergeRecord> {
   const compiled = compile(doc)
-  for await (const p of passes(doc, compiled, list, options, true)) yield { doc: schema.nodes.doc.create(mergedAttrs(compiled.attrs, compiled.attrs.numbering), p.sections), index: p.index, row: p.row }
+  for await (const p of paced(passes(doc, compiled, list, options, true), options)) yield { doc: schema.nodes.doc.create(mergedAttrs(compiled.attrs, compiled.attrs.numbering), p.sections), index: p.index, row: p.row }
 }
-async function* passes(doc: PMNode, compiled: Compiled, list: RecipientList, options: MergeOptions, separate: boolean): AsyncGenerator<{ sections: PMNode[]; index: number; row: number; n: number }> {
+interface Pass { sections: PMNode[]; index: number; row: number; n: number }
+/** Hand control back to the caller's window between slices of about 12 ms. */
+async function* paced(source: Iterable<Pass | null>, options: MergeOptions): AsyncGenerator<Pass> {
+  let tick = Date.now()
+  for (const p of source) {
+    if (p) yield p
+    if (options.pause && Date.now() - tick > 12) { await options.pause(); tick = Date.now() }
+  }
+}
+/** One item per record; null for a record left out by a rule. */
+function* passes(doc: PMNode, compiled: Compiled, list: RecipientList, options: MergeOptions, separate: boolean): Generator<Pass | null> {
   const rows = activeRows(list), from = Math.max(0, options.range?.from ?? 0), end = Math.min(rows.length, (options.range?.to ?? rows.length - 1) + 1)
   if (from >= end) throw new Error(rows.length ? 'There are no records in this range.' : 'No recipients are included in the merge.')
   const cursor: MergeCursor = { list, rows: rows.slice(0, end), index: from, sequence: 1, now: options.now }
-  let n = 0, tick = Date.now()
+  let n = 0
   while (cursor.index < end) {
     if (options.signal?.aborted) throw new MergeCancelled()
     const index = cursor.index, pass = new RecordPass(cursor, separate ? 0 : n, compiled)
     const sections = sectionsFor(doc, compiled, pass, separate || n === 0)
-    if (!pass.skipped) { yield { sections, index, row: rows[index], n }; n++; cursor.sequence++ } else cursor.index = index
-    cursor.index++
+    if (pass.skipped) cursor.index = index
+    cursor.index++; cursor.sequence++
     options.onProgress?.(Math.min(cursor.index, end) - from, end - from)
-    if (options.pause && Date.now() - tick > 12) { await options.pause(); tick = Date.now() }
+    if (pass.skipped) { cursor.sequence--; yield null } else yield { sections, index, row: rows[index], n: n++ }
   }
   if (options.signal?.aborted) throw new MergeCancelled()
 }
 /** Everything in one new document. Letters, envelopes and label sheets start a new section each; a directory runs on. */
 export async function mergeToDocument(doc: PMNode, list: RecipientList, options: MergeOptions = {}): Promise<{ doc: PMNode; records: number }> {
-  const compiled = compile(doc, options.kind), sections: PMNode[] = [], extra: NumberingDef[] = []
-  const directory = options.kind === 'directory'
-  const blocks: PMNode[] = []
-  let records = 0
-  for await (const p of passes(doc, compiled, list, options, false)) {
-    records++
-    if (directory) {
-      if (p.n === 0) sections.push(...p.sections)
-      for (const s of p.sections) s.forEach(b => blocks.push(b))
-    } else sections.push(...p.sections)
-    if (p.n) for (const def of compiled.attrs.numbering) if (compiled.numbered.has(def.id)) extra.push({ ...def, id: `${def.id}~${p.n + 1}` })
+  const out = new Collector(doc, options)
+  for await (const p of paced(passes(doc, out.compiled, list, options, false), options)) out.add(p)
+  return out.finish()
+}
+/** The same without slices, for short lists (Claude tools). */
+export function mergeNow(doc: PMNode, list: RecipientList, options: MergeOptions = {}): { doc: PMNode; records: number } {
+  const out = new Collector(doc, options)
+  for (const p of passes(doc, out.compiled, list, options, false)) if (p) out.add(p)
+  return out.finish()
+}
+class Collector {
+  readonly compiled: Compiled
+  private readonly directory: boolean
+  private sections: PMNode[] = []
+  private blocks: PMNode[] = []
+  private extra: NumberingDef[] = []
+  private records = 0
+  constructor(private readonly doc: PMNode, options: MergeOptions) { this.compiled = compile(doc, options.kind); this.directory = options.kind === 'directory' }
+  add(p: Pass): void {
+    this.records++
+    if (!this.directory || p.n === 0) for (const s of p.sections) this.sections.push(s)
+    if (this.directory) for (const s of p.sections) s.forEach(b => this.blocks.push(b))
+    if (p.n) for (const def of this.compiled.attrs.numbering) if (this.compiled.numbered.has(def.id)) this.extra.push({ ...def, id: `${def.id}~${p.n + 1}` })
   }
-  if (!records) throw new Error('A rule skipped every record, so there is nothing to merge.')
-  // The first section's setup carries a directory (it has no page restart: it is one running document).
-  const content = directory ? [sections[0].type.create({ ...sections[0].attrs, pageNumberStart: doc.firstChild!.attrs.pageNumberStart }, blocks)] : sections
-  return { doc: schema.nodes.doc.create(mergedAttrs(compiled.attrs, extra.length ? [...compiled.attrs.numbering, ...extra] : compiled.attrs.numbering), content), records }
+  finish(): { doc: PMNode; records: number } {
+    const { attrs } = this.compiled
+    if (!this.records) throw new Error('A rule skipped every record, so there is nothing to merge.')
+    // The first section's setup carries a directory (it has no page restart: it is one running document).
+    const content = this.directory ? [this.sections[0].type.create({ ...this.sections[0].attrs, pageNumberStart: this.doc.firstChild!.attrs.pageNumberStart }, this.blocks)] : this.sections
+    return { doc: schema.nodes.doc.create(mergedAttrs(attrs, this.extra.length ? [...attrs.numbering, ...this.extra] : attrs.numbering), content), records: this.records }
+  }
 }
 
 /** Preview text of every merge field in document order for one record; NEXT moves on as in the real merge. */

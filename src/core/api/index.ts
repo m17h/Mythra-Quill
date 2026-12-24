@@ -12,6 +12,8 @@ import { importMarkdown } from '../io/markdown'
 import { isToolName, toolRegistry, isReadTool, type ToolName, type TextAnchor } from './schemas'
 import { boundedResult, resolveAnchor, validateNode } from './addressing'
 import { assertAttrs, contentNode, formatMark, styleId } from './definitions'
+import { mutateForms, mutateMerge, readForms, readMerge, type MergeHost } from './forms'
+import { protectionViolation } from '../protection/protect'
 
 export interface ToolContext {
   getState(): EditorState
@@ -21,6 +23,7 @@ export interface ToolContext {
   filePath?: string | null
   fileName?: string
   layout?: { pageCount: number; pageOfPos(pos: number): number | null; displayPageOfPos?(pos: number): string | null }
+  merge?: MergeHost
 }
 export type ToolResult = Record<string, unknown>
 interface Guard { doc: PMNode; history: unknown; action: 'undo' | 'redo' }
@@ -32,10 +35,16 @@ function historySlot(state: EditorState): { plugin: Plugin; value: unknown } | n
   }
   return null
 }
+/** The editor would silently drop a change that editing restrictions forbid; a tool needs to hear why. */
+function assertAllowed(ctx: ToolContext, tr: Transaction): void {
+  const reason = protectionViolation(ctx.getState(), tr)
+  if (reason) throw new Error(`${reason} No changes were made. Only the user can lift the restriction; do not try to work around it.`)
+}
 /** Synthetic past timestamp separates later typing without a second bookkeeping dispatch. */
 export function commitClaude(ctx: ToolContext, tr: Transaction): void {
   if (!tr.docChanged && !tr.selectionSet && !tr.storedMarksSet) return
   const changed = tr.docChanged
+  assertAllowed(ctx, tr)
   ctx.dispatch(closeHistory(tr).setTime(1).setMeta(ORIGIN, 'claude'))
   if (changed) {
     const state = ctx.getState(), slot = historySlot(state)
@@ -111,7 +120,7 @@ function read(ctx: ToolContext, name: ToolName, raw: unknown): ToolResult {
   switch (name) {
     case 'get_document_overview': {
       const attrs = docAttrs(doc), allSections = sections(doc), outline = documentOutline(doc)
-      return { metadata: attrs.metadata, settings: attrs.settings, stats: documentStats(doc), pages: ctx.layout?.pageCount ?? null, sections: allSections.slice(0, 50).map(s => s.attrs), sectionCount: allSections.length, sectionsTruncated: allSections.length > 50, outline: outline.slice(0, 50), outlineCount: outline.length, outlineTruncated: outline.length > 50, trackChanges: attrs.settings.trackChanges, comments: attrs.comments.length, revisions: commands.listChanges(doc).length, selection: selectionInfo(state) }
+      return { metadata: attrs.metadata, settings: { ...attrs.settings, protection: attrs.settings.protection ? { mode: attrs.settings.protection.mode } : null }, stats: documentStats(doc), pages: ctx.layout?.pageCount ?? null, sections: allSections.slice(0, 50).map(s => s.attrs), sectionCount: allSections.length, sectionsTruncated: allSections.length > 50, outline: outline.slice(0, 50), outlineCount: outline.length, outlineTruncated: outline.length > 50, trackChanges: attrs.settings.trackChanges, comments: attrs.comments.length, revisions: commands.listChanges(doc).length, selection: selectionInfo(state) }
     }
     case 'get_selection': return selectionInfo(state)
     case 'read_outline': {
@@ -153,6 +162,8 @@ function read(ctx: ToolContext, name: ToolName, raw: unknown): ToolResult {
       }
       return { id: table.attrs.id, attrs: table.attrs, rows, total: table.childCount, offset: a.offset, nextOffset: a.offset + a.limit < table.childCount ? a.offset + a.limit : null }
     }
+    case 'content_controls': return readForms(state)
+    case 'mail_merge': return readMerge(state, ctx.merge ?? {}, toolRegistry.mail_merge.schema.parse(raw))
     default: throw new Error(`No read implementation for ${name}`)
   }
 }
@@ -330,6 +341,8 @@ function mutate(op: Operation, name: ToolName, raw: unknown): ToolResult {
       else throw new Error('Object type required.')
       return { block: a.target?.block, updated: true }
     }
+    case 'content_controls': return mutateForms(op, toolRegistry.content_controls.schema.parse(raw))
+    case 'mail_merge': return mutateMerge(op, toolRegistry.mail_merge.schema.parse(raw))
     case 'sort': {
       const a = toolRegistry.sort.schema.parse(raw); op.select(a.target)
       if (a.kind === 'paragraphs') op.run(commands.sortParagraphs({ by: a.by, order: a.order, caseSensitive: a.caseSensitive, ignoreHeaderRow: a.ignoreHeaderRow }))
@@ -386,7 +399,7 @@ export function executeTool(ctx: ToolContext, name: string, raw: unknown): ToolR
   if (name === 'undo' || name === 'redo') {
     const slot = historySlot(state), guard = slot && guards.get(slot.plugin)
     if (!slot || !guard || guard.action !== name || guard.doc !== state.doc || guard.history !== slot.value) throw new Error(`Cannot ${name}: latest document/history step is not a Claude-owned step, or the user edited since.`)
-    const ok = (name === 'undo' ? undo : redo)(state, tr => ctx.dispatch(tr.setMeta(ORIGIN, 'claude')))
+    const ok = (name === 'undo' ? undo : redo)(state, tr => { assertAllowed(ctx, tr); ctx.dispatch(tr.setMeta(ORIGIN, 'claude')) })
     if (!ok) throw new Error(`Nothing to ${name}.`)
     const next = ctx.getState(), nextSlot = historySlot(next)!
     guards.set(nextSlot.plugin, { doc: next.doc, history: nextSlot.value, action: name === 'undo' ? 'redo' : 'undo' })

@@ -1,4 +1,5 @@
 import { z } from 'zod'
+import { formSchemas, isFormReadTool } from './formSchemas'
 // Browser-safe: these exact shapes are registered in main and revalidated in renderer.
 const id = z.string().min(1).max(200), text = z.string().max(100000), record = z.record(z.string(), z.unknown())
 const page = { offset: z.number().int().nonnegative().default(0), limit: z.number().int().min(1).max(200).default(50) }
@@ -51,6 +52,7 @@ const registry = {
   undo: { description: 'Undo only the latest Claude step, refusing if user document/history changed since commit.', schema: z.object({}) },
   redo: { description: 'Redo only the latest step undone by Claude, refusing if user document/history changed since.', schema: z.object({}) },
   create_new_document: { description: 'Replace an EMPTY or SAVED document only after confirmation and renderer approval. Unsaved nonempty work must be saved.', schema: z.object({ confirmed: z.literal(true) }) },
+  ...formSchemas(anchorSchema),
   apply_operations: { description: 'Apply up to 50 mutating operations atomically in ONE transaction/undo step. No reads, nested batches, selection, undo/redo, new documents or revision decisions.', schema: z.object({ operations: z.array(z.object({ tool: z.string(), args: record })).min(1).max(50) }) }
 }
 export const toolRegistry = registry
@@ -59,6 +61,7 @@ export const toolNames = Object.keys(registry) as ToolName[]
 export function isToolName(name: string): name is ToolName { return Object.hasOwn(registry, name) }
 export function isReadTool(name: string, args?: Record<string, unknown>): boolean {
   if (['get_document_overview', 'read_blocks', 'read_outline', 'get_selection', 'search_text'].includes(name)) return true
+  if (isFormReadTool(name, args)) return true
   return Boolean(args && ((['manage_styles', 'comments', 'track_changes', 'notes'].includes(name) && args.action === 'list') || (name === 'page_setup' && args.action === 'get') || (name === 'headers_footers' && args.action === 'get') || (name === 'table_operation' && args.action === 'read')))
 }
 
