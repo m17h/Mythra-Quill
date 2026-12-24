@@ -213,67 +213,6 @@ export function TocDialog(): JSX.Element {
   </Modal>
 }
 
-// ---------------------------------------------------------------------------
-export const CHART_TYPES: [string, string][] = [['column', 'Column'], ['bar', 'Bar'], ['line', 'Line'], ['pie', 'Pie'], ['area', 'Area'], ['scatter', 'Scatter']]
-export interface ChartData { chartType: string; title: string; categories: string[]; series: { name: string; values: number[] }[]; legend: boolean }
-export function defaultChart(): ChartData {
-  return { chartType: 'column', title: 'Chart Title', categories: ['Category 1', 'Category 2', 'Category 3', 'Category 4'], series: [{ name: 'Series 1', values: [4.3, 2.5, 3.5, 4.5] }, { name: 'Series 2', values: [2.4, 4.4, 1.8, 2.8] }, { name: 'Series 3', values: [2, 2, 3, 5] }], legend: true }
-}
-/** Parse a pasted TSV/CSV block (first row = series names, first column = categories). */
-export function parseChartGrid(text: string): Pick<ChartData, 'categories' | 'series'> | null {
-  // Keep a leading tab: the header row usually starts with an empty corner cell.
-  const rows = text.replace(/^(\r?\n)+/, '').replace(/\s+$/, '').split(/\r?\n/).map(r => r.split(/\t|,/).map(c => c.trim()))
-  if (rows.length < 2 || rows[0].length < 2) return null
-  const names = rows[0].slice(1)
-  const categories = rows.slice(1).map(r => r[0] ?? '')
-  const series = names.map((name, i) => ({ name, values: rows.slice(1).map(r => Number(r[i + 1]) || 0) }))
-  return { categories, series }
-}
-export function ChartDialog({ pos }: { pos?: number }): JSX.Element {
-  const node = pos !== undefined ? docState().doc.nodeAt(pos) : null
-  const [d, setD] = useState<ChartData>(node?.type.name === 'chart' ? { chartType: node.attrs.chartType, title: node.attrs.title, categories: [...node.attrs.categories], series: (node.attrs.series as ChartData['series']).map(s => ({ ...s, values: [...s.values] })), legend: node.attrs.legend } : defaultChart())
-  const setCell = (r: number, c: number, v: string) => setD(x => {
-    const n = { ...x, categories: [...x.categories], series: x.series.map(s => ({ ...s, values: [...s.values] })) }
-    if (r < 0 && c >= 0) n.series[c].name = v
-    else if (c < 0 && r >= 0) n.categories[r] = v
-    else if (r >= 0 && c >= 0) n.series[c].values[r] = Number(v) || 0
-    return n
-  })
-  const max = Math.max(1, ...d.series.flatMap(s => s.values))
-  const colors = ['#156082', '#e97132', '#196b24', '#0f9ed5', '#a02b93', '#4ea72e']
-  const ok = () => {
-    const opts = { chartType: d.chartType, title: d.title, categories: d.categories, series: d.series, legend: d.legend }
-    return node ? exec(core.setNodeAttrsAt(pos!, opts)) : exec(core.insertChart(opts))
-  }
-  return <Modal title={node ? 'Edit Chart Data' : 'Insert Chart'} width={640} onOk={ok}>
-    <div className="row gap">
-      <Field label="Chart type:"><select value={d.chartType} onChange={e => setD({ ...d, chartType: e.target.value })}>{CHART_TYPES.map(([k, l]) => <option key={k} value={k}>{l}</option>)}</select></Field>
-      <Field label="Title:" className="flex"><input value={d.title} onChange={e => setD({ ...d, title: e.target.value })} /></Field>
-      <label className="check"><input type="checkbox" checked={d.legend} onChange={e => setD({ ...d, legend: e.target.checked })} />Legend</label>
-    </div>
-    <div className="row gap" style={{ alignItems: 'flex-start' }}>
-      <div className="chart-grid-wrap no-enter">
-        <table className="dlg-table chart-grid"><thead><tr><th />{d.series.map((s, c) => <th key={c}><input aria-label={`Series ${c + 1} name`} value={s.name} onChange={e => setCell(-1, c, e.target.value)} /></th>)}</tr></thead>
-          <tbody>{d.categories.map((cat, r) => <tr key={r}><th><input aria-label={`Category ${r + 1}`} value={cat} onChange={e => setCell(r, -1, e.target.value)} /></th>{d.series.map((s, c) => <td key={c}><input aria-label={`${s.name} ${cat}`} inputMode="decimal" value={String(s.values[r] ?? 0)} onChange={e => setCell(r, c, e.target.value)}
-            onPaste={e => { const g = parseChartGrid(e.clipboardData.getData('text')); if (g && r === 0 && c === 0) { e.preventDefault(); setD({ ...d, ...g }) } }} /></td>)}</tr>)}</tbody></table>
-        <div className="row gap">
-          <button type="button" className="btn small-btn" onClick={() => setD({ ...d, categories: [...d.categories, `Category ${d.categories.length + 1}`], series: d.series.map(s => ({ ...s, values: [...s.values, 0] })) })}>+ Row</button>
-          <button type="button" className="btn small-btn" disabled={d.categories.length <= 1} onClick={() => setD({ ...d, categories: d.categories.slice(0, -1), series: d.series.map(s => ({ ...s, values: s.values.slice(0, -1) })) })}>− Row</button>
-          <button type="button" className="btn small-btn" disabled={d.series.length >= 6} onClick={() => setD({ ...d, series: [...d.series, { name: `Series ${d.series.length + 1}`, values: d.categories.map(() => 0) }] })}>+ Series</button>
-          <button type="button" className="btn small-btn" disabled={d.series.length <= 1} onClick={() => setD({ ...d, series: d.series.slice(0, -1) })}>− Series</button>
-        </div>
-        <div className="muted small">Tip: paste a tab- or comma-separated block into the first value cell.</div>
-      </div>
-      <svg className="chart-mini" viewBox="0 0 200 130" aria-label="Chart preview">
-        <text x="100" y="12" textAnchor="middle" fontSize="9">{d.title}</text>
-        {d.chartType === 'pie' ? (() => { const vals = d.series[0]?.values ?? []; const tot = vals.reduce((a, b) => a + Math.max(0, b), 0) || 1; let a0 = -Math.PI / 2; return vals.map((v, i) => { const a1 = a0 + (Math.max(0, v) / tot) * Math.PI * 2; const p = `M100 72 L${100 + 48 * Math.cos(a0)} ${72 + 48 * Math.sin(a0)} A48 48 0 ${a1 - a0 > Math.PI ? 1 : 0} 1 ${100 + 48 * Math.cos(a1)} ${72 + 48 * Math.sin(a1)}Z`; a0 = a1; return <path key={i} d={p} fill={colors[i % colors.length]} /> }) })()
-          : d.chartType === 'line' || d.chartType === 'area' || d.chartType === 'scatter' ? d.series.map((s, si) => { const pts = s.values.map((v, i) => `${20 + i * (170 / Math.max(1, s.values.length - 1))},${120 - (v / max) * 95}`); return d.chartType === 'scatter' ? pts.map((p, i) => <circle key={`${si}-${i}`} cx={p.split(',')[0]} cy={p.split(',')[1]} r="2.5" fill={colors[si % colors.length]} />) : <polyline key={si} points={(d.chartType === 'area' ? ['20,120', ...pts, `${20 + 170},120`] : pts).join(' ')} fill={d.chartType === 'area' ? colors[si % colors.length] : 'none'} fillOpacity={0.35} stroke={colors[si % colors.length]} strokeWidth="1.5" /> })
-            : d.categories.map((_, ci) => d.series.map((s, si) => { const gw = 170 / d.categories.length, bw = (gw - 6) / d.series.length; const v = (s.values[ci] ?? 0) / max * 95; return d.chartType === 'bar' ? <rect key={`${ci}-${si}`} x={20} y={22 + ci * (98 / d.categories.length) + si * (98 / d.categories.length / d.series.length)} width={(v / 95) * 170} height={98 / d.categories.length / d.series.length - 1} fill={colors[si % colors.length]} /> : <rect key={`${ci}-${si}`} x={20 + ci * gw + 3 + si * bw} y={120 - v} width={bw - 1} height={v} fill={colors[si % colors.length]} /> }))}
-        <line x1="20" y1="120" x2="192" y2="120" stroke="#999" strokeWidth=".5" />
-      </svg>
-    </div>
-  </Modal>
-}
 
 // ---------------------------------------------------------------------------
 export function TablePropertiesDialog(): JSX.Element {

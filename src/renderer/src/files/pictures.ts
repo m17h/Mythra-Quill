@@ -48,20 +48,6 @@ function mapNodes(node: JSONNode, change: (n: JSONNode) => JSONNode): JSONNode {
 }
 const sizeOf = (a: Record<string, any>): [number, number] => [a.width ?? 144, a.height ?? 108]
 
-/** PNG stand-ins for SVG and WebP pictures, which Word shows only with one (docx export). */
-export async function pictureRasters(doc: PMNode): Promise<Map<string, string>> {
-  const wanted = new Map<string, [number, number]>(), out = new Map<string, string>()
-  const see = (n: { type: string; attrs?: Record<string, any> }) => { if (n.type === 'image' && /^data:image\/(svg\+xml|webp|avif)/.test(n.attrs!.src) && !wanted.has(n.attrs!.src)) wanted.set(n.attrs!.src, sizeOf(n.attrs!)) }
-  const deep = (n: JSONNode) => { see(n); n.content?.forEach(deep); if (Array.isArray(n.attrs?.content)) n.attrs.content.forEach(deep) }
-  doc.descendants(n => {
-    if (n.type.name === 'image') see({ type: 'image', attrs: n.attrs })
-    else if (n.type.name === 'footnote') (n.attrs.content as JSONNode[] ?? []).forEach(deep)
-    else if (n.type.name === 'section') for (const set of [n.attrs.headers, n.attrs.footers]) for (const blocks of Object.values(set ?? {})) if (Array.isArray(blocks)) (blocks as JSONNode[]).forEach(deep)
-  })
-  for (const [src, [w, h]] of wanted) { const png = await cached(`${w}x${h}|${src}`, () => draw(src, w, h)); if (png) out.set(src, png) }
-  return out
-}
-
 export interface PlainPictureOptions { keep: RegExp; charts?: boolean; crop?: boolean; rotation?: boolean }
 /** The document with charts and pictures turned into kinds a simpler format can hold. */
 export async function withPlainPictures(doc: PMNode, options: PlainPictureOptions): Promise<PMNode> {

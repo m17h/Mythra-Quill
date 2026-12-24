@@ -6,6 +6,8 @@
  * styles, comments, review, TOC, find) always target the main document.
  */
 import type { Command, EditorState, Transaction } from 'prosemirror-state'
+import { NodeSelection } from 'prosemirror-state'
+import type { ShapeTextStyle } from '@core/model/schema'
 import type { EditorView } from 'prosemirror-view'
 import { useDoc } from '@renderer/state/doc'
 import { activeNestedView } from '@renderer/util/editorBridge'
@@ -16,6 +18,7 @@ export type Scope = 'text' | 'document'
 /** True for focusable text-entry elements OUTSIDE the document editor. */
 export function isTextField(el: Element | null | undefined): boolean {
   if (!el || typeof HTMLElement === 'undefined' || !(el instanceof HTMLElement)) return false
+  if (el.closest('.q-shape-editing')) return true // text being typed in a shape
   if (el.closest('.ProseMirror')) return false
   if (el instanceof HTMLTextAreaElement) return true
   if (el instanceof HTMLInputElement) return !['checkbox', 'radio', 'button', 'submit', 'range', 'color', 'file', 'reset'].includes(el.type)
@@ -62,12 +65,20 @@ export function docState(): EditorState { return useDoc.getState().state }
 export function editingState(): EditorState { return target('text').state }
 export function dispatchTr(tr: Transaction): void { useDoc.getState().dispatch(tr) }
 
+/** A selected shape shows the formatting of its own text. */
+function shapeFormatting(state: EditorState, f: core.Formatting): core.Formatting {
+  const node = state.selection instanceof NodeSelection ? state.selection.node : null
+  if (node?.type.name !== 'shape') return f
+  const t = (node.attrs.textStyle ?? {}) as ShapeTextStyle, box = node.attrs.kind === 'textBox'
+  return { ...f, ...(t.font ? { fontFamily: t.font } : {}), fontSize: t.size ?? f.fontSize, bold: !!t.bold, italic: !!t.italic, ...(t.color ? { color: t.color } : {}), underline: undefined, strike: false, align: t.align ?? (box ? 'left' : 'center') }
+}
+
 // Formatting at the selection is read by many ribbon controls and command `checked` callbacks for every
 // transaction: compute it once per (immutable) EditorState.
 const formattingCache = new WeakMap<EditorState, core.Formatting>()
 /** core.formattingAt, memoised on the EditorState. Treat the result as read-only. */
 export function formattingOf(state: EditorState): core.Formatting {
   let f = formattingCache.get(state)
-  if (!f) { f = core.formattingAt(state); formattingCache.set(state, f) }
+  if (!f) { f = shapeFormatting(state, core.formattingAt(state)); formattingCache.set(state, f) }
   return f
 }

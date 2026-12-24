@@ -104,7 +104,7 @@ function resolveColor(x: X, colors: Map<string, string>): void {
   if (shade !== undefined) rgb = rgb.map(v => v * shade)
   if (tint !== undefined) rgb = rgb.map(v => 1 - (1 - v) * tint)
   if (mod !== undefined || off !== undefined) rgb = luminance(rgb, mod ?? 1, off ?? 0)
-  x.name = 'srgbClr'; x.attrs = { val: rgb.map(v => Math.round(Math.min(1, Math.max(0, v)) * 255).toString(16).padStart(2, '0')).join('') }; x.children = []
+  x.name = 'srgbClr'; x.attrs = { val: rgb.map(v => Math.round(Math.min(1, Math.max(0, v)) * 255).toString(16).padStart(2, '0')).join('') }; x.children = kids(x, 'alpha')
 }
 function luminance([r, g, b]: number[], mod: number, off: number): number[] {
   const max = Math.max(r, g, b), min = Math.min(r, g, b), l = (max + min) / 2, d = max - min, s = d ? d / (1 - Math.abs(2 * l - 1)) : 0
@@ -119,7 +119,7 @@ function shapeStyle(x: X): void {
   const from = (ref: string) => { const r = child(style, ref), color = r && r.attrs.idx !== '0' ? all(r, 'srgbClr')[0] : undefined; return color ? el('solidFill', {}, [el('srgbClr', { val: color.attrs.val })]) : el('noFill') }
   const own = pr.children.find(c => FILLS.includes(c.name))
   if (!own) pr.children.push(from('fillRef'))
-  else if (own.name === 'gradFill' || own.name === 'pattFill') { const color = all(own, 'srgbClr')[0]; if (color) pr.children[pr.children.indexOf(own)] = el('solidFill', {}, [el('srgbClr', { val: color.attrs.val })]) }
+  else if (own.name === 'pattFill') { const color = all(own, 'srgbClr')[0]; if (color) pr.children[pr.children.indexOf(own)] = el('solidFill', {}, [el('srgbClr', { val: color.attrs.val })]) }
   let line = child(pr, 'ln'); if (!line) { line = el('ln'); pr.children.push(line) }
   if (!line.children.some(c => FILLS.includes(c.name))) line.children.push(from('lnRef'))
 }

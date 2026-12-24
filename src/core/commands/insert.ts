@@ -32,7 +32,9 @@ export function insertInline(node: PMNode): Command {
   return (state, dispatch) => {
     const $from = state.selection.$from
     if (!$from.parent.inlineContent) return false
-    if (dispatch) dispatch(state.tr.replaceSelectionWith(node, true).scrollIntoView())
+    // A selected picture, shape or chart is kept: the new object goes after it.
+    const objects = ['image', 'shape', 'chart'], keep = state.selection instanceof NodeSelection && objects.includes(state.selection.node.type.name) && objects.includes(node.type.name)
+    if (dispatch) dispatch((keep ? state.tr.setSelection(TextSelection.create(state.doc, state.selection.to)) : state.tr).replaceSelectionWith(node, true).scrollIntoView())
     return true
   }
 }
@@ -98,6 +100,8 @@ export function insertImage(attrs: { src: string; alt?: string; width?: number; 
     const maxWidth = sec ? sec.pageWidth - sec.margins.left - sec.margins.right : 468
     let { width, height } = attrs
     if (width && height && width > maxWidth) { height = height * maxWidth / width; width = maxWidth }
+    const maxHeight = sec ? sec.pageHeight - sec.margins.top - sec.margins.bottom : 648
+    if (width && height && height > maxHeight) { width = width * maxHeight / height; height = maxHeight }
     return insertInline(schema.nodes.image.create({ ...attrs, id: newId('img'), width: width ?? null, height: height ?? null }))(state, dispatch)
   }
 }

@@ -17,6 +17,7 @@ export function needsApproval(tool: string, args: Record<string, unknown>): bool
   if (tool === 'table_operation' && ['set_cell', 'delete_row', 'delete_column', 'delete_table', 'merge'].includes(String(args.action))) return true
   if (['comments', 'notes', 'manage_styles', 'insert_object'].includes(tool) && args.action === 'delete') return true
   if (tool === 'notes' && args.action === 'edit') return true
+  if (tool === 'document_design' && args.action === 'remove_cover') return true
   if (tool === 'headers_footers' && args.action !== 'get') return true
   if (tool === 'apply_operations' && Array.isArray(args.operations)) return args.operations.some(op => !op || typeof op.tool !== 'string' || !op.args || typeof op.args !== 'object' || needsApproval(op.tool, op.args))
   return false

@@ -4,11 +4,12 @@
  */
 import type { Node as PMNode, Mark } from 'prosemirror-model'
 import type { Decoration, EditorView, NodeView, NodeViewConstructor, MarkViewConstructor } from 'prosemirror-view'
-import { NodeSelection, TextSelection } from 'prosemirror-state'
+import { TextSelection } from 'prosemirror-state'
 import { fieldResult } from '@core/commands/fields'
 import { findBlockById } from '@core/model/document'
 import { docAttrs } from '@core/model/document'
-import { applyImageAttrs, applyWrap, renderChart, renderEquation, renderShape } from '../render'
+import { renderEquation } from '../render'
+import { ChartView, ImageView, ShapeView } from './objects'
 import { requestRelayout } from '../events'
 import { openPopover } from '../popover'
 import { openNoteEditor } from '../noteEditor'
@@ -16,7 +17,6 @@ import { effectiveParagraph, paragraphRender } from '../layout/props'
 import { authorColor, noteLabel } from '../layout/pure'
 import { ControlView } from './controlView'
 
-const PX = 96 / 72
 type GetPos = () => number | undefined
 
 const specOf = <T>(decos: readonly Decoration[], key: string): T | undefined => {
@@ -35,142 +35,6 @@ class TabView implements NodeView {
   }
   update(node: PMNode): boolean { return node.type.name === 'tab' }
   ignoreMutation(): boolean { return true }
-}
-
-// ---------- resizable objects (image / shape / chart) ----------
-abstract class ObjectView implements NodeView {
-  dom: HTMLElement
-  protected handles: HTMLElement[] = []
-  constructor(protected node: PMNode, protected view: EditorView, protected getPos: GetPos, protected lockRatio: boolean) {
-    this.dom = document.createElement('span')
-    this.dom.className = 'q-object'
-    this.dom.contentEditable = 'false'
-  }
-  abstract render(): void
-  abstract body(): HTMLElement
-  update(node: PMNode): boolean {
-    if (node.type !== this.node.type) return false
-    const same = node.attrs === this.node.attrs || JSON.stringify(node.attrs) === JSON.stringify(this.node.attrs)
-    this.node = node
-    if (!same) { this.render(); requestRelayout() }
-    return true
-  }
-  selectNode(): void {
-    this.dom.classList.add('ProseMirror-selectednode')
-    if (!this.view.editable) return
-    for (const corner of ['nw', 'ne', 'sw', 'se', 'e', 's']) {
-      const h = document.createElement('span')
-      h.className = `q-handle q-handle-${corner}`
-      h.addEventListener('pointerdown', e => this.startResize(e, corner))
-      this.dom.appendChild(h)
-      this.handles.push(h)
-    }
-  }
-  deselectNode(): void {
-    this.dom.classList.remove('ProseMirror-selectednode')
-    for (const h of this.handles) h.remove()
-    this.handles = []
-  }
-  stopEvent(e: Event): boolean { return !!(e.target as HTMLElement)?.classList?.contains('q-handle') }
-  ignoreMutation(): boolean { return true }
-
-  private startResize(e: PointerEvent, corner: string): void {
-    e.preventDefault(); e.stopPropagation()
-    const body = this.body()
-    const rect = body.getBoundingClientRect()
-    const scale = rect.width / (body.offsetWidth || rect.width || 1)
-    const startW = rect.width / scale, startH = rect.height / scale
-    const ratio = startW / (startH || 1)
-    const sx = e.clientX, sy = e.clientY
-    const target = e.target as HTMLElement
-    target.setPointerCapture(e.pointerId)
-    let w = startW, h = startH
-    const move = (ev: PointerEvent) => {
-      const dx = (ev.clientX - sx) / scale * (corner.includes('w') ? -1 : 1)
-      const dy = (ev.clientY - sy) / scale * (corner.includes('n') ? -1 : 1)
-      w = corner === 's' ? startW : Math.max(12, startW + dx)
-      h = corner === 'e' ? startH : Math.max(12, startH + dy)
-      const lock = this.lockRatio ? !ev.shiftKey : ev.shiftKey
-      if (lock && corner.length === 2) { if (Math.abs(dx) > Math.abs(dy)) h = w / ratio; else w = h * ratio }
-      body.style.width = `${w}px`; body.style.height = `${h}px`
-    }
-    const up = () => {
-      target.removeEventListener('pointermove', move)
-      target.removeEventListener('pointerup', up)
-      const pos = this.getPos()
-      if (pos === undefined) return
-      const tr = this.view.state.tr.setNodeMarkup(pos, undefined, { ...this.node.attrs, width: Math.round(w / PX * 10) / 10, height: Math.round(h / PX * 10) / 10 })
-      tr.setSelection(NodeSelection.create(tr.doc, pos))
-      this.view.dispatch(tr)
-    }
-    target.addEventListener('pointermove', move)
-    target.addEventListener('pointerup', up)
-  }
-}
-
-class ImageView extends ObjectView {
-  img: HTMLImageElement
-  constructor(node: PMNode, view: EditorView, getPos: GetPos) {
-    super(node, view, getPos, true)
-    this.dom.classList.add('q-image')
-    this.img = document.createElement('img')
-    this.img.addEventListener('load', () => requestRelayout())
-    this.dom.appendChild(this.img)
-    this.render()
-  }
-  body(): HTMLElement { return this.img }
-  render(): void {
-    applyImageAttrs(this.img, this.node.attrs)
-    const a = this.node.attrs
-    applyWrap(this.dom, a.wrap, a.align, { position: a.position, distance: a.distance, src: a.src, width: a.width, height: a.height })
-    const crop = this.node.attrs.crop as { top?: number; right?: number; bottom?: number; left?: number } | null
-    this.img.style.clipPath = crop ? `inset(${crop.top ?? 0}% ${crop.right ?? 0}% ${crop.bottom ?? 0}% ${crop.left ?? 0}%)` : ''
-  }
-}
-
-class ShapeView extends ObjectView {
-  inner: HTMLElement
-  constructor(node: PMNode, view: EditorView, getPos: GetPos) {
-    super(node, view, getPos, false)
-    this.inner = document.createElement('span')
-    this.dom.appendChild(this.inner)
-    this.render()
-    this.dom.addEventListener('dblclick', e => { e.preventDefault(); this.editText() })
-  }
-  body(): HTMLElement { return this.inner }
-  render(): void {
-    renderShape(this.inner, this.node.attrs)
-    const a = this.node.attrs
-    applyWrap(this.dom, a.wrap, a.align, { position: a.position, distance: a.distance, kind: a.kind, width: a.width, height: a.height })
-    this.inner.classList.remove('q-float-left', 'q-float-right', 'q-block-left', 'q-block-center', 'q-block-right')
-  }
-  private editText(): void {
-    if (!this.view.editable || this.node.attrs.kind === 'line' || this.node.attrs.kind === 'arrow') return
-    const pop = openPopover(this.dom.getBoundingClientRect(), 'q-pop-shape', () => {
-      const pos = this.getPos()
-      if (pos !== undefined && area.value !== this.node.attrs.text) this.view.dispatch(this.view.state.tr.setNodeMarkup(pos, undefined, { ...this.node.attrs, text: area.value }))
-      this.view.focus()
-    })
-    const area = document.createElement('textarea')
-    area.value = this.node.attrs.text ?? ''
-    area.rows = 3
-    area.placeholder = 'Shape text'
-    area.addEventListener('keydown', e => { if (e.key === 'Escape' || (e.key === 'Enter' && !e.shiftKey)) { e.preventDefault(); pop.close() } })
-    pop.el.appendChild(area)
-    area.focus()
-  }
-}
-
-class ChartView extends ObjectView {
-  inner: HTMLElement
-  constructor(node: PMNode, view: EditorView, getPos: GetPos) {
-    super(node, view, getPos, false)
-    this.inner = document.createElement('span')
-    this.dom.appendChild(this.inner)
-    this.render()
-  }
-  body(): HTMLElement { return this.inner }
-  render(): void { renderChart(this.inner, this.node.attrs) }
 }
 
 // ---------- footnote reference ----------

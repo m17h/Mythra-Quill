@@ -7,7 +7,9 @@ import { createPortal } from 'react-dom'
 import { ChevronDown } from 'lucide-react'
 import { getCommand, isChecked, isEnabled, run } from '@renderer/commands/registry'
 import { useCommandEnabled, useCommandState, useLive } from './commandState'
-import { focusEditor } from '@renderer/commands/focus'
+import { docState, focusEditor } from '@renderer/commands/focus'
+import { docAttrs } from '@core/model/document'
+import { paletteOf, themeOf } from '@core/model/themes'
 import { closePopup, openMenuAt, openPopupAt, shortcutLabel, useUi, type MenuItem } from '@renderer/state/ui'
 import { motionState, usePresence } from '@renderer/motion/presence'
 
@@ -194,29 +196,21 @@ export function RSpin(props: { label: string; icon?: Icon; value: number; step: 
 // ---------------------------------------------------------------------------
 // colours
 // ---------------------------------------------------------------------------
-export const THEME_COLORS = ['#FFFFFF', '#000000', '#E8E8E8', '#0E2841', '#156082', '#E97132', '#196B24', '#0F9ED5', '#A02B93', '#4EA72E']
 export const STANDARD_COLORS = ['#C00000', '#FF0000', '#FFC000', '#FFFF00', '#92D050', '#00B050', '#00B0F0', '#0070C0', '#002060', '#7030A0']
 /** Word's fixed highlighter palette. */
 export const HIGHLIGHT_COLORS = ['#FFFF00', '#00FF00', '#00FFFF', '#FF00FF', '#0000FF', '#FF0000', '#000080', '#008080', '#008000', '#800080', '#800000', '#808000', '#808080', '#C0C0C0', '#000000']
 
-export function tint(hex: string, t: number): string {
-  const n = parseInt(hex.slice(1), 16)
-  const ch = (v: number) => Math.round(t >= 0 ? v + (255 - v) * t : v * (1 + t))
-  const r = ch((n >> 16) & 255), g = ch((n >> 8) & 255), b = ch(n & 255)
-  return '#' + [r, g, b].map(x => x.toString(16).padStart(2, '0')).join('').toUpperCase()
-}
-const TINTS = [0, 0.8, 0.6, 0.4, -0.25, -0.5]
-
-export function ColorPalette(props: { onPick: (c: string | undefined) => void; noneLabel: string; current?: string | null; palette?: 'theme' | 'highlight' }): JSX.Element {
+export function ColorPalette(props: { onPick: (c: string | undefined) => void; noneLabel: string; current?: string | null; palette?: 'theme' | 'highlight'; hideNone?: boolean }): JSX.Element {
   const picker = useRef<HTMLInputElement>(null)
-  const swatch = (c: string, key: string) => <button type="button" key={key} className={`cp-swatch ${props.current?.toUpperCase() === c ? 'active' : ''}`} style={{ background: c }} title={c} aria-label={c} onMouseDown={keepFocus} onClick={() => props.onPick(c)} />
+  const palette = paletteOf(themeOf(docAttrs(docState().doc).settings))
+  const swatch = (c: string, key: string, label = c) => <button type="button" key={key} className={`cp-swatch ${props.current?.toUpperCase() === c.toUpperCase() ? 'active' : ''}`} style={{ background: c }} title={label} aria-label={label} onMouseDown={keepFocus} onClick={() => props.onPick(c)} />
   return <div className="color-palette" role="dialog" aria-label="Colors">
-    <button type="button" className="cp-none" onMouseDown={keepFocus} onClick={() => props.onPick(undefined)}>{props.noneLabel}</button>
+    {!props.hideNone && <button type="button" className="cp-none" onMouseDown={keepFocus} onClick={() => props.onPick(undefined)}>{props.noneLabel}</button>}
     {props.palette === 'highlight'
       ? <div className="cp-grid cp-grid-5">{HIGHLIGHT_COLORS.map(c => swatch(c, c))}</div>
       : <>
         <div className="cp-title">Theme Colors</div>
-        <div className="cp-grid">{TINTS.map((t, row) => THEME_COLORS.map(c => swatch(row === 0 ? c : tint(c, t), `${row}-${c}`)))}</div>
+        <div className="cp-grid">{palette.map(p => swatch(p.color, p.slot, p.label))}{[0, 1, 2, 3, 4].map(row => palette.map(p => swatch(p.variants[row].color, `${p.slot}-${row}`, `${p.label}, ${p.variants[row].label}`)))}</div>
         <div className="cp-title">Standard Colors</div>
         <div className="cp-grid">{STANDARD_COLORS.map(c => swatch(c, c))}</div>
         <button type="button" className="cp-more" onMouseDown={keepFocus} onClick={() => picker.current?.click()}>More Colors…</button>

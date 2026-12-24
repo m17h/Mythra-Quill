@@ -3,7 +3,8 @@
  * (headers, footers, footnote areas). Only touch the DOM when called.
  */
 import type Katex from 'katex'
-import { chartSvg, contrastText, shapeSvg, type ChartAttrs, type ShapeAttrs } from './layout/chart'
+import { chartSvg, type ChartAttrs } from './layout/chart'
+import { renderPicture, renderShape } from './picture'
 import { requestRelayout } from './events'
 
 const PX = 96 / 72
@@ -50,22 +51,7 @@ export function renderEquation(el: HTMLElement, latex: string, display: boolean)
   }
 }
 
-export function renderShape(el: HTMLElement, attrs: ShapeAttrs & { width?: number; height?: number; wrap?: string; align?: string | null }): void {
-  const W = (attrs.width ?? 144) * PX, H = (attrs.height ?? 72) * PX
-  el.className = `q-shape q-shape-${attrs.kind ?? 'rect'}`
-  el.style.width = `${W}px`
-  el.style.height = `${H}px`
-  el.style.transform = (attrs as { rotation?: number }).rotation ? `rotate(${(attrs as { rotation?: number }).rotation}deg)` : ''
-  el.innerHTML = shapeSvg(attrs, W, H)
-  if (attrs.text && attrs.kind !== 'line' && attrs.kind !== 'arrow') {
-    const t = document.createElement('span')
-    t.className = 'q-shape-text'
-    t.textContent = attrs.text
-    t.style.color = attrs.kind === 'textBox' ? '#000000' : contrastText(attrs.fill)
-    if (attrs.kind === 'textBox') t.style.justifyContent = 'flex-start'
-    el.appendChild(t)
-  }
-}
+export { renderPicture, renderShape }
 
 export function renderChart(el: HTMLElement, attrs: ChartAttrs & { wrap?: string }): void {
   const W = (attrs.width ?? 360) * PX, H = (attrs.height ?? 216) * PX
@@ -76,8 +62,10 @@ export function renderChart(el: HTMLElement, attrs: ChartAttrs & { wrap?: string
 }
 
 export interface WrapDetails {
+  /** Degrees; only used for objects in line with text. */
+  rotation?: number | null
   /** ObjectPosition (absolute anchor) or null. */
-  position?: { h?: { align?: string | null; offset?: number; relative?: string }; behindText?: boolean; wrapPolygon?: { points: { kind: string; x: number; y: number }[] } } | null
+  position?: { h?: { align?: string | null; offset?: number; relative?: string }; behindText?: boolean; z?: number; wrapPolygon?: { points: { kind: string; x: number; y: number }[] } } | null
   distance?: { top: number; right: number; bottom: number; left: number } | null
   /** Image data URL (tight/through wrap follows the picture's opaque pixels). */
   src?: string
@@ -109,14 +97,21 @@ export function applyWrap(el: HTMLElement, wrap: string | undefined | null, alig
   el.classList.remove('q-float-left', 'q-float-right', 'q-block-left', 'q-block-center', 'q-block-right', 'q-wrap-behind', 'q-wrap-front')
   el.style.shapeOutside = ''; el.style.shapeMargin = ''; el.style.shapeImageThreshold = ''; el.style.margin = ''
   delete el.dataset.positioned
-  el.style.position = ''; el.style.left = ''; el.style.top = ''
-  if (!wrap || wrap === 'inline') return
+  el.style.position = ''; el.style.left = ''; el.style.top = ''; el.style.zIndex = ''
+  if (!wrap || wrap === 'inline') {
+    // As in Word, a turned object in line with text takes the room of its turned box.
+    const w = Number(details.width) || 0, h = Number(details.height) || 0, t = (Number(details.rotation) || 0) * Math.PI / 180, sin = Math.abs(Math.sin(t)), cos = Math.abs(Math.cos(t)), dx = (w * cos + h * sin - w) / 2, dy = (w * sin + h * cos - h) / 2
+    if (Math.abs(sin) > 0.001 && w && h) el.style.margin = `${dy.toFixed(2)}pt ${dx.toFixed(2)}pt`
+    return
+  }
   if (wrap === 'topBottom') { el.classList.add(`q-block-${align === 'center' ? 'center' : align === 'right' ? 'right' : 'left'}`); return }
   const pos = details.position
   const hAlign = pos?.h?.align ?? align
   el.classList.add(hAlign === 'right' ? 'q-float-right' : 'q-float-left')
   const behind = wrap === 'behind' || (!!pos?.behindText && (wrap === 'none' || wrap === 'behind'))
   if (behind) el.classList.add('q-wrap-behind')
+  // Stacking order among floating objects (Bring Forward / Send Backward); the watermark stays below them all.
+  if (pos?.z) el.style.zIndex = String(behind ? Math.min(-1, Math.max(-900, pos.z - 500)) : 3 + Math.min(900, Math.max(0, pos.z)))
   if (wrap === 'inFront' || wrap === 'front' || wrap === 'none') el.classList.add('q-wrap-front')
   const d = details.distance
   if (wrap === 'square' || wrap === 'tight' || wrap === 'through') {
@@ -134,17 +129,4 @@ export function applyWrap(el: HTMLElement, wrap: string | undefined | null, alig
     }
   }
   if (pos) el.dataset.positioned = wrap === 'behind' || wrap === 'inFront' || wrap === 'front' || wrap === 'none' ? 'absolute' : 'float'
-}
-
-export function applyImageAttrs(img: HTMLImageElement, attrs: Record<string, unknown>): void {
-  const src = String(attrs.src ?? '')
-  if (img.getAttribute('src') !== src) img.src = src
-  img.alt = String(attrs.alt ?? '')
-  if (attrs.title) img.title = String(attrs.title); else img.removeAttribute('title')
-  img.style.width = typeof attrs.width === 'number' ? `${attrs.width * PX}px` : ''
-  img.style.height = typeof attrs.height === 'number' ? `${attrs.height * PX}px` : ''
-  img.style.transform = attrs.rotation ? `rotate(${attrs.rotation}deg)` : ''
-  const border = attrs.border as { width?: number; color?: string; style?: string } | null
-  img.style.border = border ? `${border.width ?? 0.75}pt ${border.style === 'dashed' ? 'dashed' : border.style === 'dotted' ? 'dotted' : 'solid'} ${border.color ?? '#000'}` : ''
-  img.draggable = false
 }

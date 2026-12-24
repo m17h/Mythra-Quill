@@ -7,7 +7,11 @@ import { defaultDocAttrs, defaultSectionAttrs } from '../../model/document'
 import { withBlockIds } from '../../model/state'
 import { orderedLevels, type NumberingDef, type LevelDef } from '../../model/numbering'
 import { parse, all, child, kids, val, txt, on, pathTo, type X } from './xml'
-import { readGeometry } from './drawing'
+import { readDrawing } from './importDrawing'
+import { colorReader, readTheme, wmlThemeColor } from './theme'
+import { readTextEffect } from './effects'
+import { readPageBorders } from './pageBorders'
+import { DEFAULT_THEME } from '../../model/themes'
 import { readChart, hydrateChartCaches } from './charts'
 import { readProofing, settleLanguage } from './proofing'
 import { ommlToLatex } from './math'
@@ -21,6 +25,7 @@ import { readRevision, readPara, readRun, readStyles, readBorders, styleId, type
 const node = (name: string, attrs: Props = {}, content: PMNode[] = [], marks: readonly Mark[] = []) => schema.nodes[name].create(attrs, content, marks as Mark[])
 const para = () => node('paragraph')
 const bytesBase64 = (bytes: Uint8Array) => { const chars = 'ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/'; let s = ''; for (let i = 0; i < bytes.length; i += 3) { const n = (bytes[i] << 16) | ((bytes[i + 1] ?? 0) << 8) | (bytes[i + 2] ?? 0); s += chars[n >>> 18] + chars[(n >>> 12) & 63] + (i + 1 < bytes.length ? chars[(n >>> 6) & 63] : '=') + (i + 2 < bytes.length ? chars[n & 63] : '=') } return s }
+let colorOf = colorReader(DEFAULT_THEME)
 function marksFor(x?: X): Mark[] {
   const p = readRun(x), m: Mark[] = [], add = (type: string, attrs?: Props) => m.push(schema.marks[type].create(attrs))
   for (const [k, type] of Object.entries({ bold: 'bold', italic: 'italic', caps: 'caps', smallCaps: 'small_caps', hidden: 'hidden' })) if (p[k]) add(type)
@@ -28,6 +33,7 @@ function marksFor(x?: X): Mark[] {
   if (p.underline && !['none', '0', 'false', 'off'].includes(p.underline)) add('underline', { style: p.underline, color: child(x, 'u')?.attrs.color ? '#' + child(x, 'u')!.attrs.color : null })
   if (p.strike || p.doubleStrike) add('strike', { double: !!p.doubleStrike })
   if (val(x, 'rStyle')) add('char_style', { styleId: styleId(val(x, 'rStyle')) })
+  const effect = readTextEffect(x, colorOf); if (effect) add('text_effect', effect)
   const off: string[] = []
   for (const [k, type] of Object.entries({ bold: 'bold', italic: 'italic', caps: 'caps', smallCaps: 'small_caps', hidden: 'hidden' })) if (p[k] === false) off.push(type)
   if (p.underline === 'none' || ['0', 'false', 'off'].includes(p.underline)) off.push('underline')
@@ -90,15 +96,14 @@ export async function importDocx(bytes: Uint8Array): Promise<PMNode> {
   const partFor = (kind: string) => [...rels.values()].find(r => r.type.endsWith('/' + kind))?.target ?? 'word/' + kind + '.xml'
   // Resolve theme-bound fonts/colours before mapping properties to concrete model values.
   const themePath = [...rels.values()].find(r => r.type.endsWith('/theme'))?.target ?? 'word/theme/theme1.xml'
-  const theme = parts.get(themePath), scheme = all(theme, 'clrScheme')[0], themeColors = new Map(scheme?.children.map(c => [c.name, c.children[0]?.name === 'sysClr' ? c.children[0]?.attrs.lastClr : c.children[0]?.attrs.val]) ?? [])
+  const theme = parts.get(themePath)
   const major = all(all(theme, 'majorFont')[0], 'latin')[0]?.attrs.typeface, minor = all(all(theme, 'minorFont')[0], 'latin')[0]?.attrs.typeface
-  const themeColor = (key?: string, tint?: string, shade?: string) => {
-    const base = themeColors.get(({ dark1: 'dk1', light1: 'lt1', dark2: 'dk2', light2: 'lt2', text1: 'dk1', text2: 'dk2', background1: 'lt1', background2: 'lt2' } as Props)[key ?? ''] ?? key ?? '')
-    if (!base || !/^[a-f\d]{6}$/i.test(base)) return undefined
-    return [0, 2, 4].map(i => { let value = parseInt(base.slice(i, i + 2), 16); if (shade) value *= parseInt(shade, 16) / 255; if (tint) value += (255 - value) * (1 - parseInt(tint, 16) / 255); return Math.round(value).toString(16).padStart(2, '0') }).join('')
-  }
+  const fileTheme = readTheme(theme), docTheme = fileTheme ?? DEFAULT_THEME, mapping = all(parts.get(partFor('settings')), 'clrSchemeMapping')[0]?.attrs
+  const themeColor = (key?: string, tint?: string, shade?: string) => theme ? wmlThemeColor(docTheme, mapping, key, tint, shade) : undefined
+  colorOf = colorReader(docTheme)
+  const drawingContext = { color: colorOf }
   for (const tree of parts.values()) {
-    for (const font of all(tree, 'rFonts')) for (const key of ['ascii', 'hAnsi', 'eastAsia', 'cs']) { const bound = font.attrs[key + 'Theme']; if (bound && !font.attrs[key]) { const family = bound.startsWith('major') ? major : minor; if (family) font.attrs[key] = family } }
+    for (const font of all(tree, 'rFonts')) for (const key of ['ascii', 'hAnsi', 'eastAsia', 'cs']) { const bound = font.attrs[key + 'Theme']; if (bound) { const family = bound.startsWith('major') ? major : minor; if (family) font.attrs[key] = family } }
     const visit = (x: X) => { if (x.attrs.themeColor) { const color = themeColor(x.attrs.themeColor, x.attrs.themeTint, x.attrs.themeShade); if (color) x.attrs[x.name === 'color' ? 'val' : 'color'] = color } if (x.attrs.themeFill) { const fill = themeColor(x.attrs.themeFill, x.attrs.themeFillTint, x.attrs.themeFillShade); if (fill) x.attrs.fill = fill } x.children.forEach(visit) }; visit(tree)
   }
   const attrs = defaultDocAttrs()
@@ -118,6 +123,7 @@ export async function importDocx(bytes: Uint8Array): Promise<PMNode> {
   const placeholders = readPlaceholders(parts.get([...rels.values()].find(r => r.type.endsWith('/glossaryDocument'))?.target ?? 'word/glossary/document.xml'))
   const core = all(parts.get('docProps/core.xml'), 'coreProperties')[0]
   for (const [key, name] of Object.entries({ title: 'title', subject: 'subject', author: 'creator', keywords: 'keywords', description: 'description', created: 'created', modified: 'modified', lastModifiedBy: 'lastModifiedBy', revision: 'revision' })) { const value = txt(child(core, name)); if (value) (attrs.metadata as unknown as Props)[key] = key === 'revision' ? Number(value) || 1 : value }
+  if (fileTheme) attrs.settings.theme = fileTheme
   const background = all(parts.get(main), 'background')[0]?.attrs.color
   if (background && background !== 'auto') attrs.settings.pageColor = '#' + background
   for (const [path, part] of parts) if (/word\/header[^/]*\.xml$/.test(path)) {
@@ -202,17 +208,7 @@ export async function importDocx(bytes: Uint8Array): Promise<PMNode> {
       if (e.name === 'footnoteReference' || e.name === 'endnoteReference') { const kind = e.name === 'footnoteReference' ? 'footnote' : 'endnote', key = kind + e.attrs.id; if (noteBusy.has(key)) return; noteBusy.add(key); const path = partFor(kind + 's'), body = all(parts.get(path), kind).find(n => n.attrs.id === e.attrs.id); const content = body ? blocks(body, path) : [para()]; noteBusy.delete(key); emit(node('footnote', { id: e.attrs.id, kind, content: content.map(n => n.toJSON()) }, [], annotations)); return }
       if (e.name === 'drawing' || e.name === 'pict' || e.name === 'object') {
         if (all(e, 'textpath').length) return
-        const blip = all(e, 'blip')[0] ?? all(e, 'imagedata')[0], svg = blip && all(blip, 'svgBlip')[0]?.attrs.embed, ref = (svg ? r.get(svg) : undefined) ?? r.get(blip?.attrs.embed ?? blip?.attrs.id), extent = all(e, 'extent')[0], info = all(e, 'docPr')[0], anchor = all(e, 'anchor')[0], shape = ['shape', 'rect', 'roundrect', 'oval', 'line'].flatMap(name => all(e, name))[0]
-        const geometry = readGeometry(e)
-        if (ref && media.has(ref.target)) { const style = shape?.attrs.style ?? '', dimension = (key: string) => Number(new RegExp(key + ':([\\d.]+)pt').exec(style)?.[1]) || null; emit(node('image', { src: media.get(ref.target), width: extent ? Number(extent.attrs.cx) / 12700 : dimension('width'), height: extent ? Number(extent.attrs.cy) / 12700 : dimension('height'), alt: info?.attrs.descr ?? shape?.attrs.alt ?? '', title: info?.attrs.title ?? '', rotation: Number(all(e, 'xfrm')[0]?.attrs.rot ?? 0) / 60000, crop: all(e, 'srcRect')[0] ? Object.fromEntries(Object.entries(all(e, 'srcRect')[0].attrs).map(([k, v]) => [({ t: 'top', r: 'right', b: 'bottom', l: 'left' } as Props)[k] ?? k, Number(v) / 1000])) : null, border: all(e, 'ln')[0] ? { width: Number(all(e, 'ln')[0].attrs.w ?? 12700) / 12700, color: '#' + (all(all(e, 'ln')[0], 'srgbClr')[0]?.attrs.val ?? '000000'), style: ({ dash: 'dashed', dot: 'dotted', solid: 'solid' } as Props)[val(all(e, 'ln')[0], 'prstDash') ?? 'solid'] ?? 'solid' } : null, align: anchor ? txt(child(all(anchor, 'positionH')[0], 'align')) || null : null, wrap: anchor ? (all(anchor, 'wrapSquare').length ? 'square' : all(anchor, 'wrapTight').length ? 'tight' : all(anchor, 'wrapThrough').length ? 'through' : all(anchor, 'wrapTopAndBottom').length ? 'topBottom' : anchor.attrs.behindDoc === '1' ? 'behind' : 'inFront') : 'inline', ...geometry }, [], annotations)) }
-        else if (shape) { const st = shape.attrs.style ?? ''; emit(node('shape', { kind: shape.name === 'oval' ? 'ellipse' : shape.name === 'line' ? 'line' : shape.name === 'roundrect' ? 'roundRect' : shape.name === 'shape' && all(shape, 'textbox').length ? 'textBox' : 'rect', text: all(shape, 'p').length ? all(shape, 'p').map(p => all(p, 't').map(txt).join('')).join('\n') : all(shape, 't').map(txt).join(''), width: Number(/width:([\d.]+)/.exec(st)?.[1]) || 144, height: Number(/height:([\d.]+)/.exec(st)?.[1]) || 72, fill: shape.attrs.fillcolor ?? '#156082', stroke: shape.attrs.strokecolor ?? '#0e2841', strokeWidth: Number(/([0-9.]+)/.exec(shape.attrs.strokeweight ?? '')?.[1] ?? 1), rotation: Number(/rotation:([0-9.-]+)/.exec(st)?.[1] ?? 0), ...geometry }, [], annotations)) }
-        else if (all(e, 'wsp').length || all(e, 'sp').length) {
-          const sp = all(e, 'wsp')[0] ?? all(e, 'sp')[0], pr = all(sp, 'spPr')[0], line = child(pr, 'ln'), geom = child(pr, 'prstGeom')?.attrs.prst
-          emit(node('shape', { kind: child(sp, 'cNvSpPr')?.attrs.txBox === '1' ? 'textBox' : geom === 'line' && all(line, 'tailEnd').some(e => e.attrs.type !== 'none') ? 'arrow' : ['rect', 'roundRect', 'ellipse', 'line', 'triangle'].includes(geom ?? '') ? geom : 'textBox', text: all(sp, 'p').length ? all(sp, 'p').map(p => all(p, 't').map(txt).join('')).join('\n') : all(sp, 't').map(txt).join(''), width: Number(extent?.attrs.cx ?? 1828800) / 12700, height: Number(extent?.attrs.cy ?? 914400) / 12700, fill: child(pr, 'noFill') ? 'none' : '#' + (all(child(pr, 'solidFill'), 'srgbClr')[0]?.attrs.val ?? '156082'), stroke: child(line, 'noFill') ? 'none' : '#' + (all(line, 'srgbClr')[0]?.attrs.val ?? '0e2841'), strokeWidth: Number(line?.attrs.w ?? 12700) / 12700, rotation: Number(child(pr, 'xfrm')?.attrs.rot ?? 0) / 60000, ...geometry }, [], annotations))
-        } else if (all(e, 'chart').length) {
-          const target = r.get(all(e, 'chart')[0].attrs.id)?.target, chart = readChart(target ? parts.get(target) : undefined)
-          if (chart) emit(node('chart', { ...chart, width: Number(extent?.attrs.cx ?? 4572000) / 12700, height: Number(extent?.attrs.cy ?? 2743200) / 12700 }, [], annotations))
-        }
+        for (const o of readDrawing(e, { ...drawingContext, media: id => media.get(r.get(id ?? '')?.target ?? ''), chart: id => { const target = r.get(id ?? '')?.target; return readChart(target ? parts.get(target) : undefined, colorOf) } })) emit(node(o.type, o.attrs, [], annotations))
         return
       }
       if (e.name === 'AlternateContent') { const chosen = child(e, 'Choice') ?? child(e, 'Fallback'), before = out.length; if (chosen) for (const c of chosen.children) walk(c, annotations); if (out.length === before && chosen?.name === 'Choice') for (const c of child(e, 'Fallback')?.children ?? []) walk(c, annotations); return }
@@ -275,6 +271,7 @@ export async function importDocx(bytes: Uint8Array): Promise<PMNode> {
     if (cols) a.columns = { count: Number(cols.num ?? kids(child(pr, 'cols'), 'col').length) || 1, space: Number(cols.space ?? 720) / 20, separator: ['1', 'true', 'on'].includes(cols.sep), ...(cols.equalWidth != null ? { equalWidth: !['0', 'false', 'off'].includes(cols.equalWidth) } : {}), ...(kids(child(pr, 'cols'), 'col').length ? { cols: kids(child(pr, 'cols'), 'col').map(c => ({ width: Number(c.attrs.w ?? 0) / 20, space: Number(c.attrs.space ?? cols.space ?? 0) / 20 })) } : {}) }
     const ln = child(pr, 'lnNumType'); if (ln) a.lineNumbers = { countBy: Number(ln.attrs.countBy ?? 1), start: Number(ln.attrs.start ?? 0), distance: Number(ln.attrs.distance ?? 0) / 20, restart: ln.attrs.restart ?? 'newPage' }
     a.breakType = val(pr, 'type') ?? 'nextPage'; a.titlePage = on(child(pr, 'titlePg')); a.vAlign = val(pr, 'vAlign') ?? 'top'
+    a.pageBorders = readPageBorders(child(pr, 'pgBorders'))
     if (num) { a.pageNumberStart = num.start != null ? Number(num.start) : null; a.pageNumberFormat = num.fmt ?? 'decimal' }
     for (const [kind, key] of [['header', 'headers'], ['footer', 'footers']]) for (const ref of kids(pr, kind + 'Reference')) { const path = rels.get(ref.attrs.id)?.target, body = path ? all(parts.get(path), kind === 'header' ? 'hdr' : 'ftr')[0] : undefined; if (body && path) a[key][ref.attrs.type ?? 'default'] = blocks(body, path).map(n => n.toJSON()) }
     return a

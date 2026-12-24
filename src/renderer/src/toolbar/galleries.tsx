@@ -230,18 +230,4 @@ export function TableStylesGallery(): JSX.Element {
   </div>
 }
 
-export const SHAPES: { kind: string; label: string; svg: JSX.Element }[] = [
-  { kind: 'rect', label: 'Rectangle', svg: <rect x="3" y="6" width="18" height="12" /> },
-  { kind: 'roundRect', label: 'Rounded Rectangle', svg: <rect x="3" y="6" width="18" height="12" rx="4" /> },
-  { kind: 'ellipse', label: 'Oval', svg: <ellipse cx="12" cy="12" rx="9" ry="6" /> },
-  { kind: 'triangle', label: 'Triangle', svg: <path d="M12 5 21 19H3z" /> },
-  { kind: 'line', label: 'Line', svg: <path d="M4 19 20 5" /> },
-  { kind: 'arrow', label: 'Arrow', svg: <path d="M4 12h14m-5-5 5 5-5 5" /> },
-  { kind: 'textBox', label: 'Text Box', svg: <><rect x="3" y="5" width="18" height="14" /><path d="M8 9h8M12 9v7" /></> }
-]
-export function ShapesPopup(): JSX.Element {
-  return <div className="gallery-popup">
-    <div className="cp-title">Basic Shapes</div>
-    <div className="shape-grid">{SHAPES.map(s => <button type="button" key={s.kind} title={s.label} aria-label={s.label} onMouseDown={e => e.preventDefault()} onClick={() => { closePopup(); run('insert.shape', s.kind) }}><svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" strokeWidth="1.5">{s.svg}</svg></button>)}</div>
-  </div>
-}
+export { ShapesGallery as ShapesPopup } from './visualGalleries'

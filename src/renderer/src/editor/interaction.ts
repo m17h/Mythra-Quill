@@ -8,6 +8,8 @@ import { Fragment, Slice, type ResolvedPos } from 'prosemirror-model'
 import { schema } from '@core/model/schema'
 import { textWithTabs, newId } from '@core/model/document'
 import { insertImage } from '@core/commands'
+import { readPicture } from '@renderer/pictures/readPicture'
+import { toast } from '@renderer/state/ui'
 
 export const MAX_IMAGE_BYTES = 20 * 1024 * 1024
 
@@ -43,27 +45,16 @@ export function followLink(view: EditorView, href: string): boolean {
   return false
 }
 
-async function readImage(file: File): Promise<{ src: string; width: number; height: number } | null> {
-  if (!file.type.startsWith('image/') || file.size > MAX_IMAGE_BYTES) return null
-  const src = await new Promise<string>((resolve, reject) => { const r = new FileReader(); r.onload = () => resolve(String(r.result)); r.onerror = () => reject(r.error); r.readAsDataURL(file) })
-  const size = await new Promise<{ width: number; height: number }>(resolve => {
-    const img = new Image()
-    img.onload = () => resolve({ width: img.naturalWidth, height: img.naturalHeight })
-    img.onerror = () => resolve({ width: 0, height: 0 })
-    img.src = src
-  })
-  return { src, width: size.width * 0.75, height: size.height * 0.75 }
-}
-
 async function insertFiles(view: EditorView, files: File[], pos?: number): Promise<void> {
   for (const f of files) {
-    const img = await readImage(f)
+    if (f.size > MAX_IMAGE_BYTES) { toast('This picture is larger than 20 MB. Use a smaller version.'); continue }
+    const img = await readPicture(f).catch(e => { toast(e instanceof Error ? e.message : String(e)); return null })
     if (!img || view.isDestroyed) continue
     if (pos !== undefined) {
       const $p = view.state.doc.resolve(Math.min(pos, view.state.doc.content.size))
       view.dispatch(view.state.tr.setSelection(TextSelection.near($p)))
     }
-    try { insertImage({ src: img.src, width: img.width || undefined, height: img.height || undefined, alt: f.name })(view.state, view.dispatch) } catch (err) { console.warn('Image insert failed', err) }
+    try { insertImage({ src: img.src, width: img.width || undefined, height: img.height || undefined, alt: img.alt })(view.state, view.dispatch) } catch (err) { console.warn('Image insert failed', err) }
   }
 }
 

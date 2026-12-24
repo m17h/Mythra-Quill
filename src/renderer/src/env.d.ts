@@ -13,3 +13,4 @@ declare module 'nspell' {
   export default nspell
 }
 declare module '*?url' { const url: string; export default url }
+declare module 'virtual:lucide-data' { const data: Record<string, [node: [tag: string, attrs: Record<string, string | number>][], aliases: string[]]>; export default data }

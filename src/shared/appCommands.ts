@@ -25,7 +25,8 @@ export const APP_COMMANDS = [
   'review.thesaurus', 'review.readAloud', 'review.language', 'review.autoCorrect', 'insert.quickParts',
   'file.saveAsTemplate', 'file.encrypt', 'file.inspect', 'file.versionHistory', 'file.autoSave',
   'mailings.envelopes', 'mailings.labels', 'mailings.useList', 'mailings.newList', 'mailings.editList', 'mailings.insertField', 'mailings.preview', 'mailings.finish',
-  'review.restrictEditing', 'review.markFinal'
+  'review.restrictEditing', 'review.markFinal',
+  'insert.coverPage', 'insert.blankPage', 'insert.icons', 'insert.diagram', 'insert.wordArt', 'insert.textBox', 'design.pageBorders', 'design.customColors', 'design.customFonts', 'picture.compress'
 ] as const
 
 export type AppCommand = (typeof APP_COMMANDS)[number]

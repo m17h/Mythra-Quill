@@ -19,6 +19,8 @@ import { interactionPlugin } from './interaction'
 import { pasteRtfPlugin } from './pasteRtf'
 import { protectionViewPlugin } from './protectionView'
 import { mergePreviewPlugin } from '@renderer/mailings/previewPlugin'
+import { objectKeysPlugin } from './nodeviews/objects'
+import { objectGroupPlugin } from './arrange'
 
 export function editorPlugins(): Plugin[] {
   return [
@@ -27,6 +29,8 @@ export function editorPlugins(): Plugin[] {
     interactionPlugin(),
     autoCorrectPlugin(),
     pasteRtfPlugin(),
+    objectKeysPlugin(),
+    objectGroupPlugin(),
     ...editingKeymaps(),
     columnResizing({ cellMinWidth: 24, lastColumnResizable: true, View: QuillTableView }),
     tableEditing(),

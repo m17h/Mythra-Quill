@@ -2,6 +2,7 @@ import type { Node as PMNode } from 'prosemirror-model'
 import { findBlockById } from '../model/document'
 import { findAll } from '../commands/find'
 import { assertObjectAttrs } from '../commands/objects'
+import { drawSource } from '../model/generated'
 import type { TextAnchor } from './schemas'
 
 export interface ResolvedAnchor { from: number; to: number; block: string }
@@ -41,7 +42,7 @@ export function validateNode(node: PMNode): PMNode {
   const visit = (n: PMNode) => {
     assertObjectAttrs(n)
     for (const m of n.marks) if (m.type.name === 'link' && !safeHref(m.attrs.href)) throw new Error('Links must use http(s), mailto, tel or #bookmark.')
-    if (n.type.name === 'image' && !safeImage(n.attrs.src)) throw new Error('Images must be embedded raster data URLs; remote URLs and SVG are not accepted by Claude tools.')
+    if (n.type.name === 'image' && !safeImage(n.attrs.src) && !(n.attrs.source && n.attrs.src === drawSource(n.attrs.source))) throw new Error('Images must be embedded raster data URLs; remote URLs and SVG are not accepted by Claude tools.')
   }
   visit(node); node.descendants(n => { visit(n) })
   return node

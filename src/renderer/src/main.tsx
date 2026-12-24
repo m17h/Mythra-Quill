@@ -3,6 +3,7 @@ import { createRoot } from 'react-dom/client'
 import { App } from './App'
 import { Press } from './mailings/Press'
 import './styles/app.css'
+import './styles/visual.css'
 import './styles/motion.css'
 
 createRoot(document.getElementById('root')!).render(

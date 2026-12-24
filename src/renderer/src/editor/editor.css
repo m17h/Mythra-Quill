@@ -70,7 +70,7 @@ section.q-section { display: flow-root; position: relative; z-index: 0; box-sizi
 .q-object { display: inline-block; position: relative; vertical-align: baseline; line-height: 0; text-indent: 0; }
 .q-object img { display: block; max-width: none; }
 .q-image img { user-select: none; }
-.q-object.ProseMirror-selectednode { outline: 1px solid #185abd; outline-offset: 0; }
+.q-object.ProseMirror-selectednode { outline: none; }
 .q-handle { position: absolute; width: 8px; height: 8px; background: #fff; border: 1px solid #185abd; box-sizing: border-box; z-index: 5; }
 .q-handle-nw { left: -4px; top: -4px; cursor: nwse-resize; } .q-handle-ne { right: -4px; top: -4px; cursor: nesw-resize; }
 .q-handle-sw { left: -4px; bottom: -4px; cursor: nesw-resize; } .q-handle-se { right: -4px; bottom: -4px; cursor: nwse-resize; }
@@ -168,7 +168,7 @@ section.q-section { display: flow-root; position: relative; z-index: 0; box-sizi
 .q-col-sep { position: absolute; width: 0; border-left: 0.75pt solid #000; }
 .q-line-num { position: absolute; width: 56px; display: flex; align-items: center; justify-content: flex-end; font: 10pt Aptos, Calibri, Carlito, "Segoe UI", sans-serif; color: #000; line-height: 1; user-select: none; }
 .mode-web .q-overlay, .mode-read .q-overlay { display: none; }
-.q-watermark { z-index: -1; pointer-events: none; }
+.q-watermark { z-index: -1000; pointer-events: none; }
 .q-watermark > span { position: absolute; left: 50%; top: 0; white-space: nowrap; font-weight: 600; line-height: 1; }
 .q-repeat-header { left: 0; width: 100%; overflow: visible; }
 .q-repeat-header table { position: absolute; }
@@ -245,11 +245,14 @@ section.q-section { display: flow-root; position: relative; z-index: 0; box-sizi
   html.q-printing .q-editor { caret-color: transparent; }
   html.q-printing .q-editor ::selection { background: transparent; }
   html.q-printing section.q-section { box-shadow: none !important; margin: 0 !important; -webkit-print-color-adjust: exact; print-color-adjust: exact; }
-  html.q-printing .q-gap, html.q-printing .q-hf-overlay, html.q-printing .q-ruler, html.q-printing .q-ruler-row, html.q-printing .selectedCell::after, html.q-printing .column-resize-handle, html.q-printing .q-handle, html.q-printing .ProseMirror-gapcursor { display: none !important; }
+  /* An object that runs past the paper's edge would make Chromium shrink every page to fit it. */
+  html.q-printing section.q-section { overflow: clip; }
+  html.q-printing .q-crop { display: none !important; }
+  html.q-printing .q-gap, html.q-printing .q-hf-overlay, html.q-printing .q-ruler, html.q-printing .q-ruler-row, html.q-printing .selectedCell::after, html.q-printing .column-resize-handle, html.q-printing .q-handle, html.q-printing .q-object-frame, html.q-printing .ProseMirror-gapcursor { display: none !important; }
   html.q-printing { --q-gap: 0px; }
   html.q-printing .q-search, html.q-printing .q-search-active, html.q-printing .q-proof { background: none !important; outline: none !important; }
   html.q-printing .q-comment, html.q-printing span[data-comment], html.q-printing .q-comment-active { background: none !important; border: none !important; }
-  html.q-printing .ProseMirror-selectednode { outline: none !important; }
+  html.q-printing .q-object-extra, html.q-printing .ProseMirror-selectednode { outline: none !important; }
   html.q-printing .q-field:hover { background: none; }
   html.q-printing .q-toc:hover { background: none; outline: none; }
 }
@@ -274,7 +277,8 @@ section.q-section { display: flow-root; position: relative; z-index: 0; box-sizi
 /* tracked formatting: tooltip + change bar; a faint marker in All Markup */
 .markup-all .q-editor .q-fmt-change { text-decoration-thickness: from-font; }
 /* anchored objects */
-.q-object[data-positioned="absolute"] { position: absolute; z-index: 3; }
+.q-object[data-positioned="absolute"] { position: absolute; z-index: 3; margin: 0; }
+.q-object.ProseMirror-selectednode { clip-path: none !important; }
 .q-object[data-positioned="absolute"].q-wrap-behind { z-index: -1; }
 
 /* ---------- content controls ---------- */
@@ -317,3 +321,30 @@ html[data-merge-highlight]:not(.q-printing) .q-field:is([data-field="MERGEFIELD"
   html.q-printing .q-control, html.q-printing .q-control * { background: none !important; box-shadow: none !important; }
   html.q-printing .q-control::after, html.q-printing .q-control-button { display: none !important; }
 }
+
+/* ---------- pictures, shapes, charts: frame, crop, text editing, page borders ---------- */
+.q-pic { display: inline-block; position: relative; line-height: 0; }
+.q-pic-clip { display: block; width: 100%; height: 100%; overflow: hidden; position: relative; }
+.q-pic-line { position: absolute; inset: 0; box-sizing: border-box; pointer-events: none; }
+.q-pic-line > svg { display: block; }
+.q-fx-defs { position: absolute !important; width: 0 !important; height: 0 !important; overflow: hidden; pointer-events: none; }
+.q-shape-body { display: block; max-width: 100%; min-width: 1px; white-space: pre-wrap; overflow-wrap: anywhere; line-height: 1.2; outline: none; user-select: none; }
+.q-shape-editing { outline: none; cursor: text; user-select: text; min-width: 1em; min-height: 1.2em; }
+.q-object-frame { position: absolute; outline: 1px solid #185abd; pointer-events: none; z-index: 4; box-sizing: border-box; }
+.q-object-frame > .q-handle { pointer-events: auto; }
+.q-handle-n { top: -4px; left: calc(50% - 4px); cursor: ns-resize; } .q-handle-w { left: -4px; top: calc(50% - 4px); cursor: ew-resize; }
+.q-handle-rotate { left: calc(50% - 6px); top: -26px; width: 12px; height: 12px; border-radius: 50%; cursor: grab; }
+.q-handle-rotate::after { content: ""; position: absolute; left: 4.5px; top: 11px; height: 14px; border-left: 1px solid #185abd; pointer-events: none; }
+.q-object[data-positioned] { cursor: move; } .q-moving { opacity: 0.8; }
+.q-editing-text .q-object-frame { outline-style: dashed; }
+.q-cropping > .q-pic, .q-cropping > .q-object-frame { visibility: hidden; }
+.q-crop { position: absolute; z-index: 6; cursor: move; touch-action: none; }
+.q-object .q-crop-ghost { opacity: 0.35 !important; }
+.q-crop-keep { position: absolute; overflow: hidden; outline: 1px solid #185abd; }
+.q-crop-mark { width: 14px; height: 14px; margin: -2px; background: none; border: 0 solid #111; box-shadow: none; filter: drop-shadow(0 0 1px #fff) drop-shadow(0 0 1px #fff); }
+.q-crop-mark[data-at="nw"] { border-width: 4px 0 0 4px; cursor: nwse-resize; } .q-crop-mark[data-at="ne"] { border-width: 4px 4px 0 0; margin-left: -12px; cursor: nesw-resize; }
+.q-crop-mark[data-at="sw"] { border-width: 0 0 4px 4px; margin-top: -12px; cursor: nesw-resize; } .q-crop-mark[data-at="se"] { border-width: 0 4px 4px 0; margin: -12px 0 0 -12px; cursor: nwse-resize; }
+.q-crop-mark[data-at="n"], .q-crop-mark[data-at="s"] { height: 4px; border-width: 4px 0 0; margin-left: -7px; cursor: ns-resize; } .q-crop-mark[data-at="s"] { margin-top: -2px; }
+.q-crop-mark[data-at="e"], .q-crop-mark[data-at="w"] { width: 4px; border-width: 0 0 0 4px; margin-top: -7px; cursor: ew-resize; } .q-crop-mark[data-at="e"] { margin-left: -2px; }
+.q-object-extra { outline: 1px solid #185abd; }
+.q-page-borders { pointer-events: none; z-index: 2; line-height: 0; }

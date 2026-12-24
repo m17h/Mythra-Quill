@@ -7,7 +7,7 @@ export const EXPORT_FORMATS: readonly ExportFormat[] = ['pdf', 'docx', 'dotx', '
 let io: Promise<typeof import('@core/io')> | null = null
 export function loadFileFormats(): Promise<typeof import('@core/io')> {
   if (!io) {
-    io = Promise.all([import('@core/io'), import('./html')]).then(([m, html]) => { m.registerHtmlImporter(html.importHtml); return m })
+    io = Promise.all([import('@core/io'), import('./html'), import('@renderer/pictures/raster')]).then(([m, html]) => { m.registerHtmlImporter(html.importHtml); return m })
     io.catch(() => { io = null }) // a failed chunk load can be retried by the next operation
   }
   return io
@@ -16,8 +16,7 @@ export function loadFileFormats(): Promise<typeof import('@core/io')> {
 const hasPictures = (doc: PMNode): boolean => { let found = false; doc.descendants(n => { if (found) return false; const t = n.type.name; if (t === 'image' || t === 'chart' || t === 'footnote' || (t === 'section' && /"type":"(image|chart)"/.test(JSON.stringify([n.attrs.headers, n.attrs.footers])))) found = true; return !found }); return found }
 export async function docxBytes(doc: PMNode, template = false): Promise<Uint8Array> {
   const { exportDocx } = await loadFileFormats()
-  const rasters = hasPictures(doc) ? await (await import('./pictures')).pictureRasters(doc) : undefined
-  return exportDocx(doc, { template, rasters })
+  return exportDocx(doc, { template })
 }
 async function plain(doc: PMNode, options: import('./pictures').PlainPictureOptions): Promise<PMNode> { return hasPictures(doc) ? (await import('./pictures')).withPlainPictures(doc, options) : doc }
 

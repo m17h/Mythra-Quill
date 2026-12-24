@@ -64,6 +64,13 @@ export type DialogState =
   | { type: 'controlProperties'; pos: number }
   | { type: 'startProtection'; mode: 'readOnly' | 'comments' | 'forms' | 'trackedChanges' }
   | { type: 'stopProtection' }
+  | { type: 'themeColors' }
+  | { type: 'themeFonts' }
+  | { type: 'pageBorders' }
+  | { type: 'icons'; pos?: number }
+  | { type: 'diagram'; pos?: number }
+  | { type: 'compress'; pos?: number }
+  | { type: 'formatObject'; tab?: string }
   | { type: 'message'; title: string; message: string; buttons?: string[]; onResult?: (button: string) => void }
   | { type: 'prompt'; title: string; label: string; value?: string; onOk: (value: string) => void }
 

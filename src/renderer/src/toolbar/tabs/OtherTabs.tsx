@@ -4,7 +4,7 @@ import {
   Palette, Droplet, Stamp, Rows3, PanelsTopLeft, RectangleVertical, FileText, Columns2, FileX2, IndentIncrease, IndentDecrease, ArrowUpToLine, ArrowDownToLine,
   WrapText, TableOfContents, RefreshCw, FileSignature, NotebookPen, ChevronsDown, Captions, Braces, MessageSquarePlus, MessageSquareX,
   ChevronLeft, ChevronRight, MessagesSquare, MessageSquareCheck, FilePenLine, Eye, PanelRight, Check, X, BookOpen, Monitor, FileType,
-  ZoomIn, Percent, File, MoveHorizontal, ListOrdered, BringToFront, SendToBack, SquareSplitVertical, AlignVerticalSpaceAround, Link2
+  ZoomIn, Percent, File, MoveHorizontal, ListOrdered, BringToFront, SquareSplitVertical, AlignVerticalSpaceAround, Link2
 } from 'lucide-react'
 import * as core from '@core/commands'
 import { docAttrs } from '@core/model/document'
@@ -16,6 +16,8 @@ import { RButton, RCheck, RColor, RDropdown, RSpin, RSplit, RStack } from '../co
 import { AdaptiveGroup as RGroup } from '../AdaptiveRibbon'
 import * as menus from '../menus'
 import { WritingGroups } from './WritingGroups'
+import { PageBordersButton, ThemesGroup } from './DesignGroups'
+import { ArrangeButtons } from './ObjectTabs'
 import { STYLE_SETS } from '@renderer/commands/actions/layout'
 import { ClaudeLogo } from '@renderer/claude/ClaudeLogo'
 import { useSettings } from '@renderer/state/settings'
@@ -51,6 +53,7 @@ export function DesignTab(): JSX.Element {
   // Only the colour button's initial swatch: read once, like RColor's own state.
   const settings = docAttrs(docState().doc).settings as unknown as Record<string, unknown>
   return <>
+    <ThemesGroup />
     <RGroup label="Document Formatting" icon={Palette} priority={-1} gallery className="rb-group-styles">
       <StyleSetGallery />
     </RGroup>
@@ -61,6 +64,7 @@ export function DesignTab(): JSX.Element {
     <RGroup label="Page Background" icon={Droplet} compact>
       <RDropdown icon={Stamp} label="Watermark" large items={menus.watermarkMenu} enabled={() => isEnabled('design.watermark')} />
       <RColor icon={Droplet} label="Page Color" command="design.pageColor" initial={(settings.pageColor as string | undefined) ?? '#FFF2CC'} noneLabel="No Color" />
+      <PageBordersButton />
     </RGroup>
   </>
 }
@@ -112,10 +116,7 @@ export function LayoutTab(): JSX.Element {
     <RGroup label="Arrange" icon={BringToFront} compact>
       <RDropdown icon={MoveHorizontal} label="Position" large items={menus.positionMenu} enabled={() => isEnabled('picture.positionPreset', 'inline') || isEnabled('picture.align', 'left')} />
       <RDropdown icon={WrapText} label="Wrap Text" large items={menus.wrapMenu} enabled={() => isEnabled('picture.wrap', 'inline')} />
-      <RStack>
-        <RButton icon={BringToFront} label="Bring Forward" command="picture.order" arg="front" showLabel />
-        <RButton icon={SendToBack} label="Send Backward" command="picture.order" arg="back" showLabel />
-      </RStack>
+      <ArrangeButtons />
     </RGroup>
   </>
 }

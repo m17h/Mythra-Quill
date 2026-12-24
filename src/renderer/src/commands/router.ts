@@ -35,7 +35,8 @@ export function routeCommand(id: string, env: RouteEnv, arg?: unknown): RouteRes
   if (native && (inText || inControl)) { env.execNative(native); return 'native' }
   const def = getCommand(id)
   if (!def) return 'unknown'
-  if (def.doc && (inText || env.modalOpen)) return 'ignored'
+  const inShape = inText && !!env.active?.closest?.('.q-shape-editing') // Bold, Center … format the shape's text
+  if (def.doc && ((inText && !inShape) || env.modalOpen)) return 'ignored'
   run(id, arg)
   return 'command'
 }

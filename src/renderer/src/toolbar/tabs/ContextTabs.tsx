@@ -2,15 +2,14 @@
 import type { JSX } from 'react'
 import {
   PaintBucket, Grid3x3, TableProperties, MousePointerSquareDashed, Trash2, BetweenHorizontalStart, BetweenHorizontalEnd, BetweenVerticalStart, BetweenVerticalEnd,
-  TableCellsMerge, TableCellsSplit, Columns3, Maximize2, Rows2, FileText, WrapText, MoveHorizontal, RotateCw, ImageOff, ScanText, Square, PaintBucket as Fill, ChartColumn, BringToFront, SendToBack, ArrowDownAZ, Paintbrush, TextAlignCenter
+  TableCellsMerge, TableCellsSplit, Columns3, Maximize2, Rows2, FileText, ArrowDownAZ, Paintbrush, TextAlignCenter
 } from 'lucide-react'
 import { run, isEnabled } from '@renderer/commands/registry'
-import { RButton, RCheck, RColor, RDropdown, RSpin, RStack, RRow } from '../controls'
+import { RButton, RCheck, RColor, RDropdown, RSpin, RStack } from '../controls'
 import { AdaptiveGroup as RGroup } from '../AdaptiveRibbon'
 import { TableStylesGallery } from '../galleries'
 import * as menus from '../menus'
 import { cellAt } from '@renderer/commands/actions/tables'
-import { selectedObject } from '@renderer/commands/actions/common'
 import { formatLength, parseLength } from '@renderer/util/units'
 import { useSettings } from '@renderer/state/settings'
 import { pxToPt } from '@core/model/units'
@@ -104,41 +103,4 @@ function AlignGlyph({ where }: { where: string }): JSX.Element {
   const y = v === 'top' ? 3 : v === 'middle' ? 6.5 : 10
   const x1 = h === 'right' ? 6 : h === 'center' ? 4 : 2
   return <svg width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.2"><rect x="0.5" y="0.5" width="15" height="15" opacity=".35" /><path d={`M${x1} ${y}h8M${x1} ${y + 2.5}h8`} /></svg>
-}
-
-export function PictureFormatTab(): JSX.Element {
-  const unit = useSettings(s => s.unit)
-  const u = unit === 'pt' ? 'pt' : unit
-  // Primitives of the selected object: typing elsewhere or re-selecting the same object renders nothing.
-  const kind = useDoc(s => selectedObject(s.state)?.node.type.name)
-  const w = useDoc(s => (selectedObject(s.state)?.node.attrs.width as number | null) ?? 0)
-  const h = useDoc(s => (selectedObject(s.state)?.node.attrs.height as number | null) ?? 0)
-  const o = kind !== undefined
-  const ratio = w && h ? h / w : 1
-  return <>
-    <RGroup label="Adjust" icon={ImageOff} compact>
-      <RButton icon={ImageOff} label="Reset Picture" command="picture.reset" large />
-      {kind === 'chart' && <RButton icon={ChartColumn} label="Edit Data" command="picture.editChart" large />}
-    </RGroup>
-    <RGroup label="Styles" icon={Square} priority={-1}>
-      <RColor icon={Square} label={kind === 'image' ? 'Picture Border' : 'Shape Outline'} command="picture.border" initial="#000000" noneLabel="No Outline" />
-      {kind === 'shape' && <RColor icon={Fill} label="Shape Fill" command="picture.fill" initial="#156082" noneLabel="No Fill" />}
-    </RGroup>
-    <RGroup label="Accessibility" icon={ScanText} compact><RButton icon={ScanText} label="Alt Text" command="picture.altText" large /></RGroup>
-    <RGroup label="Arrange" icon={BringToFront} priority={-1} compact>
-      <RDropdown icon={MoveHorizontal} label="Position" large items={menus.positionMenu} />
-      <RDropdown icon={WrapText} label="Wrap Text" large items={menus.wrapMenu} />
-      <RStack>
-        <RButton icon={BringToFront} label="Bring Forward" command="picture.order" arg="front" showLabel />
-        <RButton icon={SendToBack} label="Send Backward" command="picture.order" arg="back" showLabel />
-        <RDropdown icon={RotateCw} label="Rotate" showLabel items={menus.rotateMenu} />
-      </RStack>
-    </RGroup>
-    <RGroup label="Size" icon={Maximize2} priority={-1}>
-      <RStack className="rb-spin-stack">
-        <RRow><RSpin label="Height" value={h} step={7.2} format={pt => formatLength(pt, u)} parse={s => parseLength(s, u)} min={4} max={1584} disabled={!o} onCommit={v => run('picture.size', { height: v, width: v / ratio })} /></RRow>
-        <RRow><RSpin label="Width" value={w} step={7.2} format={pt => formatLength(pt, u)} parse={s => parseLength(s, u)} min={4} max={1584} disabled={!o} onCommit={v => run('picture.size', { width: v, height: v * ratio })} /></RRow>
-      </RStack>
-    </RGroup>
-  </>
 }

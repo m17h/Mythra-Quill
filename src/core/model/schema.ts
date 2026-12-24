@@ -50,7 +50,7 @@ export interface SectionAttrs {
   pageBorders: PageBorders | null
 }
 export interface PageBorderSide { style: string; width: number; color: string; space: number }
-export interface PageBorders { offsetFrom: 'page' | 'text'; display: 'allPages' | 'firstPage' | 'notFirstPage'; top?: PageBorderSide | null; right?: PageBorderSide | null; bottom?: PageBorderSide | null; left?: PageBorderSide | null }
+export interface PageBorders { offsetFrom: 'page' | 'text'; display: 'allPages' | 'firstPage' | 'notFirstPage'; top?: PageBorderSide | null; right?: PageBorderSide | null; bottom?: PageBorderSide | null; left?: PageBorderSide | null; /** Word's Shadow setting. */ shadow?: boolean }
 /** Picture/shape appearance. Every key optional; percentages are 0-200 with 100 = unchanged. Colours #rrggbb, lengths in points. */
 export interface ObjectEffects {
   brightness?: number; contrast?: number; saturation?: number; grayscale?: boolean; sepia?: boolean
@@ -62,6 +62,42 @@ export interface ObjectEffects {
   reflection?: boolean
   gradient?: { from: string; to: string; angle: number } | null
   flipH?: boolean; flipV?: boolean
+  /** Duotone recolour of a picture: shadows take `dark`, highlights take `light`. */
+  recolor?: { dark: string; light: string } | null
+  /** Picture cropped to a shape (a shape kind, see shapeGeometry.ts). */
+  shape?: string | null
+}
+/** Shape details beyond fill/stroke: line dash and arrowheads, geometry adjustments, text margins, preserved custom path. */
+export interface ShapeOptions {
+  dash?: 'solid' | 'dot' | 'dash' | 'dashDot' | 'longDash' | 'longDashDot'
+  headEnd?: ArrowEnd; tailEnd?: ArrowEnd
+  /** DrawingML adjust values by guide name (adj, adj1 ...), in 1/100000 units. */
+  adjust?: Record<string, number>
+  /** Text insets in points. */
+  margins?: { top: number; right: number; bottom: number; left: number }
+  /** Unknown Word preset name, or custom geometry (path in 0..w / 0..h units), preserved from an imported file. */
+  preset?: string
+  path?: { w: number; h: number; d: string }[]
+}
+export type ArrowEnd = 'none' | 'triangle' | 'stealth' | 'arrow' | 'diamond' | 'oval'
+/** Chart appearance beyond the basic type (Word chart elements). Missing keys use the defaults of the chart type. */
+export interface ChartOptions {
+  grouping?: 'clustered' | 'stacked' | 'percentStacked'
+  /** Series colours in order (repeated); defaults to the theme accents. */
+  colors?: string[]
+  legendPosition?: 'right' | 'bottom' | 'top' | 'left'
+  xTitle?: string; yTitle?: string; y2Title?: string
+  gridlines?: { major?: boolean; vertical?: boolean }
+  dataLabels?: 'none' | 'value' | 'percent' | 'category'
+  /** Excel number format for the value axis and labels. */
+  numberFormat?: string
+  /** 100 = full pie; doughnut hole size in percent. */
+  holeSize?: number
+  gapWidth?: number; overlap?: number
+  yMin?: number | null; yMax?: number | null
+  markers?: boolean; smooth?: boolean
+  /** Per-series overrides (same order as series). */
+  seriesOptions?: { type?: 'column' | 'line' | 'area' | null; secondary?: boolean; color?: string | null; trendline?: boolean }[]
 }
 /** Text formatting of a shape / WordArt. */
 export interface ShapeTextStyle { font?: string; size?: number; color?: string; bold?: boolean; italic?: boolean; align?: 'left' | 'center' | 'right'; vAlign?: 'top' | 'center' | 'bottom'; outline?: string | null; gradient?: { from: string; to: string; angle: number } | null; warp?: string | null }
@@ -84,6 +120,8 @@ export interface ObjectPosition {
   h: { relative: 'page' | 'margin' | 'column' | 'character'; offset: number; align?: 'left' | 'center' | 'right' | null }
   v: { relative: 'page' | 'margin' | 'paragraph' | 'line'; offset: number; align?: 'top' | 'center' | 'bottom' | null }
   behindText?: boolean
+  /** Stacking order among floating objects of the same layer (0 = document order; Word relativeHeight). */
+  z?: number
   /** Preserved Word wrap polygon for tight/through wrapping (wp:wrapPolygon), points relative to the object. */
   wrapPolygon?: { edited?: string; points: { kind: 'start' | 'lineTo'; x: number; y: number }[] }
 }
@@ -308,15 +346,15 @@ const nodes: Record<string, NodeSpec> = {
   },
   shape: {
     inline: true, group: 'inline', atom: true, draggable: true,
-    /** kind: rect | roundRect | ellipse | line | arrow | triangle | textBox. Sizes in points. */
-    attrs: { id: { default: null }, kind: { default: 'rect' }, width: { default: 144 }, height: { default: 72 }, fill: { default: '#156082' }, stroke: { default: '#0e2841' }, strokeWidth: { default: 1 }, text: { default: '' }, wrap: { default: 'inline' }, align: { default: null }, rotation: { default: 0 }, position: { default: null }, distance: { default: null }, /** ObjectEffects | null */ effects: { default: null }, /** ShapeTextStyle | null */ textStyle: { default: null } },
+    /** kind: a DrawingML preset name (see shapeGeometry.ts) or textBox | arrow. Sizes in points. */
+    attrs: { id: { default: null }, kind: { default: 'rect' }, width: { default: 144 }, height: { default: 72 }, fill: { default: '#156082' }, stroke: { default: '#0e2841' }, strokeWidth: { default: 1 }, text: { default: '' }, wrap: { default: 'inline' }, align: { default: null }, rotation: { default: 0 }, position: { default: null }, distance: { default: null }, /** ObjectEffects | null */ effects: { default: null }, /** ShapeTextStyle | null */ textStyle: { default: null }, /** ShapeOptions | null */ options: { default: null } },
     parseDOM: [{ tag: 'span.q-shape', getAttrs: el => { try { return JSON.parse((el as unknown as El).getAttribute('data-shape') || '{}') } catch { return {} } } }],
     toDOM: node => ['span', { class: 'q-shape', 'data-shape': JSON.stringify(node.attrs) }, node.attrs.text]
   },
   chart: {
     inline: true, group: 'inline', atom: true, draggable: true,
-    /** chartType: column | bar | line | pie | area | scatter. series: { name, values: number[] }[]. Sizes in points. */
-    attrs: { id: { default: null }, chartType: { default: 'column' }, title: { default: '' }, categories: { default: [] }, series: { default: [] }, width: { default: 360 }, height: { default: 216 }, legend: { default: true } },
+    /** chartType: column | bar | line | pie | doughnut | area | scatter. series: { name, values: number[] }[]. Sizes in points. */
+    attrs: { id: { default: null }, chartType: { default: 'column' }, title: { default: '' }, categories: { default: [] }, series: { default: [] }, width: { default: 360 }, height: { default: 216 }, legend: { default: true }, /** ChartOptions | null */ options: { default: null } },
     parseDOM: [{ tag: 'span.q-chart', getAttrs: el => { try { return JSON.parse((el as unknown as El).getAttribute('data-chart') || '{}') } catch { return {} } } }],
     toDOM: node => ['span', { class: 'q-chart', 'data-chart': JSON.stringify(node.attrs) }, node.attrs.title || 'Chart']
   },

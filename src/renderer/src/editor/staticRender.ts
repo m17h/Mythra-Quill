@@ -12,7 +12,7 @@ import { fieldResult, type FieldContext } from '@core/commands/fields'
 import { tocLine } from '@core/io/generated'
 import { cellContext, cellCss, effectiveParagraph, paragraphRender, tableCss, type CellContext } from './layout/props'
 import { listLabelLayout, noteLabel } from './layout/pure'
-import { applyImageAttrs, applyWrap, renderChart, renderEquation, renderShape } from './render'
+import { applyWrap, renderPicture, renderChart, renderEquation, renderShape } from './render'
 import { layoutParagraphTabs } from './layout/tabs'
 import { renderControl } from './nodeviews/controlView'
 import { isMergeField } from '@core/mailmerge/fields'
@@ -34,8 +34,8 @@ function getSerializer(ctx: () => StaticContext): DOMSerializer {
     tab: () => { const s = document.createElement('span'); s.className = 'q-tab'; s.style.width = '48px'; return s },
     field: node => { const s = document.createElement('span'); s.className = 'q-field'; const c = ctx(); s.textContent = (String(node.attrs.fieldType).toUpperCase() === 'PAGE' && c.pageLabel) ? c.pageLabel : fieldResult(node, c) || ''; if (isMergeField(node.attrs.fieldType)) s.dataset.merge = String(node.attrs.instruction || node.attrs.fieldType); return s },
     content_control: node => renderControl(node),
-    image: node => { const wrap = document.createElement('span'); wrap.className = 'q-object q-image'; const img = document.createElement('img'); applyImageAttrs(img, node.attrs); applyWrap(wrap, node.attrs.wrap, node.attrs.align); wrap.appendChild(img); return wrap },
-    shape: node => { const s = document.createElement('span'); s.className = 'q-object'; const inner = document.createElement('span'); renderShape(inner, node.attrs); s.appendChild(inner); applyWrap(s, node.attrs.wrap, node.attrs.align); return s },
+    image: node => { const wrap = document.createElement('span'); wrap.className = 'q-object q-image'; const frame = document.createElement('span'); renderPicture(frame, node.attrs); applyWrap(wrap, node.attrs.wrap, node.attrs.align, { width: node.attrs.width, height: node.attrs.height, rotation: node.attrs.rotation }); wrap.appendChild(frame); return wrap },
+    shape: node => { const s = document.createElement('span'); s.className = 'q-object'; const inner = document.createElement('span'); renderShape(inner, node.attrs); s.appendChild(inner); applyWrap(s, node.attrs.wrap, node.attrs.align, { width: node.attrs.width, height: node.attrs.height, rotation: node.attrs.rotation }); return s },
     chart: node => { const s = document.createElement('span'); s.className = 'q-object'; const inner = document.createElement('span'); renderChart(inner, node.attrs); s.appendChild(inner); return s },
     equation: node => { const s = document.createElement('span'); renderEquation(s, node.attrs.latex, !!node.attrs.display); return s },
     footnote: node => { const s = document.createElement('sup'); s.className = 'q-note-ref'; const n = ctx().noteNumber?.(node.attrs.id); s.textContent = n ? noteLabel(n, node.attrs.kind) : '*'; return s },

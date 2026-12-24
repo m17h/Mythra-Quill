@@ -1,5 +1,5 @@
 import { TextSelection } from 'prosemirror-state'
-import { executeTool, type ToolContext } from '@core/api'
+import { executeTool, needsIcons, type IconLibrary, type ToolContext } from '@core/api'
 import type { ToolRequest } from '@core/api/protocol'
 import { docAttrs, documentStats, findBlockById, paragraphText } from '@core/model/document'
 import { paragraphAt, selectedText } from '@core/commands/query'
@@ -8,6 +8,13 @@ import { mergeHost } from '../mailings/host'
 import { cancelApprovals, needsApproval, requestApproval, resolveApproval } from './approvals'
 
 let started = false
+let icons: IconLibrary | undefined
+/** The outlines are a lazy chunk; tools run synchronously, so load it first. */
+async function loadIcons(): Promise<void> {
+  if (icons) return
+  const lib = await import('../pictures/iconLibrary')
+  icons = { search: lib.searchIcons, find: n => { const name = lib.resolveIcon(n), node = name && lib.iconNode(name); return name && node ? { name, node } : null } }
+}
 let replacingFromTool = false
 
 export function toolContext(): ToolContext {
@@ -16,7 +23,7 @@ export function toolContext(): ToolContext {
     getState: () => useDoc.getState().state,
     dispatch: tr => useDoc.getState().dispatch(tr),
     replaceDocument: doc => { replacingFromTool = true; try { useDoc.getState().setDocument(doc, null) } finally { replacingFromTool = false } },
-    dirty: s.dirty, filePath: s.filePath, fileName: s.filePath ?? documentTitle(s), layout: s.layout ?? undefined, merge: mergeHost
+    dirty: s.dirty, filePath: s.filePath, fileName: s.filePath ?? documentTitle(s), layout: s.layout ?? undefined, merge: mergeHost, icons
   }
 }
 
@@ -40,6 +47,7 @@ export function ensureClaudeExecutor(): void {
     try {
       const generation = useDoc.getState().generation
       const document = useDoc.getState().state.doc
+      if (needsIcons(request.tool, request.args)) await loadIcons()
       if (needsApproval(request.tool, request.args) && !await requestApproval(request)) throw new Error('User declined or confirmation expired. No changes made.')
       if (cancelled.has(requestId) || staleSessions.has(request.sessionId) || Date.now() > request.deadline || generation !== useDoc.getState().generation || document !== useDoc.getState().state.doc) throw new Error('Tool cancelled or document changed before approval. No changes made. Read the document again before retrying.')
       // Synchronous + transactional: stop cannot interrupt half a committed document change.
