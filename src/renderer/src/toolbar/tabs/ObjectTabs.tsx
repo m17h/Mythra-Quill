@@ -69,7 +69,7 @@ function PictureTab(): JSX.Element {
     </RGroup>
     <RGroup label="Picture Styles" icon={Paintbrush} priority={-1} gallery launcher="picture.format"><ObjectStylesGallery type="image" />
       <RStack>
-        <div className="rb-color-row"><RColor key={border ?? ''} icon={PenLine} label="Picture Border" command="picture.border" initial={border ?? '#000000'} noneLabel="No Outline" /><RDropdown label="Border Weight and Dashes" items={() => vm.outlineMenu(false)} /></div>
+        <div className="rb-color-row"><RColor key={border ?? ''} icon={PenLine} label="Picture Border" command="picture.border" initial={border ?? '#000000'} noneLabel="No Outline" /><RDropdown label="Lines" showLabel title="Border weight and dashes" items={() => vm.outlineMenu(false)} /></div>
         <RDropdown icon={Sparkles} label="Picture Effects" showLabel popup={() => <EffectsPopup />} />
       </RStack>
     </RGroup>

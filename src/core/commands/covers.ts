@@ -74,7 +74,10 @@ export function hasCover(doc: PMNode): boolean {
 /** Insert a cover before the document, or replace the current one. */
 export const insertCover = (id: string, x?: Partial<CoverText>): Command => (state, dispatch) => {
   const attrs = docAttrs(state.doc), replacing = hasCover(state.doc), body = state.doc.child(replacing ? 1 : 0)
-  const cover = buildCover(id, body.attrs as SectionAttrs, themeOf(attrs.settings), { ...coverText(attrs.metadata, new Date(), attrs.settings.language), ...x })
+  // Without a title in the document properties, use the title typed at the top of the document.
+  let typed = ''
+  body.forEach((b, _o, i) => { if (!typed && i < 6 && b.attrs.styleId === 'Title') typed = b.textContent.trim().slice(0, 200) })
+  const cover = buildCover(id, body.attrs as SectionAttrs, themeOf(attrs.settings), { ...coverText(attrs.metadata, new Date(), attrs.settings.language), ...(typed && !attrs.metadata.title.trim() ? { title: typed } : {}), ...x })
   if (dispatch) {
     const tr = state.tr, end = replacing ? state.doc.firstChild!.nodeSize : 0
     tr.replaceWith(0, end, cover)

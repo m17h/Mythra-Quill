@@ -37,11 +37,11 @@ export function PageBordersDialog(): JSX.Element {
           <svg height="16" viewBox="0 0 150 16" preserveAspectRatio="none" dangerouslySetInnerHTML={{ __html: pageBordersSvg({ offsetFrom: 'page', display: 'allPages', top: { style: s.id, width: 1.5, color: '#000000', space: 3 } }, { width: 150, height: 16, marginLeft: 0, marginRight: 0, textTop: 0, textBottom: 0 }).replace(/^<svg[^>]*>|<\/svg>$/g, '') }} /></div>)}</div>
         <div className="row gap"><Field label="Color:"><ColorField label="Border color" value={color} onChange={c => c && change({ color: c })} /></Field>
           <Field label="Width:"><select value={width} onChange={e => change({ width: Number(e.target.value) })}>{[...new Set([...WIDTHS, width])].sort((a, b) => a - b).map(w => <option key={w} value={w}>{w} pt</option>)}</select></Field></div>
-        <div className="row gap"><Field label="Distance:"><input type="number" min={0} max={31} value={space} onChange={e => change({ space: Math.min(31, Math.max(0, Number(e.target.value) || 0)) })} /></Field>
+        <div className="row gap"><Field label="Distance (pt):"><input type="number" min={0} max={31} value={space} onChange={e => change({ space: Math.min(31, Math.max(0, Number(e.target.value) || 0)) })} /></Field>
           <Field label="Measure from:"><select value={offsetFrom} onChange={e => { const v = e.target.value as 'page' | 'text'; setFrom(v); change({ space: v === 'page' ? 24 : 4 }) }}><option value="page">Edge of page</option><option value="text">Text</option></select></Field></div>
       </div>
       <div className="col gap">
-        <span className="field-label">Preview: click a side to add or remove it</span>
+        <span className="field-label">Click a side to add or remove it:</span>
         <div className="dlg-paper pb-preview" style={{ height: H }}><svg width={W} height={H} viewBox={`0 0 ${W} ${H}`} role="img" aria-label="Page preview">
           {Array.from({ length: Math.max(1, Math.floor((H - m(sec.margins.top + sec.margins.bottom)) / 7)) }, (_, i) => <rect key={i} x={m(sec.margins.left)} y={m(sec.margins.top) + i * 7 + 2} width={(W - m(sec.margins.left + sec.margins.right)) * (i % 5 === 4 ? 0.6 : 1)} height="2" fill="#c9c9c9" />)}
           <g dangerouslySetInnerHTML={{ __html: svg.replace(/^<svg[^>]*>|<\/svg>$/g, '') }} /></svg></div>

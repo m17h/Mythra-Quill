@@ -16,7 +16,7 @@
  *    is applied with a meta transaction (not undoable) only when it changed.
  * Headers/footers/footnotes are measured in an off-screen measurer and cached by content + width.
  */
-import { bordersOnPage } from './layout/pageBorders'
+import { bordersOnPage, pageClip } from './layout/pageBorders'
 import { Plugin, PluginKey, type EditorState, type Transaction } from 'prosemirror-state'
 import { Decoration, DecorationSet, type EditorView } from 'prosemirror-view'
 import { TableMap } from 'prosemirror-tables'
@@ -37,7 +37,7 @@ import { emitLayout, onRelayoutRequest, requestRelayout } from './events'
 const PX = 96 / 72
 export const PAGE_GAP = 24
 
-export interface ObjectPlacement { top: number; left: number; section: number }
+export interface ObjectPlacement { top: number; left: number; section: number; clip?: string }
 export interface PaginationState { plan: PagePlan | null; decorations: DecorationSet; pages: PlannedPage[]; geometry: PageGeometry[]; segments: PlanSegment[]; placements: Map<number, ObjectPlacement> }
 export const paginationKey = new PluginKey<PaginationState>('quill:pagination')
 const EMPTY: PaginationState = { plan: null, decorations: DecorationSet.empty, pages: [], geometry: [], segments: [], placements: new Map() }
@@ -909,7 +909,7 @@ class Paginator {
   }
 
   /** Where an anchored object goes (section-local visual coordinates of its top-left corner). */
-  private placeObject(n: PMNode, pos: number, plan: PagePlan, sections: PlanSection[], sectionAttrs: SectionAttrs[]): { top: number; left: number; section: number } | null {
+  private placeObject(n: PMNode, pos: number, plan: PagePlan, sections: PlanSection[], sectionAttrs: SectionAttrs[]): ObjectPlacement | null {
     const seg = segmentOfPos(plan.segments, pos)
     if (!seg) return null
     const sec = sections[seg.section]
@@ -941,7 +941,7 @@ class Paginator {
     const left = hp.align ? hBox.x + (hp.align === 'center' ? (hBox.w - w) / 2 : hp.align === 'right' ? hBox.w - w : 0) : hBox.x + off(hp.offset)
     const top = vp.align && vBox.h ? vBox.y + (vp.align === 'center' ? (vBox.h - h) / 2 : vp.align === 'bottom' ? vBox.h - h : 0) : vBox.y + off(vp.offset)
     void sectionAttrs
-    return { top, left, section: seg.section }
+    return { top, left, section: seg.section, clip: pageClip(left, top - sheetTop, w, h, g, !!n.attrs.rotation) }
   }
 
   // ---------------- post-render fixups ----------------
@@ -988,8 +988,9 @@ class Paginator {
         const parent = (el.offsetParent as HTMLElement | null) ?? sec
         const pr = parent.getBoundingClientRect()
         const left = (sr.left + place.left * s - pr.left) / s, top = (sr.top + place.top * s - pr.top) / s
-        if (Math.abs(parseFloat(el.style.left || 'NaN') - left) > 0.5) el.style.left = `${left}px`
-        if (Math.abs(parseFloat(el.style.top || 'NaN') - top) > 0.5) el.style.top = `${top}px`
+        if (!(Math.abs(parseFloat(el.style.left) - left) <= 0.5)) el.style.left = `${left}px`
+        if (!(Math.abs(parseFloat(el.style.top) - top) <= 0.5)) el.style.top = `${top}px`
+        el.style.clipPath = place.clip ?? ''
       } else {
         // Float: adjust margins so the float lands on the planned position (natural position + margin).
         const r = el.getBoundingClientRect()

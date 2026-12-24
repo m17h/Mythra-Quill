@@ -93,5 +93,5 @@ export function FormatObjectDialog({ tab: start }: { tab?: string }): JSX.Elemen
 }
 function ShapePreview({ a, line }: { a: Attrs; line: boolean }): JSX.Element {
   const w = Number(a.width) || 100, h = Number(a.height) || 75, k = Math.min(1.2, 115 / w, 100 / h)
-  return <div style={{ zoom: k }}><ShapeThumb attrs={{ ...a, text: a.text || line ? a.text : 'Text' } as ShapeRenderAttrs} /></div>
+  return <div style={{ zoom: k }}><ShapeThumb attrs={{ ...a, text: a.text || line ? a.text : 'Abc' } as ShapeRenderAttrs} /></div>
 }

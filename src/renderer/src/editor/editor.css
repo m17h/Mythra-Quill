@@ -266,7 +266,8 @@ section.q-section { display: flow-root; position: relative; z-index: 0; box-sizi
 /* tracked formatting: tooltip + change bar; a faint marker in All Markup */
 .markup-all .q-editor .q-fmt-change { text-decoration-thickness: from-font; }
 /* anchored objects */
-.q-object[data-positioned="absolute"] { position: absolute; z-index: 3; }
+.q-object[data-positioned="absolute"] { position: absolute; z-index: 3; margin: 0; }
+.q-object.ProseMirror-selectednode { clip-path: none !important; }
 .q-object[data-positioned="absolute"].q-wrap-behind { z-index: -1; }
 
 /* ---------- pictures, shapes, charts: frame, crop, text editing, page borders ---------- */
@@ -276,7 +277,7 @@ section.q-section { display: flow-root; position: relative; z-index: 0; box-sizi
 .q-pic-line > svg { display: block; }
 .q-fx-defs { position: absolute !important; width: 0 !important; height: 0 !important; overflow: hidden; pointer-events: none; }
 .q-shape-body { display: block; max-width: 100%; min-width: 1px; white-space: pre-wrap; overflow-wrap: anywhere; line-height: 1.2; outline: none; user-select: none; }
-.q-shape-editing { cursor: text; user-select: text; min-width: 1em; min-height: 1.2em; }
+.q-shape-editing { outline: none; cursor: text; user-select: text; min-width: 1em; min-height: 1.2em; }
 .q-object-frame { position: absolute; outline: 1px solid #185abd; pointer-events: none; z-index: 4; box-sizing: border-box; }
 .q-object-frame > .q-handle { pointer-events: auto; }
 .q-handle-n { top: -4px; left: calc(50% - 4px); cursor: ns-resize; } .q-handle-w { left: -4px; top: calc(50% - 4px); cursor: ew-resize; }

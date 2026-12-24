@@ -58,17 +58,19 @@ export function hexToHsl(hex: string): [number, number, number] {
   const h = max === r ? ((g - b) / d + 6) % 6 : max === g ? (b - r) / d + 2 : (r - g) / d + 4
   return [h * 60, s, l]
 }
-export function hslToHex(h: number, s: number, l: number): string {
+export function hslToHex(h: number, s: number, l: number, round: (v: number) => number = Math.round): string {
   const c = (1 - Math.abs(2 * l - 1)) * s, x = c * (1 - Math.abs((h / 60) % 2 - 1)), m = l - c / 2
   const [r, g, b] = h < 60 ? [c, x, 0] : h < 120 ? [x, c, 0] : h < 180 ? [0, c, x] : h < 240 ? [0, x, c] : h < 300 ? [x, 0, c] : [c, 0, x]
-  return '#' + [r, g, b].map(v => Math.round(Math.min(1, Math.max(0, v + m)) * 255).toString(16).padStart(2, '0')).join('')
+  return '#' + [r, g, b].map(v => round(Math.min(1, Math.max(0, v + m)) * 255).toString(16).padStart(2, '0')).join('')
 }
 /** DrawingML lumMod/lumOff (fractions). */
 export function lumColor(hex: string, mod: number, off = 0): string { const [h, s, l] = hexToHsl(hex); return hslToHex(h, s, Math.min(1, Math.max(0, l * mod + off))) }
+// Word cuts tints and shades down to whole values (accent 1 #156082 "Darker 25%" is #0F4761); DrawingML rounds.
+const wordColor = (hex: string, mod: number, off: number): string => { const [h, s, l] = hexToHsl(hex); return hslToHex(h, s, Math.min(1, l * mod + off), v => Math.floor(v + 1e-4)) }
 /** Word w:themeTint: 0 = white, 1 = unchanged. */
-export const tintColor = (hex: string, t: number): string => lumColor(hex, t, 1 - t)
+export const tintColor = (hex: string, t: number): string => wordColor(hex, t, 1 - t)
 /** Word w:themeShade: 0 = black, 1 = unchanged. */
-export const shadeColor = (hex: string, s: number): string => lumColor(hex, s)
+export const shadeColor = (hex: string, s: number): string => wordColor(hex, s, 0)
 /** Linear mix of two colours (0 = a, 1 = b). */
 export function mixColor(a: string, b: string, t: number): string {
   const p = (h: string) => [1, 3, 5].map(i => parseInt(h.slice(i, i + 2), 16)), x = p(a), y = p(b)

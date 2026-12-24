@@ -77,6 +77,7 @@ export abstract class ObjectView implements NodeView {
       h.addEventListener('pointerdown', e => this.startResize(e, corner)); frame.appendChild(h)
     }
     if (this.canRotate) { const r = document.createElement('span'); r.className = 'q-handle q-handle-rotate'; r.title = 'Rotate (Shift: 15° steps)'; r.addEventListener('pointerdown', e => this.startRotate(e)); frame.appendChild(r) }
+    frame.addEventListener('mousedown', e => e.preventDefault())
     this.frame = frame; this.dom.appendChild(frame); this.placeFrame()
   }
   deselectNode(): void { this.dom.classList.remove('ProseMirror-selectednode'); this.frame?.remove(); this.frame = null }
@@ -204,6 +205,7 @@ export class ImageView extends ObjectView {
         this.crop!.box = n; draw()
       }, ok => { if (!ok && this.crop) { this.crop.box = b; draw() } })
     })
+    el.addEventListener('mousedown', e => e.preventDefault()) // or the browser moves the text selection, which ends the crop
     for (const at of ['nw', 'n', 'ne', 'e', 'se', 's', 'sw', 'w']) { const m = document.createElement('span'); m.className = 'q-crop-mark q-handle'; m.dataset.at = at; el.appendChild(m) }
     Object.assign(el.style, { left: px(this.pic.offsetLeft), top: px(this.pic.offsetTop), width: px(w), height: px(h), transform: this.rotation ? `rotate(${this.rotation}deg)` : '' })
     this.crop = { box, start: { ...box }, el, draw }; this.dom.appendChild(el); this.dom.classList.add('q-cropping'); draw()

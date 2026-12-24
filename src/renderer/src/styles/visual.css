@@ -66,7 +66,8 @@
 .pb-settings button:hover, .seg button:hover { background: var(--hover); }
 .pb-settings button[aria-pressed='true'], .seg button[aria-pressed='true'] { background: var(--pressed); border-color: var(--accent); }
 .pb-settings svg { background: #fff; }
-.pb-cols { display: grid; grid-template-columns: 116px 1fr 190px; gap: 14px; }
+.pb-cols { display: grid; grid-template-columns: 116px minmax(0, 1fr) 190px; gap: 14px; }
+.pb-cols .field-label, .diagram-cols .field-label { white-space: normal; }
 .pb-styles { height: 128px; }
 .pb-styles .list-item svg { background: #fff; flex: 1; }
 .pb-preview { position: relative; width: 150px; margin: 0 auto; }
@@ -77,12 +78,12 @@
 .icon-cell { position: absolute; border: 1px solid transparent; border-radius: 4px; background: transparent; display: flex; align-items: center; justify-content: center; color: var(--text); padding: 0; }
 .icon-cell:hover { background: var(--hover); }
 .icon-cell.active { background: var(--pressed); border-color: var(--accent); }
-.diagram-cols { display: grid; grid-template-columns: 148px 220px 1fr; gap: 12px; min-height: 380px; }
+.diagram-cols { display: grid; grid-template-columns: 158px 220px minmax(0, 1fr); gap: 12px; min-height: 380px; }
 .diagram-layouts { height: 380px; }
 .diagram-layouts .list-item { flex-direction: column; align-items: flex-start; gap: 0; white-space: normal; padding: 5px 8px; }
 .diagram-layouts small { color: var(--text-muted); font-size: 11px; }
 .diagram-layouts .active small { color: rgba(255, 255, 255, 0.85); }
-.diagram-text { resize: none; height: 100%; tab-size: 4; font: 13px/1.5 var(--ui-font); white-space: pre; overflow: auto; }
+.diagram-text { resize: none; flex: 1; tab-size: 4; font: 13px/1.5 var(--ui-font); white-space: pre; overflow: auto; }
 .diagram-preview { display: flex; align-items: center; justify-content: center; padding: 10px; min-height: 280px; }
 .diagram-preview img { max-width: 100%; max-height: 300px; }
 .seg { display: inline-flex; gap: 4px; }
@@ -114,3 +115,4 @@
 .fmt-row .range input[type='number'] { width: 62px; }
 .modal .col { display: flex; flex-direction: column; min-width: 0; }
 .modal .row.gap > .field { flex: 1; }
+.rb-spin-stack:has(> .rb-check) { gap: 0; padding-top: 0; }

@@ -7,6 +7,11 @@ export const PAGE_BORDER_STYLES: { id: string; label: string }[] = [
   { id: 'single', label: 'Single' }, { id: 'double', label: 'Double' }, { id: 'triple', label: 'Triple' }, { id: 'dotted', label: 'Dotted' }, { id: 'dashed', label: 'Dashed' }, { id: 'dotDash', label: 'Dash-dot' }, { id: 'dotDotDash', label: 'Dash-dot-dot' },
   { id: 'thinThickSmallGap', label: 'Thin-thick' }, { id: 'thickThinSmallGap', label: 'Thick-thin' }, { id: 'thinThickThinSmallGap', label: 'Thin-thick-thin' }, { id: 'thickThinMediumGap', label: 'Thick-thin, wide gap' }, { id: 'wave', label: 'Wave' }
 ]
+/** An object that reaches past the paper's edge is cut off there (px, relative to the page). Undefined: nothing to cut. */
+export function pageClip(left: number, top: number, w: number, h: number, page: { width: number; height: number }, rotated = false): string | undefined {
+  const grow = rotated ? Math.hypot(w, h) / 2 - Math.min(w, h) / 2 : 0, cut = [-top, left + w - page.width, top + h - page.height, -left]
+  return cut.some(c => c + grow > 0.5) ? `inset(${cut.map(c => f(c) + 'px').join(' ')})` : undefined
+}
 /** Parallel lines of a border from the outside in: [offset, width] in px. */
 export function borderBands(style: string, widthPt: number): [number, number][] {
   const w = Math.max(0.5, widthPt * PX), thin = Math.max(1, w / 4), gap = /LargeGap/.test(style) ? w : /MediumGap/.test(style) ? Math.max(1.5, w / 2) : Math.max(1, Math.min(2, w / 3))
