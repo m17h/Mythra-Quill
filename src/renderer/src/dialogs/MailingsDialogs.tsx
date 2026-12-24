@@ -108,7 +108,7 @@ export function FinishDialog({ to }: { to: 'document' | 'printer' | 'files' }): 
   const a = Number(from), b = Number(until), bad = which === 'range' && !(Number.isInteger(a) && Number.isInteger(b) && a >= 1 && b >= a && b <= count)
   const range = which === 'all' ? { from: 0, to: count - 1 } : which === 'current' ? { from: index, to: index } : { from: a - 1, to: b - 1 }
   const sheet = kind === 'labels', sample = fileNameFor(pattern, list!, activeRows(list!)[bad ? 0 : range.from], range.from + 1)
-  const radio = (value: typeof which, label: ReactNode) => <label className="check block"><input type="radio" name="merge-records" checked={which === value} onChange={() => setWhich(value)} />{label}</label>
+  const radio = (value: typeof which, label: ReactNode) => <label className="check block"><input type="radio" name="merge-records" data-autofocus={value === 'all' || undefined} checked={which === value} onChange={() => setWhich(value)} />{label}</label>
   const go = () => { setTimeout(() => void (to === 'document' ? mergeToNewDocument(range) : to === 'printer' ? mergeToPrinter(range) : mergeToFiles(range, format, pattern)).catch(report), 0) }
   const choose = () => void window.api.merge.chooseFolder().then(f => { if (f) setFolder(f) }).catch(report)
   if (to === 'files' && kind === 'directory') return <Modal title={TITLES[to]}><p>A directory puts all recipients in one document. Choose Edit Individual Documents instead.</p></Modal>

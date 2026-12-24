@@ -1,5 +1,5 @@
 /** Mailings > Select Recipients > Type a New List, and Edit Recipient List: a grid that stays quick with many thousands of rows. */
-import { useMemo, useRef, useState, type JSX, type KeyboardEvent } from 'react'
+import { useEffect, useMemo, useRef, useState, type CSSProperties, type JSX, type KeyboardEvent } from 'react'
 import { ArrowDown, ArrowUp } from 'lucide-react'
 import { columnOf, FILTER_OPS, findDuplicates, MAX_FIELDS, NEW_LIST_FIELDS, newRecipientList, passesFilter, visibleRows, type FilterRule, type RecipientList, type SortRule } from '@core/mailmerge'
 import { useMailings, type ListSource } from '@renderer/mailings/store'
@@ -74,6 +74,8 @@ function Grid(p: { list: RecipientList; order: number[]; active: number | null; 
   const box = useRef<HTMLDivElement>(null)
   const [top, setTop] = useState(0)
   const height = 340, first = Math.max(0, Math.floor(top / ROW) - OVERSCAN), last = Math.min(p.order.length, Math.ceil((top + height) / ROW) + OVERSCAN)
+  // Rows leave the page as they scroll away; the keyboard must stay in the dialog.
+  useEffect(() => { if (document.activeElement === document.body) box.current?.focus({ preventScroll: true }) }, [first, p.order])
   const template = `34px repeat(${p.list.fields.length}, minmax(130px, 1fr))`
   const onKey = (e: KeyboardEvent<HTMLInputElement>, line: number, col: number) => {
     const to = e.key === 'Enter' || e.key === 'ArrowDown' ? line + 1 : e.key === 'ArrowUp' ? line - 1 : null
@@ -82,7 +84,7 @@ function Grid(p: { list: RecipientList; order: number[]; active: number | null; 
     if (to >= p.order.length) { if (e.key !== 'Enter' || !p.onEnd) return; const at = p.onEnd(); requestAnimationFrame(() => { if (box.current) box.current.scrollTop = box.current.scrollHeight; requestAnimationFrame(() => focusCell(at, 0)) }); return }
     focusCell(to, col)
   }
-  return <div ref={box} className="rc-grid no-enter" role="grid" aria-label="Recipients" aria-rowcount={p.order.length + 1} aria-colcount={p.list.fields.length + 1} style={{ height }} onScroll={e => setTop(e.currentTarget.scrollTop)}>
+  return <div ref={box} tabIndex={-1} className="rc-grid no-enter" role="grid" aria-label="Recipients" aria-rowcount={p.order.length + 1} aria-colcount={p.list.fields.length + 1} style={{ height, '--rc-width': `${34 + 130 * p.list.fields.length}px` } as CSSProperties} onScroll={e => setTop(e.currentTarget.scrollTop)}>
     <div className="rc-row rc-head" role="row" aria-rowindex={1} style={{ gridTemplateColumns: template }}>
       <span role="columnheader"><input type="checkbox" aria-label="Include all shown recipients" checked={p.allOn} ref={el => { if (el) el.indeterminate = !p.allOn && p.someOn }} onChange={p.onToggleAll} /></span>
       {p.list.fields.map(f => { const s = p.list.sort.find(x => x.field === f); return <span key={f} role="columnheader" aria-sort={s ? s.descending ? 'descending' : 'ascending' : 'none'}><button type="button" title={`Sort by ${f}`} onClick={() => p.onSort(f)}>{f}{s && (s.descending ? <ArrowDown size={12} /> : <ArrowUp size={12} />)}</button></span> })}

@@ -116,6 +116,8 @@ function ready(): { doc: PMNode; list: RecipientList; kind: MergeKind } {
   if (!list) throw new Error('Choose a recipient list first: Mailings > Select Recipients.')
   return { doc: docState().doc, list, kind: kind ?? 'letters' }
 }
+/** Let the window draw and react. Timers would slow to one a second while the window is covered or minimised. */
+const nextTask = (): Promise<void> => new Promise(resolve => { const c = new MessageChannel(); c.port1.onmessage = () => { c.port1.close(); resolve() }; c.port2.postMessage(null) })
 /** Runs with the progress dialog. Work is done in short slices, so the window stays usable and Cancel works. */
 async function run<T>(title: string, total: number, work: (options: { signal: { readonly aborted: boolean }; pause: () => Promise<void>; onProgress: (done: number, total: number) => void }, note: (text: string) => void) => Promise<T>): Promise<T | null> {
   if (useMailings.getState().task) throw new Error('A merge is already running.')
@@ -126,7 +128,7 @@ async function run<T>(title: string, total: number, work: (options: { signal: { 
   try {
     return await work({
       signal: { get aborted() { return useMailings.getState().task?.cancelled ?? true } },
-      pause: () => new Promise(resolve => setTimeout(resolve, 0)),
+      pause: nextTask,
       onProgress: (done, of) => { const now = performance.now(); if (now - shown > 80 || done === of) { shown = now; patch({ done, total: of }) } }
     }, note => patch({ note }))
   } catch (e) {
@@ -173,7 +175,7 @@ export async function mergeToFiles(range: MergeRange, format: 'docx' | 'pdf', pa
   const { doc, list, kind } = ready()
   const { exportDocx } = await import('@core/io')
   let files = 0
-  await run(`Merging to ${format === 'pdf' ? 'PDF files' : 'Word documents'}`, range.to - range.from + 1, async options => {
+  const done = await run(`Merging to ${format === 'pdf' ? 'PDF files' : 'Word documents'}`, range.to - range.from + 1, async options => {
     for await (const record of mergeEach(doc, list, { ...options, kind, range })) {
       if (options.signal.aborted) throw new MergeCancelled()
       const name = fileNameFor(pattern, list, record.row, record.index + 1) || `${TITLES[kind]} ${record.index + 1}`
@@ -182,8 +184,9 @@ export async function mergeToFiles(range: MergeRange, format: 'docx' | 'pdf', pa
       files++
       options.onProgress(record.index - range.from + 1, range.to - range.from + 1)
     }
+    return true
   }).catch(e => { throw files ? new Error(`${e instanceof Error ? e.message : e} ${files} document${files === 1 ? ' was' : 's were'} already saved.`) : e })
-  if (files) open({ type: 'message', title: 'Mail Merge', message: `${files.toLocaleString()} document${files === 1 ? '' : 's'} saved in the folder you chose.`, buttons: ['Open Folder', 'Close'], onResult: b => { if (b === 'Open Folder') void api().openFolder().catch(e => toast(String(e))) } })
+  if (files) open({ type: 'message', title: 'Mail Merge', message: `${done ? '' : 'The merge was cancelled. '}${files.toLocaleString()} document${files === 1 ? '' : 's'} saved in the folder you chose.`, buttons: ['Open Folder', 'Close'], onResult: b => { if (b === 'Open Folder') void api().openFolder().catch(e => toast(String(e))) } })
 }
 
 /** Put a new main document (envelope or label sheet) in this window as one undo step. */
