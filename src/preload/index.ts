@@ -7,13 +7,15 @@ import { claudeApi } from './claude'
 import { filesApi } from './files'
 import { appApi } from './app'
 import { mergeApi } from './merge'
+import { workspaceApi } from './workspace'
 
 const api = {
   platform: process.platform,
   files: filesApi,
   app: appApi,
   claude: claudeApi,
-  merge: mergeApi
+  merge: mergeApi,
+  workspace: workspaceApi
 }
 
 export type AppApi = typeof api

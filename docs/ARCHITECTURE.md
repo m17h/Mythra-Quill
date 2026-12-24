@@ -186,3 +186,23 @@ Everything runs on this computer; no text leaves it. Preferences: `state/proofSe
 - **Charts**: `editor/layout/chartDraw.ts` draws; `io/docx/charts.ts` writes `c:chart` with an embedded workbook.
 - **Covers** are an own first section marked with the bookmark `_QuillCover`.
 - `build/lucide-data.ts` is a Vite plugin that offers the icon outlines as `virtual:lucide-data`. Import it lazily only.
+
+## Finding, keys and views (0.3.0)
+How a new feature shows up in the parts of the UI that list everything:
+- **Command search** (Alt+Q, Cmd+Shift+P on macOS): built from the registry when it opens, so a registered command
+  is found by itself. Give the `CommandDef` a `description` and `keywords`, a `searchLabel` when the label only
+  makes sense in its ribbon group, `needsArg` (with `choices`) when it does nothing without an argument, and
+  `internal: true` to keep it out. `commands/commandInfo.ts` holds the same details for commands whose
+  registration has none; tooltips, the shortcuts dialog and the Quick Access Toolbar use them too.
+- **KeyTips** (Windows, `keytips/`): letters come from the ribbon controls on screen. A new control gets a unique
+  letter by itself; add it to `WORD` in `letters.ts` only to match the letter Word uses.
+- **Shortcuts** (`commands/shortcuts.ts`): defaults are the keyboard table plus the menu accelerators; the user's changes are
+  saved per computer and sent to the main process (`main/windows/workspace.ts`), which rebuilds the menu.
+  Read the current keys with `shortcutFor(id)`; never print a hard-coded one. Never call commands from a new keydown listener.
+- **Repeat** (`commands/repeat.ts`, F4): remembers the last document command that ran through the registry, or the last typing.
+- **Help** (`help/topics.ts`, `HELP_TOPICS`) and **What's New** (`help/whatsNew.ts`, `WHATS_NEW`): every feature adds its entry
+  there. `help.test.ts` fails when an entry names a command that doesn't exist.
+- **Views** (`views/`, `editor/outlineView.ts`): Outline, Multiple Pages, Focus Mode and the dark page are display only. The dark page is a
+  screen-only CSS filter, so print, PDF and page images stay white.
+- **Find** (`state/find.ts`, `state/findStory.ts`): one search for the pane, the dialog and highlighting, over
+  `findMatches` in core. Headers, footers and notes are "stories"; their matches open in the header or note editor.

@@ -3,9 +3,10 @@ import { join, resolve } from 'node:path'
 import { registerClaudeIpc } from './claude'
 import { attachSession, bypassAllClose, confirmDiscard, loadRecentFiles, openInWindow, registerFileIpc, supportedFile, findRecoveries, restoreInWindow } from './io/session'
 import { registerDocumentIpc } from './io/documentIpc'
-import { installMenu } from './menu'
+import { defaultAccelerators, installMenu } from './menu'
 import { registerMergeIpc } from './merge'
-import { initialBounds, rememberBounds } from './windows/bounds'
+import { initialBounds, openMaximized, rememberBounds } from './windows/bounds'
+import { loadShortcutOverrides, registerWorkspaceIpc, showsStartScreen } from './windows/workspace'
 import { migrateLegacyUserData } from './legacyData'
 import { initUpdater, registerUpdaterIpc } from './updater'
 import appIcon from '../../build/window-icon.png?asset'
@@ -26,7 +27,8 @@ function createWindow(): BrowserWindow {
     webPreferences: { preload: join(import.meta.dirname, '../preload/index.mjs'), sandbox: false, contextIsolation: true, nodeIntegration: false, spellcheck: true }
   })
   attachSession(win); rememberBounds(win)
-  win.on('ready-to-show', () => win.show())
+  const maximized = openMaximized()
+  win.once('ready-to-show', () => { if (maximized) win.maximize(); win.show() })
   win.webContents.on('context-menu', (_event, p) => win.webContents.send('app:context-menu', { misspelledWord: p.misspelledWord, suggestions: p.dictionarySuggestions ?? [], x: p.x, y: p.y, isEditable: p.isEditable, selectionText: p.selectionText }))
   win.webContents.setWindowOpenHandler(({ url }) => { if (/^(https?:|mailto:|tel:)/i.test(url)) void shell.openExternal(url).catch(() => {}); return { action: 'deny' } })
   win.webContents.on('will-navigate', (event, url) => { if (url !== win.webContents.getURL()) event.preventDefault() })
@@ -76,13 +78,16 @@ else {
     registerDocumentIpc()
     registerUpdaterIpc()
     registerMergeIpc(createWindow)
+    loadShortcutOverrides()
+    registerWorkspaceIpc(() => installMenu(createWindow), defaultAccelerators)
     await loadRecentFiles(() => installMenu(createWindow))
     installMenu(createWindow)
     bootstrapped = true
     const win = createWindow()
+    if (!recoveries.length && !earlyFiles.length && !argvFiles(process.argv).length) showsStartScreen(win)
     recoveries.forEach((path, i) => restoreInWindow(i === 0 ? win : createWindow(), path))
     for (const [i, path] of [...argvFiles(process.argv), ...earlyFiles.splice(0)].entries()) openInWindow(i === 0 && !recoveries.length ? win : createWindow(), path)
-    app.on('activate', () => { if (!BrowserWindow.getAllWindows().length) createWindow() })
+    app.on('activate', () => { if (!BrowserWindow.getAllWindows().length) showsStartScreen(createWindow()) })
     initUpdater(approveQuit)
   })
   app.on('window-all-closed', () => { if (process.platform !== 'darwin') app.quit() })

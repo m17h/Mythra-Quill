@@ -19,10 +19,24 @@ export interface CommandDef {
   doc?: boolean
   /** 'text' commands act on the active header/footer/footnote editor when one is open. */
   scope?: 'text' | 'document'
+  /** Clearer name for command search when the ribbon label only makes sense in its group ("Insert Above"). */
+  searchLabel?: string
+  /** Extra words people may type to find the command (synonyms, other apps' names). */
+  keywords?: string
+  /** One plain line: tooltips, command search and the shortcuts dialog. */
+  description?: string
+  /** Needs an argument to do anything: command search lists only its `choices` (and ribbon menu entries). */
+  needsArg?: boolean
+  /** Argument values worth offering in command search, e.g. one entry per colour. */
+  choices?: () => { label: string; arg: unknown; keywords?: string }[]
+  /** Plumbing that must not appear in command search or the shortcuts dialog. */
+  internal?: boolean
+  /** false = F4 / Ctrl+Y must not repeat it (default: commands with `doc: true` are repeatable). */
+  repeatable?: boolean
 }
 
 const registry = new Map<string, CommandDef>()
-const listeners = new Set<(id: string) => void>()
+const listeners = new Set<(id: string, arg?: unknown) => void>()
 
 export function register(defs: CommandDef[]): void {
   for (const d of defs) registry.set(d.id, d)
@@ -51,12 +65,12 @@ export function run(id: string, arg?: unknown): boolean {
     const r = c.run(arg)
     if (r && typeof (r as Promise<void>).catch === 'function') (r as Promise<void>).catch(err => reportError(id, err))
   } catch (err) { reportError(id, err) }
-  for (const l of listeners) l(id)
+  for (const l of listeners) l(id, arg)
   return true
 }
 
-/** Observe executed commands. */
-export function onCommand(l: (id: string) => void): () => void {
+/** Observe executed commands (called after the command ran). */
+export function onCommand(l: (id: string, arg?: unknown) => void): () => void {
   listeners.add(l)
   return () => { listeners.delete(l) }
 }

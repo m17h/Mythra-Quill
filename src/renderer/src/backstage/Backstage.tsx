@@ -13,14 +13,16 @@ import { TEMPLATES } from './templates'
 import { InfoCards } from './InfoCards'
 import { MyTemplates } from './MyTemplates'
 import { useSettings } from '@renderer/state/settings'
+import { setPrefs, usePrefs } from '@renderer/state/prefs'
 import { MOTION, motionState, usePresentValue } from '@renderer/motion/presence'
 import { useClosingSurface } from '@renderer/motion/surface'
+import { RecentFiles } from '@renderer/start/RecentFiles'
 import './backstage.css'
 
 const close = () => { useUi.getState().set({ backstage: null }); focusEditorSoon() }
 const file = (id: string, arg?: unknown) => { close(); fileCommand(id, arg) }
 
-async function newFromTemplate(id: string): Promise<void> {
+export async function newFromTemplate(id: string): Promise<void> {
   const t = TEMPLATES.find(x => x.id === id)
   if (!t) return
   const api = window.api?.app
@@ -30,7 +32,7 @@ async function newFromTemplate(id: string): Promise<void> {
   close()
 }
 
-function TemplatePreview({ id }: { id: string }): JSX.Element {
+export function TemplatePreview({ id }: { id: string }): JSX.Element {
   const lines: Record<string, string[]> = { blank: [], letter: ['s', 's', 's', '', 'm', '', 'l', 'l', 'l', 'm'], report: ['T', 't', '', 'h', 'l', 'l', 'h', 'l', 'g'], resume: ['T', 's', 'h', 'l', 'l', 'h', 'm', 'l', 'h', 'l'], memo: ['T', 'm', 'm', 'm', 'r', 'l', 'l', 'l'] }
   return <div className="tpl-page" aria-hidden="true">{(lines[id] ?? []).map((k, i) => <i key={i} className={`tpl-${k || 'gap'}`} />)}</div>
 }
@@ -81,18 +83,11 @@ function NewPage(): JSX.Element {
 }
 
 function OpenPage(): JSX.Element {
-  const [recent, setRecent] = useState<string[] | null>(null)
-  useEffect(() => {
-    const recentFn = window.api?.files?.recent
-    if (!recentFn) { setRecent([]); return }
-    void recentFn().then(setRecent).catch(() => setRecent([]))
-  }, [])
-  const name = (p: string) => p.split(/[\\/]/).at(-1) ?? p
   return <div className="bs-page"><h1>Open</h1>
     <div className="row gap"><button type="button" className="bs-big" onClick={() => file('file.open')}><FolderOpen size={22} /><span>Browse…</span></button></div>
     <h3>Recent</h3>
-    <div className="bs-recent" role="list">
-      {recent === null ? <p className="muted">Loading…</p> : recent.length ? recent.map(p => <button type="button" role="listitem" key={p} className="bs-recent-item" onClick={() => file('file.open', p)}><FileText size={18} /><span><strong>{name(p)}</strong><small>{p}</small></span></button>) : <p className="muted">You haven't opened any files recently.</p>}
+    <div className="bs-recent">
+      <RecentFiles onOpen={p => file('file.open', p)} />
     </div>
   </div>
 }
@@ -127,7 +122,16 @@ function OptionsPage(): JSX.Element {
     <fieldset className="box bs-options"><legend>Motion</legend>
       <Toggle label="Reduce animations" hint="Open and close menus, dialogs and panels instantly. Mythra Quill also follows your system's reduced-motion setting." checked={reduceMotion} onChange={v => useSettings.getState().update({ reduceMotion: v })} />
     </fieldset>
+    <StartOptions />
   </div>
+}
+
+function StartOptions(): JSX.Element {
+  const startScreen = usePrefs(s => s.startScreen)
+  return <fieldset className="box bs-options"><legend>Start up and customize</legend>
+    <Toggle label="Show the start screen" hint="Recent documents and templates when Mythra Quill starts without a file." checked={startScreen} onChange={v => setPrefs({ startScreen: v })} />
+    <div className="row gap"><button type="button" className="btn" onClick={() => run('app.customizeKeyboard')}>Keyboard Shortcuts…</button><button type="button" className="btn" onClick={() => run('app.customizeToolbar')}>Quick Access Toolbar…</button></div>
+  </fieldset>
 }
 
 const NAV: [BackstagePage | 'save' | 'saveAs' | 'close', string, typeof Info][] = [['info', 'Info', Info], ['new', 'New', FilePlus], ['open', 'Open', FolderOpen], ['save', 'Save', Save], ['saveAs', 'Save As', SaveAll], ['export', 'Export', FileDown], ['print', 'Print', Printer], ['close', 'Close', X]]

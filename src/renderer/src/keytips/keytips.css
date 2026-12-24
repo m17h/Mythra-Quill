@@ -1,0 +1,6 @@
+.keytips { position: fixed; inset: 0; z-index: 1200; pointer-events: none; }
+.keytip { position: absolute; transform: translate(-50%, -50%); min-width: 16px; padding: 1px 4px; border-radius: 3px; background: #323130; color: #fff; font: 600 11px/14px var(--ui-font); text-align: center; box-shadow: 0 1px 4px rgba(0, 0, 0, 0.35); }
+[data-theme='dark'] .keytip { background: #f3f2f1; color: #1f1f1f; }
+.keytip i { font-style: normal; opacity: 0.5; }
+.keytip.disabled { opacity: 0.45; }
+@media print { .keytips { display: none; } }

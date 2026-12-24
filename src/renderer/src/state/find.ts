@@ -1,6 +1,6 @@
 /**
  * Find & Replace session shared by the Navigation pane search box and the Find and Replace dialog.
- * Matching/replacing goes through @core/commands (findAll / replaceMatch / replaceAll); the editor draws
+ * Matching/replacing goes through @core/commands (findMatches / replaceMatches); the editor draws
  * the highlights (editor/search.ts) and selection moves are plain selection transactions.
  */
 import { create } from 'zustand'
@@ -9,63 +9,83 @@ import { docState, exec } from '@renderer/commands/focus'
 import { selectRange } from '@renderer/commands/actions/common'
 import { clearSearchHighlights, setSearchHighlights } from '@renderer/util/editorBridge'
 import { toast } from './ui'
+import { useDoc } from './doc'
+import { useEditorView } from '@renderer/editor/viewState'
+import { findRangeOf, setFindRange } from '@renderer/editor/findRange'
+import { closeStories, showStoryMatch } from './findStory'
 
-export interface FindOpts { caseSensitive: boolean; wholeWord: boolean; regex: boolean }
+export interface FindOpts { caseSensitive: boolean; wholeWord: boolean; regex: boolean; wildcards?: boolean; matchPrefix?: boolean; matchSuffix?: boolean }
 interface FindStore {
   query: string
   opts: FindOpts
-  matches: { from: number; to: number }[]
+  /** Formatting to look for (Find and Replace > Format). */
+  format: core.FindFormat | null
+  scope: core.FindScope
+  matches: core.FindMatch[]
   index: number
   error: string | null
-  set(patch: Partial<Pick<FindStore, 'query' | 'opts'>>): void
+  set(patch: Partial<Pick<FindStore, 'query' | 'opts' | 'format' | 'scope'>>): void
 }
 export const useFind = create<FindStore>(set => ({
-  query: '', opts: { caseSensitive: false, wholeWord: false, regex: false }, matches: [], index: -1, error: null,
+  query: '', opts: { caseSensitive: false, wholeWord: false, regex: false }, format: null, scope: 'main', matches: [], index: -1, error: null,
   set: patch => set(patch)
 }))
-
-/** Validate a regex query; returns an error message or null. */
-export function regexError(query: string, regex: boolean): string | null {
-  if (!regex || !query) return null
-  try { new RegExp(query); return null } catch (e) { return e instanceof Error ? e.message : 'Invalid pattern' }
+/** What is being searched for, as the search engine takes it. */
+export function findSpec(): core.FindSpec {
+  const { query, opts, format, scope } = useFind.getState()
+  return { query, syntax: opts.wildcards ? 'wildcards' : opts.regex ? 'regex' : 'text', caseSensitive: opts.caseSensitive, wholeWord: opts.wholeWord, matchPrefix: opts.matchPrefix, matchSuffix: opts.matchSuffix, format, scope, range: scope === 'selection' ? findRangeOf(docState()) : null }
+}
+export const hasSearch = (): boolean => { const s = useFind.getState(); return Boolean(s.query) || core.hasFormat(s.format) }
+/** Changes where to look; "Current selection" remembers what is selected now. */
+export function setFindScope(scope: core.FindScope): void {
+  const { view, state } = useDoc.getState(), { from, to } = state.selection
+  setFindRange(view, scope === 'selection' && to > from ? { from, to } : null)
+  useFind.setState({ scope })
 }
 
-/** Index of the first match at/after `pos` (wrapping to 0). */
-export function matchIndexFrom(matches: { from: number; to: number }[], pos: number): number {
-  if (!matches.length) return -1
-  const i = matches.findIndex(m => m.from >= pos)
-  return i < 0 ? 0 : i
+/** Drawing tens of thousands of highlights would slow typing: only the ones around the current result are drawn. */
+const MAX_HIGHLIGHTS = 3000
+function highlight(matches: core.FindMatch[], index: number): void {
+  let body = 0
+  while (body < matches.length && !matches[body].story) body++
+  const start = Math.max(0, Math.min(index - MAX_HIGHLIGHTS / 2, body - MAX_HIGHLIGHTS))
+  setSearchHighlights(matches.slice(start, Math.min(body, start + MAX_HIGHLIGHTS)), index < body ? index - start : -1)
 }
+/** The header, footer or note result that is open now (its selection is in another editor). */
+let openStory: core.FindMatch | null = null
 
 /** Recompute matches for the current query (keeps the active match near the selection). */
 export function refreshFind(select = false): number {
-  const { query, opts } = useFind.getState()
-  const error = regexError(query, opts.regex)
-  if (!query || error) { useFind.setState({ matches: [], index: -1, error }); clearSearchHighlights(); return 0 }
+  const spec = findSpec()
+  let matches: core.FindMatch[] = [], error: string | null = null
   const state = docState()
-  const matches = core.findAll(state.doc, query, opts)
+  if (hasSearch()) try { matches = core.findMatches(state.doc, spec) } catch (e) { error = e instanceof Error ? e.message : 'That pattern can’t be used.' }
+  if (!matches.length) { useFind.setState({ matches, index: -1, error }); clearSearchHighlights(); return 0 }
   const index = matchIndexFrom(matches, state.selection.from)
   useFind.setState({ matches, index, error: null })
-  setSearchHighlights(matches, index)
-  if (select && index >= 0) selectRange(matches[index].from, matches[index].to, false)
+  highlight(matches, index)
+  if (select && index >= 0) goToMatch(index)
   return matches.length
+}
+/** Index of the first result at or after a place in the body (results outside the body come after all of it), wrapping to 0; -1 without results. */
+export function matchIndexFrom(matches: Pick<core.FindMatch, 'from' | 'to' | 'story'>[], pos: number): number {
+  if (!matches.length) return -1
+  const i = matches.findIndex(m => m.story || m.from >= pos)
+  return i < 0 ? 0 : i
 }
 
 export function findNext(dir: 1 | -1 = 1): boolean {
   const s = useFind.getState()
-  if (!s.matches.length) { refreshFind(); }
-  const { matches } = useFind.getState()
-  if (!matches.length) { toast(useFind.getState().query ? `No results for "${useFind.getState().query}".` : 'Type something to search for.'); return false }
-  const sel = docState().selection
+  if (!s.matches.length) { refreshFind() }
+  const { matches, index: cur, error, query } = useFind.getState()
+  if (!matches.length) { toast(error ?? (hasSearch() ? query ? `No results for "${query}".` : 'No results.' : 'Type something to search for.')); return false }
+  const sel = docState().selection, at = matches[cur]
+  const onCurrent = at && (at.story ? openStory === at : at.from === sel.from && at.to === sel.to)
   let index: number
-  const cur = useFind.getState().index
-  const onCurrent = cur >= 0 && matches[cur] && matches[cur].from === sel.from && matches[cur].to === sel.to
   if (onCurrent) index = (cur + dir + matches.length) % matches.length
   else if (dir > 0) index = matchIndexFrom(matches, sel.to > sel.from ? sel.from + 1 : sel.from)
-  else { const before = [...matches].reverse().findIndex(m => m.to <= sel.from); index = before < 0 ? matches.length - 1 : matches.length - 1 - before }
-  useFind.setState({ index })
-  setSearchHighlights(matches, index)
-  selectRange(matches[index].from, matches[index].to, false)
+  else { const before = [...matches].reverse().findIndex(m => !m.story && m.to <= sel.from); index = before < 0 ? matches.length - 1 : matches.length - 1 - before }
+  goToMatch(index)
   return true
 }
 
@@ -74,32 +94,37 @@ export function goToMatch(index: number): void {
   const m = matches[index]
   if (!m) return
   useFind.setState({ index })
-  setSearchHighlights(matches, index)
-  selectRange(m.from, m.to, false)
+  highlight(matches, index)
+  if (openStory || useEditorView.getState().headerFooter) closeStories()
+  openStory = m.story ? m : null
+  if (m.story) showStoryMatch(m); else selectRange(m.from, m.to, false)
 }
 
-/** Replace the current match (if the selection is on it), then move to the next one. */
-export function replaceCurrent(replacement: string): boolean {
+/** Replace the current match (if it is the selected one), then move to the next one. */
+export function replaceCurrent(replacement: string, format: core.FindFormat | null = null): boolean {
   const { matches, index } = useFind.getState()
   const sel = docState().selection
   const m = matches[index]
-  if (!m || m.from !== sel.from || m.to !== sel.to) return findNext(1)
-  exec(core.replaceMatch(m, replacement), false)
+  if (!m || (m.story ? openStory !== m : m.from !== sel.from || m.to !== sel.to)) return findNext(1)
+  if (m.story) { closeStories(); openStory = null }
+  const before = docState().doc.content.size
+  exec(core.replaceMatches([m], findSpec(), { text: replacement, format }), false)
   refreshFind()
   const after = useFind.getState().matches
-  if (after.length) goToMatch(matchIndexFrom(after, m.from + replacement.length))
+  if (!after.length) return true
+  // Go on after the replacement, also when it contains the text being searched for.
+  if (m.story) { const next = after.findIndex(x => core.sameStory(x.story, m.story) ? x.from >= m.from + (replacement ? 1 : 0) : Boolean(x.story) && matches.findIndex(o => core.sameStory(o.story, x.story)) > index); goToMatch(next < 0 ? 0 : next) }
+  else goToMatch(matchIndexFrom(after, m.to + docState().doc.content.size - before))
   return true
 }
 
-export function replaceAllMatches(replacement: string): number {
-  const { query, opts } = useFind.getState()
-  if (!query) return 0
-  let count = 0
-  const total = core.findAll(docState().doc, query, opts).length
-  exec(core.replaceAll(query, replacement, opts, n => { count = n }), false)
-  if (!count && total) count = total
+export function replaceAllMatches(replacement: string, format: core.FindFormat | null = null): number {
+  if (!hasSearch()) return 0
+  if (openStory) { closeStories(); openStory = null }
+  const count = refreshFind(), { matches, error, query } = useFind.getState()
+  if (count) exec(core.replaceMatches(matches, findSpec(), { text: replacement, format }), false)
   refreshFind()
-  toast(count ? `All done. We made ${count} replacement${count === 1 ? '' : 's'}.` : `No results for "${query}".`)
+  toast(count ? `All done. We made ${count} replacement${count === 1 ? '' : 's'}.` : error ?? (query ? `No results for "${query}".` : 'No results.'))
   return count
 }
 
@@ -112,5 +137,6 @@ export function acquireFind(): () => void {
 
 export function endFind(): void {
   useFind.setState({ matches: [], index: -1 })
+  openStory = null
   clearSearchHighlights()
 }

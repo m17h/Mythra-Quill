@@ -10,6 +10,7 @@ import { Check, ChevronRight } from 'lucide-react'
 import { placeFloating, shortcutLabel, useUi, type AnchorRect, type MenuItem } from '@renderer/state/ui'
 import { getCommand, isChecked, isEnabled, run } from '@renderer/commands/registry'
 import { focusEditor } from '@renderer/commands/focus'
+import { shortcutFor } from '@renderer/commands/shortcuts'
 import { useDoc } from '@renderer/state/doc'
 import { MOTION, motionState, usePresentValue } from '@renderer/motion/presence'
 
@@ -106,7 +107,7 @@ function MenuList({ items, x, y, flipX, onDone, depth, minWidth, anchor, closing
       if (it.separator) return <li key={i} className="menu-sep" role="separator" />
       if (it.heading) return <li key={i} className="menu-heading" role="presentation">{it.label}</li>
       const disabled = itemDisabled(it)
-      const sc = it.shortcut ?? (it.command && it.arg === undefined ? getCommand(it.command)?.shortcut : undefined)
+      const sc = it.shortcut ?? (it.command ? shortcutFor(it.command, it.arg) : undefined)
       const checked = it.checked ?? (it.command && it.arg === undefined && getCommand(it.command)?.checked ? isChecked(it.command) : false)
       return <li key={i} role={checked !== undefined && getCommand(it.command ?? '')?.checked ? 'menuitemcheckbox' : 'menuitem'} aria-checked={checked || undefined} aria-disabled={disabled} aria-haspopup={it.submenu ? 'menu' : undefined}
         className={`menu-item ${disabled ? 'disabled' : ''} ${focus === i ? 'focus' : ''}`}

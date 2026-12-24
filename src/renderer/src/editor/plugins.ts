@@ -21,6 +21,9 @@ import { protectionViewPlugin } from './protectionView'
 import { mergePreviewPlugin } from '@renderer/mailings/previewPlugin'
 import { objectKeysPlugin } from './nodeviews/objects'
 import { objectGroupPlugin } from './arrange'
+import { editLocationsPlugin } from './editLocations'
+import { findRangePlugin } from './findRange'
+import { outlineViewPlugin } from './outlineView'
 
 export function editorPlugins(): Plugin[] {
   return [
@@ -40,6 +43,8 @@ export function editorPlugins(): Plugin[] {
     searchPlugin(),
     proofingPlugin(),
     mergePreviewPlugin(),
+    editLocationsPlugin(),
+    outlineViewPlugin(), findRangePlugin(),
     paginationPlugin()
   ]
 }

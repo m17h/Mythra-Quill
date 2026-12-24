@@ -3,6 +3,7 @@ import type { CommandDef } from '../registry'
 import { uiCmd, dialogCmd } from './common'
 import { useEditorView, type LayoutMode } from '@renderer/editor/viewState'
 import { useUi } from '@renderer/state/ui'
+import { useOutlineView } from '@renderer/editor/outlineView'
 import { setSplitView, splitViewAvailable } from '@renderer/util/editorBridge'
 
 const isSplit = (): boolean => Boolean((useEditorView.getState() as unknown as { split?: boolean }).split)
@@ -17,7 +18,8 @@ export function stepZoom(zoom: number, dir: 1 | -1): number {
 export { fitZoom } from '@renderer/editor/viewState'
 import { fitZoom } from '@renderer/editor/viewState'
 
-const setMode = (mode: LayoutMode) => () => useEditorView.getState().set({ mode })
+/** Any of the plain views also leaves Outline view (which is Web Layout with its own tools). */
+const setMode = (mode: LayoutMode) => () => { useOutlineView.setState({ on: false }); if (useUi.getState().ribbonTab === 'outlining') useUi.getState().set({ ribbonTab: 'view' }); useEditorView.getState().set({ mode }) }
 const zoom = () => useEditorView.getState().zoom
 const setZoom = (z: number) => useEditorView.getState().set({ zoom: z })
 
@@ -30,13 +32,13 @@ export function claudeOpen(kind: 'newChat' | 'focus'): void {
 export function viewCommands(): CommandDef[] {
   return [
     uiCmd('view.printLayout', 'Print Layout', setMode('print'), { checked: () => useEditorView.getState().mode === 'print' }),
-    uiCmd('view.webLayout', 'Web Layout', setMode('web'), { checked: () => useEditorView.getState().mode === 'web' }),
+    uiCmd('view.webLayout', 'Web Layout', setMode('web'), { checked: () => useEditorView.getState().mode === 'web' && !useOutlineView.getState().on }),
     uiCmd('view.readMode', 'Read Mode', () => useEditorView.getState().set({ mode: useEditorView.getState().mode === 'read' ? 'print' : 'read' }), { checked: () => useEditorView.getState().mode === 'read' }),
     uiCmd('view.toggleRuler', 'Ruler', () => useEditorView.getState().set({ showRuler: !useEditorView.getState().showRuler }), { checked: () => useEditorView.getState().showRuler }),
     uiCmd('view.toggleNavigation', 'Navigation Pane', () => useUi.getState().set({ showNavigation: !useUi.getState().showNavigation }), { checked: () => useUi.getState().showNavigation }),
     uiCmd('view.toggleFormattingMarks', 'Show Formatting Marks', () => useEditorView.getState().set({ showMarks: !useEditorView.getState().showMarks }), { shortcut: 'Mod+Shift+8', checked: () => useEditorView.getState().showMarks }),
     uiCmd('view.toggleClaude', 'Claude Panel', () => { const open = !useUi.getState().showClaude; if (open) claudeOpen('focus'); else useUi.getState().set({ showClaude: false }) }, { shortcut: 'Mod+Shift+L', checked: () => useUi.getState().showClaude }),
-    uiCmd('view.zoomIn', 'Zoom In', () => setZoom(stepZoom(zoom(), 1)), { shortcut: 'Mod+=', enabled: () => zoom() < 5 }),
+    uiCmd('view.zoomIn', 'Zoom In', () => setZoom(stepZoom(zoom(), 1)), { shortcut: 'Mod+Alt+=', enabled: () => zoom() < 5 }),
     uiCmd('view.zoomOut', 'Zoom Out', () => setZoom(stepZoom(zoom(), -1)), { shortcut: 'Mod+-', enabled: () => zoom() > 0.1 }),
     uiCmd('view.zoomReset', '100%', () => setZoom(1), { shortcut: 'Mod+0' }),
     uiCmd('view.zoomTo', 'Zoom', arg => { const z = Number(arg); if (z > 0) setZoom(z) }),

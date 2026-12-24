@@ -46,7 +46,10 @@ export function Modal(props: {
   }, [])
   const tree = <div className={`modal-backdrop ${props.modeless ? 'modeless' : ''} ${props.onClose ? 'nested' : ''}`} data-motion="fade" data-state={motionState(closing)} inert={closing}
     onMouseDown={e => { if (e.target === e.currentTarget && !props.modeless && !closing) cancel() }}>
-    <div ref={ref} className={`modal ${props.className ?? ''}`} role="dialog" data-motion="dialog" data-state={motionState(closing)} aria-modal={!props.modeless} aria-label={props.title}
+    <div ref={ref} className={`modal ${props.className ?? ''}`} role="dialog" tabIndex={-1}
+      // A button that turns itself off (Assign, Reset) drops the focus, and Esc and Tab with it: keep it in the dialog.
+      onClick={() => requestAnimationFrame(() => { if (document.activeElement === document.body && ref.current?.isConnected && !ref.current.closest('[inert]')) ref.current.focus({ preventScroll: true }) })}
+      data-motion="dialog" data-state={motionState(closing)} aria-modal={!props.modeless} aria-label={props.title}
       // Drag offset via the independent `translate` property so it composes with the open/close
       // animation (which drives `transform`).
       style={{ width: props.width ?? 420, translate: `${offset.x}px ${offset.y}px` }}

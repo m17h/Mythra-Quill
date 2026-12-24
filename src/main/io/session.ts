@@ -46,6 +46,11 @@ export async function addRecent(path: string) {
   await writeRecent([path, ...recentFiles.filter(p => !samePath(p, path))].slice(0, 12))
 }
 export async function removeRecent(path: string) { if (recentFiles.some(p => samePath(p, path))) await writeRecent(recentFiles.filter(p => !samePath(p, path))) }
+export async function removeRecentFile(path: string): Promise<void> {
+  recentFiles = recentFiles.filter(p => p !== path)
+  onRecentChange()
+  await atomicWrite(recentPath(), JSON.stringify(recentFiles)).catch(() => {})
+}
 export function openInWindow(win: BrowserWindow, path: string): void {
   if (!supportedFile(path)) return
   const state = sessions.get(win.id)

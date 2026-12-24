@@ -26,7 +26,9 @@ export const APP_COMMANDS = [
   'file.saveAsTemplate', 'file.encrypt', 'file.inspect', 'file.versionHistory', 'file.autoSave',
   'mailings.envelopes', 'mailings.labels', 'mailings.useList', 'mailings.newList', 'mailings.editList', 'mailings.insertField', 'mailings.preview', 'mailings.finish',
   'review.restrictEditing', 'review.markFinal',
-  'insert.coverPage', 'insert.blankPage', 'insert.icons', 'insert.diagram', 'insert.wordArt', 'insert.textBox', 'design.pageBorders', 'design.customColors', 'design.customFonts', 'picture.compress'
+  'insert.coverPage', 'insert.blankPage', 'insert.icons', 'insert.diagram', 'insert.wordArt', 'insert.textBox', 'design.pageBorders', 'design.customColors', 'design.customFonts', 'picture.compress',
+  'app.search', 'app.customizeKeyboard', 'help.open', 'help.shortcuts', 'help.whatsNew', 'edit.repeat',
+  'view.outline', 'view.focusMode', 'view.multiplePages', 'window.arrangeAll', 'window.sideBySide'
 ] as const
 
 export type AppCommand = (typeof APP_COMMANDS)[number]

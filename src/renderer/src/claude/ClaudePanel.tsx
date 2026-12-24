@@ -15,6 +15,7 @@ import './claude.css'
 import { resolveApproval, useApprovals } from './approvals'
 import { Exit, usePresentList } from '@renderer/motion/Exit'
 import { motionState } from '@renderer/motion/presence'
+import { takeQuestion } from './ask'
 
 const suggestions = ['Draft a one-page cover letter', 'Proofread and tighten this document', 'Summarize my selection', 'Format this as a polished report']
 const defaultSettings: ClaudeSettings = { model: DEFAULT_CLAUDE_MODEL, effort: DEFAULT_CLAUDE_EFFORT, allowWeb: false, allowLocalTools: false, cliPath: '', hasApiKey: false }
@@ -65,12 +66,16 @@ export function ClaudePanel(): JSX.Element {
   useEffect(() => { bottom.current?.scrollIntoView({ block: 'end' }) }, [chat.messages, chat.busy])
   // UI commands ("Ask Claude", "New chat") from the ribbon, menu and shortcuts.
   const newChatRef = useRef<() => Promise<void>>(async () => {})
+  const askRef = useRef<() => void>(() => {})
   useEffect(() => {
     const onCommand = (e: Event) => {
       const kind = (e as CustomEvent<{ kind?: string }>).detail?.kind
       if (kind === 'newChat') void newChatRef.current()
       else if (kind === 'focus') textarea.current?.focus()
+      else if (kind === 'ask') askRef.current()
     }
+    // A question asked from command search or help before this panel had loaded.
+    askRef.current()
     window.addEventListener('quill:claude', onCommand)
     return () => window.removeEventListener('quill:claude', onCommand)
   }, [])
@@ -90,6 +95,8 @@ export function ClaudePanel(): JSX.Element {
     try { await window.api.claude.newChat(); chat.reset(); useChat.setState({ sessionId: '' }); setShowHistory(false); textarea.current?.focus() } catch (err) { report(err) }
   }
   newChatRef.current = newChat
+  // Send it when Claude can take it; otherwise leave it in the box for the person to send.
+  askRef.current = () => { const q = takeQuestion(); if (!q) return; if (chat.busy || !ready || status?.ready === false) { setInput(q); textarea.current?.focus() } else void send(q) }
   async function toggleHistory(): Promise<void> {
     setShowHistory(!showHistory)
     if (!showHistory) try { setHistory(await window.api.claude.history()) } catch (err) { report(err) }

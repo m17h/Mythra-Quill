@@ -10,15 +10,20 @@ import { useCommandEnabled, useCommandState, useLive } from './commandState'
 import { docState, focusEditor } from '@renderer/commands/focus'
 import { docAttrs } from '@core/model/document'
 import { paletteOf, themeOf } from '@core/model/themes'
+import { shortcutFor } from '@renderer/commands/shortcuts'
+import { commandDescription } from '@renderer/commands/commandInfo'
 import { closePopup, openMenuAt, openPopupAt, shortcutLabel, useUi, type MenuItem } from '@renderer/state/ui'
 import { motionState, usePresence } from '@renderer/motion/presence'
 
 export type Icon = ComponentType<{ size?: number; strokeWidth?: number; color?: string; className?: string }>
 
 export function tip(label: string, command?: string, extra?: string): string {
-  const sc = command ? getCommand(command)?.shortcut : undefined
-  return `${label}${sc ? ` (${shortcutLabel(sc)})` : ''}${extra ? `\n${extra}` : ''}`
+  const sc = command ? shortcutFor(command) : undefined, more = extra ?? (command ? commandDescription(command) : undefined)
+  return `${label}${sc ? ` (${shortcutLabel(sc)})` : ''}${more ? `\n${more}` : ''}`
 }
+/** Marks a control with what it runs, for its right-click menu (Add to Quick Access Toolbar). */
+export const commandAttrs = (command?: string, arg?: unknown): { 'data-command'?: string; 'data-arg'?: string } =>
+  command ? { 'data-command': command, 'data-arg': arg === undefined ? undefined : JSON.stringify(arg) } : {}
 const keepFocus = (e: { preventDefault(): void }) => e.preventDefault()
 
 export function RButton(props: {
@@ -30,7 +35,7 @@ export function RButton(props: {
   const state = useCommandState(command, arg)
   const disabled = props.disabled ?? (command ? !state.enabled : false)
   const active = props.active ?? (command && arg === undefined ? state.checked : false)
-  return <button type="button" className={`rb-btn ${large ? 'rb-large' : ''} ${active ? 'active' : ''} ${props.className ?? ''}`}
+  return <button type="button" className={`rb-btn ${large ? 'rb-large' : ''} ${active ? 'active' : ''} ${props.className ?? ''}`} {...commandAttrs(command, arg)}
     aria-label={label} aria-pressed={props.active !== undefined || (command && getCommand(command)?.checked) ? Boolean(active) : undefined}
     title={props.title ?? tip(label, command)} disabled={disabled} onMouseDown={keepFocus}
     onClick={() => { if (onClick) onClick(); else if (command) { run(command, arg); if (!useUi.getState().dialog) focusEditor() } }}>
@@ -59,14 +64,14 @@ export function RDropdown(props: { icon?: Icon; label: string; items?: () => Men
 }
 
 /** Split button: main part runs the default action, the arrow opens a menu or popup. */
-export function RSplit(props: { icon: Icon; label: string; command?: string; arg?: unknown; onClick?: () => void; items?: () => MenuItem[]; popup?: () => ReactNode; large?: boolean; showLabel?: boolean; indicator?: string | null; active?: boolean; disabled?: boolean }): JSX.Element {
+export function RSplit(props: { icon: Icon; label: string; command?: string; arg?: unknown; onClick?: () => void; items?: () => MenuItem[]; popup?: () => ReactNode; large?: boolean; showLabel?: boolean; indicator?: string | null; active?: boolean; disabled?: boolean; /** What the main part runs, when it is run through onClick. */ runs?: { command: string; arg?: unknown } }): JSX.Element {
   const ref = useRef<HTMLDivElement>(null)
   const I = props.icon
   const state = useCommandState(props.command, props.arg)
   const disabled = props.disabled ?? (props.command ? !state.enabled : false)
   const active = props.active ?? (props.command && props.arg === undefined ? state.checked : false)
-  return <div className={`rb-split ${props.large ? 'rb-large' : ''} ${active ? 'active' : ''} ${disabled ? 'disabled' : ''}`} ref={ref}>
-    <button type="button" className="rb-split-main" aria-label={props.label} aria-pressed={active || undefined} title={tip(props.label, props.command)} disabled={disabled} onMouseDown={keepFocus}
+  return <div className={`rb-split ${props.large ? 'rb-large' : ''} ${active ? 'active' : ''} ${disabled ? 'disabled' : ''}`} ref={ref} {...(props.runs ? commandAttrs(props.runs.command, props.runs.arg) : commandAttrs(props.command, props.arg))}>
+    <button type="button" className="rb-split-main" aria-label={props.label} aria-pressed={active || undefined} title={tip(props.label, props.command ?? props.runs?.command)} disabled={disabled} onMouseDown={keepFocus}
       onClick={() => { if (props.onClick) props.onClick(); else if (props.command) run(props.command, props.arg); if (!useUi.getState().dialog) focusEditor() }}>
       <span className="rb-icon-wrap"><I size={props.large ? 22 : 16} strokeWidth={1.75} />{props.indicator !== undefined && <span className="rb-color-bar" style={{ background: props.indicator ?? 'transparent', outline: props.indicator ? 'none' : '1px solid var(--border-strong)' }} />}</span>
       {(props.showLabel || props.large) && <span className="rb-label">{props.label}</span>}
@@ -87,7 +92,7 @@ export const RSep = (): JSX.Element => <span className="rb-sep" aria-hidden="tru
 export function RCheck(props: { label: string; command: string; arg?: unknown; checked?: boolean }): JSX.Element {
   const bits = useLive(() => (isEnabled(props.command, props.arg) ? 1 : 0) | (isChecked(props.command) ? 2 : 0))
   const checked = props.checked ?? (bits & 2) !== 0
-  return <label className="rb-check" title={tip(props.label, props.command)} onMouseDown={keepFocus}>
+  return <label className="rb-check" {...commandAttrs(props.command, props.arg)} title={tip(props.label, props.command)} onMouseDown={keepFocus}>
     <input type="checkbox" checked={checked} disabled={(bits & 1) === 0} onChange={() => { run(props.command, props.arg); focusEditor() }} />{props.label}
   </label>
 }
@@ -224,7 +229,7 @@ export function RColor(props: { icon: Icon; label: string; command: string; init
   const [color, setColor] = useState<string | undefined>(props.initial)
   const pick = (c: string | undefined) => { setColor(c); closePopup(); run(props.command, c); focusEditor() }
   const enabled = useCommandEnabled(props.command, color)
-  return <RSplit icon={props.icon} label={props.label} indicator={color ?? null} disabled={props.disabled ?? !enabled}
+  return <RSplit icon={props.icon} label={props.label} indicator={color ?? null} disabled={props.disabled ?? !enabled} runs={{ command: props.command, arg: color }}
     onClick={() => run(props.command, color)} popup={() => <ColorPalette noneLabel={props.noneLabel} palette={props.palette} onPick={pick} />} />
 }
 

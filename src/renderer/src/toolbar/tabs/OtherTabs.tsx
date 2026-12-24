@@ -4,7 +4,7 @@ import {
   Palette, Droplet, Stamp, Rows3, PanelsTopLeft, RectangleVertical, FileText, Columns2, FileX2, IndentIncrease, IndentDecrease, ArrowUpToLine, ArrowDownToLine,
   WrapText, TableOfContents, RefreshCw, FileSignature, NotebookPen, ChevronsDown, Captions, Braces, MessageSquarePlus, MessageSquareX,
   ChevronLeft, ChevronRight, MessagesSquare, MessageSquareCheck, FilePenLine, Eye, PanelRight, Check, X, BookOpen, Monitor, FileType,
-  ZoomIn, Percent, File, MoveHorizontal, ListOrdered, BringToFront, SquareSplitVertical, AlignVerticalSpaceAround, Link2
+  ZoomIn, Percent, File, MoveHorizontal, ListOrdered, BringToFront, SquareSplitVertical, AlignVerticalSpaceAround, Link2, ListTree
 } from 'lucide-react'
 import * as core from '@core/commands'
 import { docAttrs } from '@core/model/document'
@@ -27,6 +27,7 @@ import { markupSupported } from '@renderer/commands/actions/review'
 import { splitViewAvailable } from '@renderer/util/editorBridge'
 import { fontStack } from '@core/model/styles'
 import { ProtectGroup } from './ProtectGroup'
+import { MoreViewsGroup, WindowGroup } from './OutliningTab'
 
 function useUnit() { return useSettings(s => s.unit) }
 
@@ -185,7 +186,9 @@ export function ViewTab(): JSX.Element {
       <RButton icon={BookOpen} label="Read Mode" command="view.readMode" large />
       <RButton icon={FileType} label="Print Layout" command="view.printLayout" large />
       <RButton icon={Monitor} label="Web Layout" command="view.webLayout" large />
+      <RButton icon={ListTree} label="Outline" command="view.outline" large />
     </RGroup>
+    <MoreViewsGroup />
     <RGroup label="Show" icon={Eye} priority={-1}>
       <RStack>
         <RCheck label="Ruler" command="view.toggleRuler" />
@@ -193,9 +196,7 @@ export function ViewTab(): JSX.Element {
         <RCheck label="Formatting Marks" command="view.toggleFormattingMarks" />
       </RStack>
     </RGroup>
-    {splitViewAvailable() && <RGroup label="Window" icon={SquareSplitVertical}>
-      <RButton icon={SquareSplitVertical} label="Split" command="view.split" large />
-    </RGroup>}
+    <WindowGroup>{splitViewAvailable() && <RButton icon={SquareSplitVertical} label="Split" command="view.split" large />}</WindowGroup>
     <RGroup label="Zoom" icon={ZoomIn} compact>
       <RButton icon={ZoomIn} label="Zoom" command="view.zoom" large />
       <RButton icon={Percent} label="100%" command="view.zoomReset" large />

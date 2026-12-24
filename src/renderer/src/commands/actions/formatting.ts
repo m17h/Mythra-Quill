@@ -68,7 +68,7 @@ export function formattingCommands(): CommandDef[] {
     docCmd('format.caps', 'All Caps', () => core.toggleFormat('caps'), { shortcut: 'Mod+Shift+A', checked: active('caps') }),
     docCmd('format.smallCaps', 'Small Caps', () => core.toggleFormat('small_caps'), { shortcut: 'Mod+Shift+K', checked: active('small_caps') }),
     docCmd('format.hidden', 'Hidden', () => core.toggleFormat('hidden'), { checked: active('hidden') }),
-    docCmd('format.clear', 'Clear All Formatting', () => core.clearFormatting(true), { shortcut: 'Mod+Space' }),
+    docCmd('format.clear', 'Clear All Formatting', () => core.clearFormatting(true)),
     docCmd('format.clearCharacter', 'Clear Character Formatting', () => core.clearFormatting(false)),
     docCmd('format.fontFamily', 'Font', arg => core.setFormat('font_family', { name: String(arg ?? '') }), { enabled: arg => !readOnly() && typeof arg === 'string' && arg.trim().length > 0 }),
     docCmd('format.fontSize', 'Font Size', arg => core.setFormat('font_size', { size: Number(arg) }), { enabled: arg => !readOnly() && Number(arg) >= 1 && Number(arg) <= 1638 }),

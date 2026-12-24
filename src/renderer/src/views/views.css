@@ -1,0 +1,84 @@
+/* Views: outline, focus mode, multiple pages, reading options, dark page. Nothing here affects printing or files. */
+
+/* ---------- outline ---------- */
+.q-ol-hidden { display: none !important; }
+html[data-outline] .mode-web .q-editor { padding: 8px 0 80px; }
+html[data-outline] .mode-web section.q-section { padding: 0 32px 0 24px; }
+html[data-outline] .mode-web section.q-section > * { padding-left: 3.4em !important; text-indent: 0 !important; margin-top: 0 !important; margin-bottom: 0 !important; padding-top: 2px !important; padding-bottom: 2px !important; text-align: left !important; }
+html[data-outline] .mode-web .q-editor .q-ol { position: relative; cursor: text; }
+html[data-outline] .mode-web .q-editor .q-ol::before { content: "−"; position: absolute; left: calc(var(--ol, 0) * 1.6em); top: 50%; transform: translateY(-50%); width: 15px; height: 15px; box-sizing: border-box; border: 1px solid #8a8886; border-radius: 3px; background: #fff; color: #444; font: 600 12px/13px Arial, sans-serif; text-align: center; letter-spacing: 0; text-decoration: none; cursor: move; }
+html[data-outline] .mode-web .q-editor .q-ol-more::before { content: "+"; background: #eef3fb; border-color: #185abd; color: #185abd; }
+html[data-outline] .mode-web .q-editor .q-ol-folded::before { background: #185abd; color: #fff; }
+html[data-outline] .mode-web .q-editor .q-ol-folded { text-decoration: underline; text-decoration-color: #a6a6a6; text-underline-offset: 4px; }
+html[data-outline] .mode-web .q-editor .q-ol-1 { --ol: 0; padding-left: 26px !important; }
+html[data-outline] .mode-web .q-editor .q-ol-2 { --ol: 1; padding-left: calc(1.6em + 26px) !important; }
+html[data-outline] .mode-web .q-editor .q-ol-3 { --ol: 2; padding-left: calc(3.2em + 26px) !important; }
+html[data-outline] .mode-web .q-editor .q-ol-4 { --ol: 3; padding-left: calc(4.8em + 26px) !important; }
+html[data-outline] .mode-web .q-editor .q-ol-5 { --ol: 4; padding-left: calc(6.4em + 26px) !important; }
+html[data-outline] .mode-web .q-editor .q-ol-6 { --ol: 5; padding-left: calc(8em + 26px) !important; }
+html[data-outline] .mode-web .q-editor .q-ol-7 { --ol: 6; padding-left: calc(9.6em + 26px) !important; }
+html[data-outline] .mode-web .q-editor .q-ol-8 { --ol: 7; padding-left: calc(11.2em + 26px) !important; }
+html[data-outline] .mode-web .q-editor .q-ol-9 { --ol: 8; padding-left: calc(12.8em + 26px) !important; }
+html[data-outline-first-line] .mode-web section.q-section > .q-p:not(.q-ol) { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; max-height: 1.7em; }
+html[data-outline-plain] .mode-web section.q-section > .q-p, html[data-outline-plain] .mode-web section.q-section > .q-p * { font-family: var(--ui-font) !important; font-size: 11pt !important; font-weight: 400 !important; font-style: normal !important; color: #000 !important; line-height: 1.4 !important; }
+.q-ol-drop { position: fixed; height: 2px; margin-top: -1px; background: var(--accent); z-index: 700; pointer-events: none; }
+.q-ol-drop::before { content: ""; position: absolute; left: -4px; top: -3px; border: 4px solid transparent; border-left-color: var(--accent); }
+
+/* ---------- focus mode ---------- */
+html[data-focus-mode] :is(.titlebar, .ribbon, .statusbar, .nav-pane, .right-pane, .pane-resizer, .dock-resizer, .claude-dock, .q-ruler-row, .q-ruler, .comment-balloons, .reading-bar) { display: none !important; }
+html[data-focus-mode] { --canvas: #d9d7d2; }
+html[data-focus-mode][data-theme='dark'] { --canvas: #181818; }
+html[data-focus-mode] .mode-print section.q-section { box-shadow: none; }
+.focus-exit { position: fixed; top: 0; left: 0; right: 0; height: 44px; z-index: 600; display: flex; justify-content: center; opacity: 0; transition: opacity 0.18s; animation: focus-hint 3.2s ease-out; }
+/* Shown for a moment on the way in, then only when the pointer reaches the top. */
+@keyframes focus-hint { 0%, 75% { opacity: 1; } 100% { opacity: 0; } }
+.focus-exit:hover, .focus-exit:focus-within { opacity: 1; }
+.focus-exit button { align-self: flex-start; margin-top: 8px; display: inline-flex; align-items: center; gap: 8px; padding: 6px 12px; border: 1px solid var(--border); border-radius: 999px; background: var(--surface); color: var(--text); box-shadow: var(--shadow); font: 12.5px var(--ui-font); }
+.focus-exit kbd { font: 11px var(--ui-font); color: var(--text-muted); }
+
+/* ---------- pages ---------- */
+.workspace { position: relative; }
+.pages-view { position: absolute; inset: 0; z-index: 60; display: flex; flex-direction: column; background: var(--canvas); }
+.pages-bar { display: flex; align-items: center; gap: 10px; padding: 5px 12px; background: var(--surface); border-bottom: 1px solid var(--border); font-size: 12.5px; flex: none; }
+.pages-grid { flex: 1; overflow: auto; display: grid; justify-content: center; align-content: start; justify-items: center; outline: none; }
+.pages-grid:focus-visible { outline: none; }
+.page-tile { display: inline-flex; flex-direction: column; align-items: center; gap: 6px; padding: 0; border: 0; background: none; color: var(--text-muted); font: 11.5px var(--ui-font); cursor: pointer; }
+.page-tile-paper { background: #fff; box-shadow: var(--page-shadow); overflow: hidden; position: relative; }
+.page-tile:hover .page-tile-paper { outline: 2px solid var(--pressed-border); outline-offset: 2px; }
+.page-tile.active .page-tile-paper { outline: 3px solid var(--accent); outline-offset: 2px; }
+.page-tile.active .page-tile-number { color: var(--text); font-weight: 600; }
+.page-clone { overflow: hidden; position: absolute; inset: 0; text-align: left; pointer-events: none; }
+.page-clone-canvas.q-canvas { padding: 0; margin: 0; overflow: hidden; }
+.page-clone section.q-section { box-shadow: none !important; }
+
+/* ---------- read mode ---------- */
+.reading-bar { display: flex; flex-wrap: wrap; align-items: center; justify-content: center; gap: 6px 20px; padding: 6px 12px; background: var(--surface); border-bottom: 1px solid var(--border); font-size: 12px; flex: none; }
+.reading-group { display: inline-flex; align-items: center; gap: 2px; }
+.reading-group > span { color: var(--text-muted); margin-right: 5px; }
+.reading-group button { height: 24px; min-width: 26px; padding: 0 7px; border: 1px solid transparent; border-radius: 4px; background: none; color: var(--text); font: 12px var(--ui-font); }
+.reading-group button:hover { background: var(--hover); }
+.reading-group button.active { background: var(--pressed); border-color: var(--pressed-border); }
+.reading-swatch { display: block; width: 15px; height: 15px; border-radius: 50%; border: 1px solid var(--border-strong); }
+html[data-read-width='narrow'] .q-canvas.mode-read .q-editor { max-width: 520px; }
+html[data-read-width='wide'] .q-canvas.mode-read .q-editor { max-width: 1080px; }
+html[data-read-color='sepia'] .q-canvas.mode-read .q-editor { background: #f4ecd8; }
+html[data-read-color='sepia'] .editor-scroll.mode-read { background: #e9dfc6; }
+html[data-read-color='dark'] .editor-scroll.mode-read { background: #171717; }
+html[data-read-spacing='wide'] .q-canvas.mode-read .q-p { letter-spacing: 0.03em; word-spacing: 0.08em; line-height: 1.8 !important; }
+html[data-read-spacing='veryWide'] .q-canvas.mode-read .q-p { letter-spacing: 0.06em; word-spacing: 0.16em; line-height: 2.2 !important; }
+
+/* ---------- dark page (screen only; the document's colours are not touched) ---------- */
+@media screen {
+  html:not(.q-printing)[data-theme='dark'][data-dark-page] .mode-print section.q-section,
+  html:not(.q-printing)[data-theme='dark'][data-dark-page] .q-canvas.mode-web > .q-editor,
+  html:not(.q-printing)[data-theme='dark'][data-dark-page] .q-hf-overlay,
+  html:not(.q-printing)[data-read-color='dark'] .q-canvas.mode-read > .q-editor { filter: invert(0.88) hue-rotate(180deg); }
+  /* Pictures keep their colours: turned back inside the inverted page. */
+  html:not(.q-printing)[data-theme='dark'][data-dark-page] :is(.mode-print, .mode-web) :is(.q-image img, .q-chart),
+  html:not(.q-printing)[data-read-color='dark'] .q-canvas.mode-read :is(.q-image img, .q-chart) { filter: invert(1) hue-rotate(180deg); }
+  /* The gap between pages has to come out as the dark canvas. */
+  html:not(.q-printing)[data-theme='dark'][data-dark-page] .mode-print .q-gap { background: #efefef; }
+  html:not(.q-printing)[data-theme='dark'][data-dark-page][data-focus-mode] .mode-print .q-gap { background: #fff; }
+  html:not(.q-printing)[data-theme='dark'][data-dark-page] .page-tile-paper { background: #202020; }
+}
+html.q-printing :is(.reading-bar, .pages-view, .focus-exit) { display: none !important; }
