@@ -12,6 +12,7 @@ import { importMarkdown } from '../io/markdown'
 import { isToolName, toolRegistry, isReadTool, type ToolName, type TextAnchor } from './schemas'
 import { boundedResult, resolveAnchor, validateNode } from './addressing'
 import { assertAttrs, contentNode, formatMark, styleId } from './definitions'
+import { readDesign, readGraphics, runDesign, runGraphics, type IconLibrary } from './visual'
 
 export interface ToolContext {
   getState(): EditorState
@@ -20,6 +21,8 @@ export interface ToolContext {
   dirty?: boolean
   filePath?: string | null
   fileName?: string
+  /** Icon outlines for the graphics tool; load them (see needsIcons) before calling executeTool. */
+  icons?: IconLibrary
   layout?: { pageCount: number; pageOfPos(pos: number): number | null; displayPageOfPos?(pos: number): string | null }
 }
 export type ToolResult = Record<string, unknown>
@@ -64,7 +67,7 @@ function blockSummary(node: PMNode, opts: { formatting: boolean; textOffset: num
     const inline: ToolResult[] = []
     node.forEach((n, offset) => {
       if (n.isText) { if (opts.formatting && offset + n.nodeSize > opts.textOffset && offset < opts.textOffset + opts.textLimit) inline.push({ type: 'text', start: offset, end: offset + n.nodeSize, text: n.text!.slice(Math.max(0, opts.textOffset - offset), Math.max(0, opts.textOffset + opts.textLimit - offset)), marks: n.marks.map(m => ({ type: m.type.name, attrs: m.attrs })) }) }
-      else inline.push({ type: n.type.name, start: offset, end: offset + n.nodeSize, attrs: n.type.name === 'image' ? { ...n.attrs, src: undefined, dataCharacters: String(n.attrs.src).length } : n.attrs })
+      else inline.push({ type: n.type.name, start: offset, end: offset + n.nodeSize, attrs: n.type.name === 'image' ? { ...n.attrs, src: undefined, dataCharacters: String(n.attrs.src).length, ...(n.attrs.source?.kind === 'icon' ? { source: { ...n.attrs.source, node: undefined } } : {}) } : n.attrs })
     })
     if (inline.length) base.inline = inline
   } else if (node.type.name === 'table') {
@@ -134,6 +137,8 @@ function read(ctx: ToolContext, name: ToolName, raw: unknown): ToolResult {
       return paginated(matches, a.offset, a.limit)
     }
     case 'manage_styles': { const a = toolRegistry.manage_styles.schema.parse(raw); return paginated(docAttrs(doc).styles.styles, a.offset, a.limit) }
+    case 'document_design': return readDesign(doc)
+    case 'graphics': return readGraphics(doc, raw, ctx.icons)
     case 'page_setup': { const a = toolRegistry.page_setup.schema.parse(raw); return { sections: sections(doc).filter(s => !a.section || s.attrs.id === a.section).map(s => s.attrs) } }
     case 'headers_footers': {
       const a = toolRegistry.headers_footers.schema.parse(raw), all = sections(doc), index = all.findIndex(s => s.attrs.id === a.section)
@@ -339,6 +344,8 @@ function mutate(op: Operation, name: ToolName, raw: unknown): ToolResult {
       }
       return { sorted: true }
     }
+    case 'document_design': return runDesign(op, raw)
+    case 'graphics': return runGraphics(op, raw, op.ctx.icons)
     case 'change_case': { const a = toolRegistry.change_case.schema.parse(raw); op.select(a.target); op.run(commands.changeCase(a.mode)); return { id: a.target.block } }
     case 'set_metadata': { const a = toolRegistry.set_metadata.schema.parse(raw); if (a.metadata) op.run(commands.setMetadata(a.metadata)); if (a.settings) op.run(commands.setSettings(a.settings)); return { updated: true } }
     default: throw new Error(`Not a mutating operation: ${name}`)
@@ -417,5 +424,6 @@ export function executeTool(ctx: ToolContext, name: string, raw: unknown): ToolR
   return boundedResult(result)
 }
 export { toolRegistry, toolNames, isReadTool } from './schemas'
+export { needsIcons, type IconLibrary } from './visual'
 
 

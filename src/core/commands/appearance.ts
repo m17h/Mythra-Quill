@@ -109,12 +109,12 @@ export function wordArtStyles(theme: DocTheme): WordArtStyle[] {
     s('reflection', 'Fill: Accent 6; Reflection', { color: a6, bold: true }, { reflection: true }), s('outlineOnly', 'Fill: Light; Outline: Dark', { color: tintColor(dark2, 0.2), bold: true, outline: dark2 })
   ]
 }
-export function wordArtNode(id: string, text: string, theme: DocTheme, opts: Record<string, unknown> = {}) {
+export function wordArtNode(id: string, text: string, theme: DocTheme, opts: Record<string, unknown> = {}, fontSize?: number) {
   const s = wordArtStyles(theme).find(x => x.id === id); if (!s) throw new Error(`Unknown WordArt style: ${id}. Use ${wordArtStyles(theme).map(x => x.id).join(', ')}.`)
-  const lines = text.split('\n'), size = s.textStyle.size ?? 36, width = Math.min(460, Math.max(96, Math.max(...lines.map(l => l.length)) * size * 0.6 + 28))
-  return schema.nodes.shape.create({ kind: 'textBox', text, fill: 'none', stroke: 'none', strokeWidth: 0, width: Math.round(width), height: Math.round(lines.length * size * 1.25 + 16), textStyle: s.textStyle, effects: Object.keys(s.effects).length ? s.effects : null, ...opts, id: newId('shape') })
+  const lines = text.split('\n'), size = fontSize ?? s.textStyle.size ?? 36, width = Math.min(460, Math.max(96, Math.max(...lines.map(l => l.length)) * size * 0.6 + 28))
+  return schema.nodes.shape.create({ kind: 'textBox', text, fill: 'none', stroke: 'none', strokeWidth: 0, width: Math.round(width), height: Math.round(lines.length * size * 1.25 + 16), textStyle: { ...s.textStyle, size }, effects: Object.keys(s.effects).length ? s.effects : null, ...opts, id: newId('shape') })
 }
-export const insertWordArt = (id: string, text: string): Command => (state, dispatch, view) => { const node = wordArtNode(id, text, themeOf(docAttrs(state.doc).settings)); assertObjectAttrs(node); return insertInline(node)(state, dispatch, view) }
+export const insertWordArt = (id: string, text: string, fontSize?: number): Command => (state, dispatch, view) => { const node = wordArtNode(id, text, themeOf(docAttrs(state.doc).settings), {}, fontSize); assertObjectAttrs(node); return insertInline(node)(state, dispatch, view) }
 /** WordArt look for a shape's existing text (Shape Format > WordArt Styles). */
 export function textStylePatch(attrs: Record<string, unknown>, id: string, theme: DocTheme): Record<string, unknown> {
   const s = wordArtStyles(theme).find(x => x.id === id); if (!s) throw new Error(`Unknown WordArt style: ${id}.`)

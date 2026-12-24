@@ -15,11 +15,11 @@ export function untracked(tr: Transaction, first = 0): Transaction {
 }
 /** Styles that use the heading font when a theme has the same font for headings and body. */
 const HEADING_ROLE = /^(Heading[12]|Title|TOCHeading)$/
-interface Remap { colors: Map<string, string>; font(name: string, heading?: boolean): string; accents: { from: string[]; to: string[] } }
+interface Remap { colors: Map<string, string>; font(name: string, heading?: boolean): string; accents: { from: string[]; to: string[] }; from: DocTheme['colors']; to: DocTheme['colors'] }
 function remapper(from: DocTheme, to: DocTheme): Remap {
   const same = from.fonts.heading === from.fonts.body
   return {
-    colors: themeColorMap(from, to), accents: { from: accentsOf(from), to: accentsOf(to) },
+    colors: themeColorMap(from, to), accents: { from: accentsOf(from), to: accentsOf(to) }, from: from.colors, to: to.colors,
     font: (name, heading) => same ? name === from.fonts.body ? heading ? to.fonts.heading : to.fonts.body : name : name === from.fonts.heading ? to.fonts.heading : name === from.fonts.body ? to.fonts.body : name
   }
 }
@@ -59,8 +59,10 @@ const variants = (set: Record<string, BlockJSON[] | undefined>, m: Remap) => { l
 
 function restyle(sheet: StyleSheet, m: Remap): StyleSheet {
   const run = <T extends { fontFamily?: string } | undefined>(r: T, heading: boolean): T => r?.fontFamily ? { ...r, fontFamily: m.font(r.fontFamily, heading) } : r
+  // Link styles follow the link colours even when another colour of the theme has the same value.
+  const link = (d: StyleSheet['styles'][number], i: number) => { const k = d.id === 'Hyperlink' ? 'hyperlink' : d.id === 'FollowedHyperlink' ? 'followedHyperlink' : null; return k && sheet.styles[i].run?.color?.toLowerCase() === m.from[k].toLowerCase() ? { ...d, run: { ...d.run, color: m.to[k].toLowerCase() } } : d }
   const s = recolor(sheet, m.colors)
-  return { defaults: { ...s.defaults, run: run(s.defaults.run, false) }, styles: s.styles.map(d => d.run?.fontFamily ? { ...d, run: run(d.run, HEADING_ROLE.test(d.id)) } : d) }
+  return { defaults: { ...s.defaults, run: run(s.defaults.run, false) }, styles: s.styles.map(link).map(d => d.run?.fontFamily ? { ...d, run: run(d.run, HEADING_ROLE.test(d.id)) } : d) }
 }
 
 /** Change the document theme. `patch` may replace the whole theme, only its colours, or only its fonts. */

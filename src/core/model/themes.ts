@@ -22,19 +22,20 @@ const colors = (dark2: string, light2: string, accents: string, hyperlink: strin
 }
 const theme = (name: string, heading: string, body: string, c: ThemeColors): DocTheme => ({ name, colors: c, fonts: { heading, body } })
 
-/** Built-in themes. The first one matches the default style sheet (and Word's current default). */
+/** Built-in themes. The first one matches the default style sheet (and Word's current default).
+ *  All twelve colours of a theme differ (links by a hair from an accent), because colours are matched by value. */
 export const THEMES: DocTheme[] = [
   theme('Office', 'Aptos Display', 'Aptos', colors('0e2841', 'e8e8e8', '156082 e97132 196b24 0f9ed5 a02b93 4ea72e', '467886', '96607d')),
   theme('Office Classic', 'Calibri Light', 'Calibri', colors('44546a', 'e7e6e6', '4472c4 ed7d31 a5a5a5 ffc000 5b9bd5 70ad47', '0563c1', '954f72')),
-  theme('Harbor', 'Georgia', 'Calibri', colors('12324a', 'e6eef2', '1f6f8b d9822b 2f9c95 c8553d 6c7f93 7ba05b', '1f6f8b', '6b5b95')),
-  theme('Evergreen', 'Georgia', 'Georgia', colors('1e3a2f', 'eef2ea', '2f6b4f c9a227 8a9a5b b5651d 4f7c8a 7a5c61', '2f6b4f', '7a5c61')),
+  theme('Harbor', 'Georgia', 'Calibri', colors('12324a', 'e6eef2', '1f6f8b d9822b 2f9c95 c8553d 6c7f93 7ba05b', '1f6f8c', '6b5b95')),
+  theme('Evergreen', 'Georgia', 'Georgia', colors('1e3a2f', 'eef2ea', '2f6b4f c9a227 8a9a5b b5651d 4f7c8a 7a5c61', '2f6b50', '7a5c62')),
   theme('Terracotta', 'Palatino Linotype', 'Palatino Linotype', colors('4a2c20', 'f6ede4', 'b5532d 3e6c74 d98e4a 7c8c5a 9a3b3b c7a252', 'a3481f', '7a5548')),
-  theme('Plum', 'Century Gothic', 'Century Gothic', colors('34204a', 'f1ecf5', '6b3fa0 b0418c 3d8da8 e07a5f 7f86c9 5c9e76', '6b3fa0', '8c5a86')),
+  theme('Plum', 'Century Gothic', 'Century Gothic', colors('34204a', 'f1ecf5', '6b3fa0 b0418c 3d8da8 e07a5f 7f86c9 5c9e76', '6b3fa1', '8c5a86')),
   theme('Graphite', 'Arial', 'Arial', colors('2b2f36', 'ecedef', '3f4854 c05746 6e7b8b 4c8577 9aa5b1 d1a054', '2f5d8a', '6b5876')),
   theme('Nordic', 'Segoe UI Semibold', 'Segoe UI', colors('22384f', 'e9eff5', '3b6ea5 e0a458 5fa8d3 c8553d 7fb7a3 62718a', '2f6fb0', '75628f')),
-  theme('Scholar', 'Garamond', 'Garamond', colors('3b1f24', 'f3eee7', '7b2d3a 2e4a62 a67c37 5b7553 8c6a5d 4b4e6d', '2e4a62', '7b5570')),
-  theme('Festival', 'Trebuchet MS', 'Trebuchet MS', colors('1d2d5c', 'f3f1fa', '2d5fd2 e0407b f28f3b 2fa084 8e44ad f2c14e', '2d5fd2', '8e44ad')),
-  theme('Studio', 'Gill Sans MT', 'Gill Sans MT', colors('26343c', 'eef1ee', '0f766e f97354 334e68 e3b23c 7c9885 a4508b', '0f766e', '86608e'))
+  theme('Scholar', 'Garamond', 'Garamond', colors('3b1f24', 'f3eee7', '7b2d3a 2e4a62 a67c37 5b7553 8c6a5d 4b4e6d', '2e4a63', '7b5570')),
+  theme('Festival', 'Trebuchet MS', 'Trebuchet MS', colors('1d2d5c', 'f3f1fa', '2d5fd2 e0407b f28f3b 2fa084 8e44ad f2c14e', '2d5fd3', '8e44ae')),
+  theme('Studio', 'Gill Sans MT', 'Gill Sans MT', colors('26343c', 'eef1ee', '0f766e f97354 334e68 e3b23c 7c9885 a4508b', '0f766f', '86608e'))
 ]
 export const DEFAULT_THEME = THEMES[0]
 /** Font pairs offered in the Theme Fonts menu besides the themes' own. */
