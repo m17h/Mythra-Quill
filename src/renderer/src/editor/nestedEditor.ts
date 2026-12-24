@@ -8,7 +8,8 @@ import { history } from 'prosemirror-history'
 import type { Node as PMNode } from 'prosemirror-model'
 import { schema, type BlockJSON } from '@core/model/schema'
 import { blocksFromJSON } from '@core/model/document'
-import { editingKeymaps, quillInputRules } from './keymap'
+import { editingKeymaps } from './keymap'
+import { autoCorrectPlugin } from './autocorrect'
 import { formattingPlugin } from './formatting'
 import { viewOptionsPlugin } from './options'
 import { createNodeViews, markViews } from './nodeviews'
@@ -31,7 +32,7 @@ export function createNestedEditor(mount: HTMLElement, blocks: BlockJSON[] | nul
     doc,
     plugins: [
       keymap({ Escape: () => { opts.onEscape?.(); return true } }),
-      history(), quillInputRules(), ...editingKeymaps(),
+      history(), autoCorrectPlugin(), ...editingKeymaps(),
       columnResizing({ cellMinWidth: 24, View: QuillTableView }), tableEditing(),
       viewOptionsPlugin({ mode: 'web', hfEditing: false }), formattingPlugin()
     ]

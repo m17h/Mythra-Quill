@@ -77,6 +77,12 @@ Claude tool changes (strict schemas; normal approval rules still apply):
 - New `sort`: `{kind:'paragraphs'|'table',target?,table?,by?,order?,caseSensitive?,ignoreHeaderRow?,keys?,hasHeader?}`.
   Reordering requires renderer approval, including inside `apply_operations`.
 
+- New `proofing`: `{action:'statistics'|'set_language'|'no_proofing',target?,language?,off?,includeNotes?}`. Without a
+  target, `set_language` changes the document's language.
+
+Proofing commands (0.3.0): `proofingAt(state)`, `setProofing({lang?, noProof?}, range?)`, `setDocumentLanguage(tag)`.
+`insertBuildingBlock(block, replace?)` is in `core/proofing/buildingBlocks.ts`.
+
 Live SDK smoke is opt-in only: `QUILL_LIVE_SMOKE=1` enables `src/main/claude/live-smoke.test.ts`.
 Normal `npm run verify` skips it and does not invoke a model. It probes `claude auth status --json`,
 requires an installed signed-in CLI, and performs one read-only overview turn; no credentials are read.

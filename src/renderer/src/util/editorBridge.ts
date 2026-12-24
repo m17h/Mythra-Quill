@@ -46,10 +46,3 @@ const split = (): SplitApi => Object.values(splitModules)[0] ?? {}
 /** View > Split is offered only when the editor provides a second view of the document. */
 export const splitViewAvailable = (): boolean => typeof split().setSplitView === 'function'
 export function setSplitView(on: boolean): void { split().setSplitView?.(on) }
-
-interface SpellingApi { setSpellingRanges?: (ranges: { from: number; to: number }[]) => void }
-const spellingModules = import.meta.glob<SpellingApi>('../editor/spelling.ts', { eager: true })
-const spellingApi = (): SpellingApi => Object.values(spellingModules)[0] ?? {}
-/** Editor-drawn spelling squiggles (used because native ones are unreliable on Windows). */
-export const spellingDecorationsAvailable = (): boolean => typeof spellingApi().setSpellingRanges === 'function'
-export function setSpellingRanges(ranges: { from: number; to: number }[]): void { spellingApi().setSpellingRanges?.(ranges) }

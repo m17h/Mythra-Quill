@@ -133,3 +133,21 @@ Types in `src/core/model/schema.ts`. All additive; old documents load unchanged.
 - **Mark `text_effect`** `{ shadow, outline, glow }`, part of FORMAT_MARKS.
 - **field** types CITATION, XE, MERGEFIELD, FORMULA (raw Word field code stays in `instruction`).
 - **DocSettings**: `bibliography`, `theme`, `protection`, `autoHyphenation`.
+- **Mark `proofing`** `{ lang: string | null, noProof }` = Word `w:lang` / `w:noProof`; `null` follows `settings.language`.
+
+## Writing help (0.3.0)
+Everything runs on this computer; no text leaves it. Preferences: `state/proofSettings.ts` (part of `useSettings`).
+- **AutoCorrect** (`core/proofing/autocorrect.ts` decides, `editor/autocorrect.ts` applies): replaces the old input
+  rules. A correction is its own undo step after the typed character, works with track changes, waits during IME
+  composition, and is part of the main and the header/footer/note editors.
+- **Proofing** (`renderer/src/proofing`): `checker.ts` checks changed paragraphs only, after typing stops, and caches
+  results per immutable node. Hunspell (`spelling/`) does US spelling; Harper (WebAssembly, inline worker) does grammar,
+  style and the spelling of other Englishes. `editor/proofing.ts` holds the underlines and maps them through edits.
+  Text in other languages is left to Chromium's spelling checker (`app:set-spell-languages`).
+- `core/proofing/text.ts` maps between a paragraph's plain text (no tracked deletions, objects as U+FFFC) and
+  document positions. Use `proofText`, `mapRange` and `replaceProofRange` for anything that edits checked text.
+- **Thesaurus** (`renderer/src/thesaurus`): `wordnet.txt.gz`, read in a worker on first use. Rebuild: `build/README.md`.
+- **Quick Parts** (`renderer/src/quickparts`, `core/proofing/buildingBlocks.ts`): IndexedDB `mythra-quill`.
+- **Read Aloud** (`renderer/src/readaloud`): local system voices only; marks words with the CSS Custom Highlight API,
+  so it never dispatches a transaction.
+- Licences of Harper and WordNet ship in `src/renderer/public/licenses`.

@@ -8,6 +8,7 @@ import { useEffect, useState, type JSX } from 'react'
 import { BookOpen, FileType, Monitor, Minus, Plus, SpellCheck2 } from 'lucide-react'
 import type { Node as PMNode } from 'prosemirror-model'
 import { paragraphText } from '@core/model/document'
+import { languageName } from '@core/proofing/languages'
 import { useDoc } from '@renderer/state/doc'
 import { stableDocAttrs } from '@renderer/toolbar/commandState'
 import { useEditorView } from '@renderer/editor/viewState'
@@ -60,8 +61,6 @@ function WordCount(): JSX.Element {
   return <button type="button" className="sb-item" title="Word count — click for details" onClick={() => run('review.wordCount')}>{label}</button>
 }
 
-const LANGS: Record<string, string> = { 'en-US': 'English (United States)', 'en-GB': 'English (United Kingdom)', 'fr-FR': 'French (France)', 'de-DE': 'German (Germany)', 'es-ES': 'Spanish (Spain)' }
-
 export function StatusBar(): JSX.Element {
   const currentPage = useDoc(s => s.layout?.currentPage ?? 1)
   const pageCount = useDoc(s => s.layout?.pageCount ?? 1)
@@ -76,7 +75,7 @@ export function StatusBar(): JSX.Element {
     <button type="button" className="sb-item" title="Page number in document — click to Go To" onClick={() => run('edit.goTo')}>Page {currentPage} of {pageCount}</button>
     <WordCount />
     <button type="button" className="sb-item sb-icon" title="Spelling and grammar check" aria-label="Proofing" onClick={() => run('review.spelling')}><SpellCheck2 size={13} /></button>
-    <span className="sb-item sb-static" title="Language">{LANGS[language] ?? language}</span>
+    <button type="button" className="sb-item" title="Proofing language — click to change" onClick={() => run('review.language')}>{languageName(language)}</button>
     <button type="button" className={`sb-item ${trackChanges ? 'sb-on' : ''}`} title="Track Changes — click to toggle" onClick={() => run('review.trackChanges')}>Track Changes: {trackChanges ? 'On' : 'Off'}</button>
     {painter && <span className="sb-item sb-static">Format Painter</span>}
     <span className="sb-toast" aria-live="polite">{toastMsg ?? ''}</span>

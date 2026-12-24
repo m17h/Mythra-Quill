@@ -8,14 +8,22 @@ import type { MenuItem } from '@renderer/state/ui'
 import { openMenu, useUi } from '@renderer/state/ui'
 import { docState, editorHasFocus } from '@renderer/commands/focus'
 import { isInTable, listChanges } from '@core/commands'
-import { selectedObject } from '@renderer/commands/actions/common'
+import { readOnly, selectedObject, selectRange } from '@renderer/commands/actions/common'
 import { commentAtCursor } from '@renderer/commands/actions/review'
 import { appExtras, type ContextMenuInfo } from '@renderer/util/native'
 import { toast } from '@renderer/state/ui'
 import { useDoc } from '@renderer/state/doc'
 import { exec } from '@renderer/commands/focus'
-import { addToDictionary, ignoreAll, isMisspelled, startSpelling, suggestions as suggestFor, useSpelling } from '@renderer/spelling/client'
-import type { Node as PMNode } from 'prosemirror-model'
+import { addToDictionary, ignoreAll } from '@renderer/spelling/client'
+import { docAttrs } from '@core/model/document'
+import { isEnglish } from '@core/proofing/languages'
+import { issueAt, type PlacedIssue } from '@renderer/editor/proofing'
+import { fixIssues, ignoreOnce, ignoreRule, suggestionsFor } from '@renderer/proofing/checker'
+import type { GrammarSuggestion } from '@renderer/proofing/rules'
+import { lookUp, menuSynonyms } from '@renderer/thesaurus/client'
+import { replaceWord, thesaurusWord, type WordTarget } from '@renderer/thesaurus/target'
+import { suggestionLabel } from '@renderer/panes/EditorPane'
+import { openThesaurus } from '@renderer/panes/ThesaurusPane'
 
 const sep: MenuItem = { separator: true }
 
@@ -30,49 +38,38 @@ export function spellingItems(info: Pick<ContextMenuInfo, 'misspelledWord' | 'su
   ]
 }
 
-/** A misspelling found by the bundled Hunspell engine (used when Electron's spellchecker reports none). */
-export interface HunspellHit { word: string; from: number; to: number; suggestions: string[] }
-export function hunspellItems(hit: HunspellHit | null): MenuItem[] {
+/** What the app itself knows about the word that was clicked: a proofing issue and synonyms. */
+export interface WritingHit { issue?: { item: PlacedIssue; suggestions: GrammarSuggestion[] }; synonyms?: { word: WordTarget; list: string[] } }
+export function issueItems(hit: WritingHit['issue'], readOnly = false): MenuItem[] {
   if (!hit) return []
-  const sugg = hit.suggestions.slice(0, 6)
+  const { issue } = hit.item, spelling = issue.category === 'spelling'
   return [
-    ...(sugg.length ? sugg.map(s => ({ label: s, style: { fontWeight: 600 }, action: () => { exec(core.replaceMatch({ from: hit.from, to: hit.to }, s)) } })) : [{ label: '(No spelling suggestions)', disabled: true }]),
-    { label: 'Ignore All', action: () => ignoreAll(hit.word) },
-    { label: 'Add to Dictionary', action: () => addToDictionary(hit.word) },
+    ...(spelling ? [] : [{ label: issue.message.length > 90 ? `${issue.message.slice(0, 89)}…` : issue.message, heading: true }]),
+    ...(hit.suggestions.length ? hit.suggestions.slice(0, 6).map(s => ({ label: suggestionLabel(s, issue.text), style: { fontWeight: 600 }, disabled: readOnly, action: () => { exec(fixIssues([hit.item], s)) } })) : [{ label: spelling ? '(No spelling suggestions)' : '(No suggestions)', disabled: true }]),
+    { label: 'Ignore Once', action: () => ignoreOnce(issue) },
+    ...(spelling ? [{ label: 'Ignore All', action: () => ignoreAll(issue.text) }, { label: 'Add to Dictionary', action: () => addToDictionary(issue.text) }] : [{ label: 'Ignore This Rule', action: () => ignoreRule(issue.rule) }]),
+    { label: spelling ? 'See More' : 'Explain and See More', action: () => { selectRange(hit.item.from, hit.item.to, false); useUi.getState().set({ rightPane: 'spelling' }) } },
     sep
   ]
 }
-
-/** The word (letters with inner apostrophes/hyphens) around document position `pos`. */
-export function wordAtPos(doc: PMNode, pos: number): { word: string; from: number; to: number } | null {
-  let $p
-  try { $p = doc.resolve(pos) } catch { return null }
-  if (!$p.parent.isTextblock) return null
-  const text = $p.parent.textBetween(0, $p.parent.content.size, undefined, '\ufffc')
-  const isWord = (c: string | undefined) => Boolean(c && /[\p{L}\p{M}'’-]/u.test(c))
-  let a = $p.parentOffset, b = $p.parentOffset
-  while (a > 0 && isWord(text[a - 1])) a--
-  while (b < text.length && isWord(text[b])) b++
-  let word = text.slice(a, b)
-  const lead = word.length - word.replace(/^['’-]+/, '').length
-  word = word.replace(/^['’-]+/, '').replace(/['’-]+$/, '')
-  if (word.length < 2) return null
-  return { word, from: $p.start() + a + lead, to: $p.start() + a + lead + word.length }
+export function synonymItems(hit: WritingHit['synonyms'], readOnly = false): MenuItem[] {
+  if (!hit) return []
+  return [{ label: 'Synonyms', submenu: [...(hit.list.length ? hit.list.map(s => ({ label: s, disabled: readOnly, action: () => { exec(replaceWord(hit.word, s)) } })) : [{ label: '(No synonyms)', disabled: true }]), sep, { label: 'Thesaurus…', action: () => openThesaurus(hit.word.word) }] }]
 }
 
-async function hunspellAt(x: number, y: number): Promise<HunspellHit | null> {
+async function writingAt(x: number, y: number): Promise<WritingHit> {
   const view = useDoc.getState().view
-  if (!view || view.isDestroyed) return null
-  if (useSpelling.getState().status !== 'ready') { void startSpelling(); return null }
-  const p = view.posAtCoords({ left: x, top: y })
-  const w = p ? wordAtPos(view.state.doc, p.pos) : null
-  if (!w || !await isMisspelled(w.word)) return null
-  return { ...w, suggestions: await suggestFor(w.word) }
+  const pos = view && !view.isDestroyed ? view.posAtCoords({ left: x, top: y })?.pos : undefined
+  if (!view || pos === undefined) return {}
+  const item = issueAt(view.state, pos), selection = view.state.selection
+  const word = thesaurusWord(view.state, selection.empty || pos < selection.from || pos > selection.to ? pos : undefined)
+  const [suggestions, list] = await Promise.all([item ? suggestionsFor(item.issue).catch(() => []) : [], word && isEnglish(docAttrs(view.state.doc).settings.language) && !item ? lookUp(word.word).then(e => menuSynonyms(e)).catch(() => null) : null])
+  return { ...(item ? { issue: { item, suggestions } } : {}), ...(word && list ? { synonyms: { word, list } } : {}) }
 }
 
 /** Build the document context menu for the current state. Pure apart from reading `state`. */
-export function editorMenuItems(state: EditorState, info: Pick<ContextMenuInfo, 'misspelledWord' | 'suggestions'> | null = null, hunspell: HunspellHit | null = null): MenuItem[] {
-  const items: MenuItem[] = info?.misspelledWord ? [...spellingItems(info)] : [...hunspellItems(hunspell)]
+export function editorMenuItems(state: EditorState, info: Pick<ContextMenuInfo, 'misspelledWord' | 'suggestions'> | null = null, writing: WritingHit = {}): MenuItem[] {
+  const items: MenuItem[] = info?.misspelledWord ? [...spellingItems(info)] : [...issueItems(writing.issue, readOnly())]
   const obj = selectedObject(state)
   const link = core.formattingAt(state).link
   items.push({ label: 'Cut', command: 'edit.cut' }, { label: 'Copy', command: 'edit.copy' },
@@ -93,6 +90,7 @@ export function editorMenuItems(state: EditorState, info: Pick<ContextMenuInfo, 
       { label: 'Distribute Columns Evenly', command: 'table.distributeCols' },
       { label: 'Table Properties…', command: 'table.properties' }, sep)
   }
+  items.push(...synonymItems(writing.synonyms, readOnly()))
   items.push({ label: 'Font…', command: 'format.font' }, { label: 'Paragraph…', command: 'format.paragraph' })
   if (core.formattingAt(state).numId) items.push({ label: 'Restart at 1', command: 'format.restartNumbering' }, { label: 'Adjust List Indents…', command: 'format.paragraph' })
   items.push(sep)
@@ -115,9 +113,9 @@ let pendingDom: { x: number; y: number; timer: ReturnType<typeof setTimeout> } |
 
 function show(x: number, y: number, info: ContextMenuInfo | null): void {
   if (info?.misspelledWord) { openMenu(x, y, editorMenuItems(docState(), info)); return }
-  // Electron found nothing (its Windows dictionary is often missing): ask the bundled engine, briefly.
-  const timeout = new Promise<null>(resolve => setTimeout(() => resolve(null), 250))
-  void Promise.race([hunspellAt(x, y).catch(() => null), timeout]).then(hit => openMenu(x, y, editorMenuItems(docState(), info, hit)))
+  // Suggestions and synonyms come from workers; the menu does not wait long for them.
+  const timeout = new Promise<WritingHit>(resolve => setTimeout(() => resolve({}), 400))
+  void Promise.race([writingAt(x, y).catch(() => ({})), timeout]).then(hit => openMenu(x, y, editorMenuItems(docState(), info, hit)))
 }
 
 /** Install the document context-menu handlers. Returns an uninstall function. */

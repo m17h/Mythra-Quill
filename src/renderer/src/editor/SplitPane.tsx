@@ -7,6 +7,7 @@ import { useEffect, useRef, type JSX } from 'react'
 import { EditorView } from 'prosemirror-view'
 import { useDoc } from '@renderer/state/doc'
 import { useEditorView } from './viewState'
+import { nativeSpelling } from './proofing'
 import { createNodeViews, markViews } from './nodeviews'
 
 export function SplitPane({ zoom }: { zoom: number }): JSX.Element {
@@ -23,7 +24,7 @@ export function SplitPane({ zoom }: { zoom: number }): JSX.Element {
       nodeViews: createNodeViews(),
       markViews,
       editable: () => vs().mode !== 'read' && !vs().headerFooter,
-      attributes: { class: 'q-editor', spellcheck: 'true', role: 'textbox', 'aria-multiline': 'true', 'aria-label': 'Document (split view)', 'data-secondary': 'true' },
+      attributes: state => ({ class: 'q-editor', spellcheck: nativeSpelling(state), role: 'textbox', 'aria-multiline': 'true', 'aria-label': 'Document (split view)', 'data-secondary': 'true' }),
       scrollThreshold: 40,
       scrollMargin: { top: 60, bottom: 60, left: 20, right: 20 }
     })

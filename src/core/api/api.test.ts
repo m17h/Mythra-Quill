@@ -187,6 +187,18 @@ describe('document features through tools', () => {
     call('edit_block', { block: id, text: 'Rewritten' }); expect(first()).toBe(id); expect(state().doc.firstChild!.firstChild!.attrs.align).toBe('center')
     call('manage_styles', { action: 'delete', id: 'Custom' }); expect(state().doc.firstChild!.firstChild!.attrs.styleId).toBe('Normal')
   })
+  it('sets the proofing language, turns checks off and reads statistics', () => {
+    const { call, first, state } = setup('Bonjour tout le monde. Hello there.'), block = first()
+    const marks = () => { const out: unknown[] = []; state().doc.descendants(n => { const m = n.marks.find(m => m.type.name === 'proofing'); if (m) out.push([n.text, m.attrs.lang, m.attrs.noProof]) }); return out }
+    call('proofing', { action: 'set_language', language: 'fr-FR', target: { block, find: 'Bonjour tout le monde.' } })
+    call('proofing', { action: 'no_proofing', target: { block, find: 'there' } })
+    expect(marks()).toEqual([['Bonjour tout le monde.', 'fr-FR', false], ['there', null, true]])
+    call('undo'); expect(marks()).toHaveLength(1)
+    call('proofing', { action: 'set_language', language: 'fr-FR' }); expect(marks()).toEqual([]); expect(state().doc.attrs.settings.language).toBe('fr-FR')
+    expect(call('proofing', { action: 'statistics' })).toMatchObject({ language: 'fr-FR', words: 6, sentences: 2, readingEase: null })
+    expect(() => call('proofing', { action: 'set_language', language: '<x>' })).toThrow()
+    expect(() => call('proofing', { action: 'no_proofing' })).toThrow('target required')
+  })
   it('roundtrips comments, threaded replies, notes and native objects', () => {
     const { call, first } = setup('Hello world'), target = { block: first(), find: 'Hello' }
     const comment = call('comments', { action: 'add', target, text: 'Review' }).id

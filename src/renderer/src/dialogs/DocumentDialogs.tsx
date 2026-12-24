@@ -2,13 +2,15 @@
 import { useEffect, useMemo, useState, type JSX } from 'react'
 import * as core from '@core/commands'
 import { docAttrs, documentStats } from '@core/model/document'
+import { isEnglish } from '@core/proofing/languages'
+import { formatDuration, textStatistics } from '@core/proofing/readability'
 import { PAPER_SIZES, paperSizeFor, type PaperSize } from '@core/model/units'
 import type { ColumnsDef, LineNumbering, SectionAttrs, Watermark } from '@core/model/schema'
 import { docState, exec } from '@renderer/commands/focus'
 import { useDoc, documentTitle } from '@renderer/state/doc'
 import { useEditorView } from '@renderer/editor/viewState'
 import { applyTheme, initialsOf, useSettings, type Theme } from '@renderer/state/settings'
-import { toast } from '@renderer/state/ui'
+import { toast, useUi } from '@renderer/state/ui'
 import { parseZoom, type Unit } from '@renderer/util/units'
 import { fitZoom } from '@renderer/commands/actions/view'
 import { useFonts } from '@renderer/toolbar/fonts'
@@ -172,19 +174,26 @@ export function WordCountDialog(): JSX.Element {
   const state = docState()
   const [notes, setNotes] = useState(true)
   const sel = !state.selection.empty
-  const stats = documentStats(sel ? state.doc.cut(state.selection.from, state.selection.to) : state.doc)
-  const noteWords = notes && !sel ? core.listNotes(state.doc).reduce((n, x) => n + (x.text.match(/[^\s—–]+/g) ?? []).length, 0) : 0
+  const english = isEnglish(docAttrs(state.doc).settings.language)
+  const stats = useMemo(() => textStatistics(sel ? state.doc.cut(state.selection.from, state.selection.to) : state.doc, { includeNotes: notes, includeTextBoxes: notes, english }), [notes])
   const layout = useDoc.getState().layout
-  return <Modal title="Word Count" width={320}>
+  const row = (label: string, value: string, title?: string) => <tr title={title}><td>{label}</td><td className="num">{value}</td></tr>
+  return <Modal title="Word Count" width={360}>
     <div className="muted small">{sel ? 'Statistics for the selection:' : 'Statistics:'}</div>
     <table className="dlg-table"><tbody>
-      {!sel && <tr><td>Pages</td><td className="num">{(layout?.pageCount ?? 1).toLocaleString()}</td></tr>}
-      <tr><td>Words</td><td className="num">{(stats.words + noteWords).toLocaleString()}</td></tr>
-      <tr><td>Characters (no spaces)</td><td className="num">{stats.charactersNoSpaces.toLocaleString()}</td></tr>
-      <tr><td>Characters (with spaces)</td><td className="num">{stats.characters.toLocaleString()}</td></tr>
-      <tr><td>Paragraphs</td><td className="num">{stats.paragraphs.toLocaleString()}</td></tr>
+      {!sel && row('Pages', (layout?.pageCount ?? 1).toLocaleString())}
+      {row('Words', stats.words.toLocaleString())}
+      {row('Characters (no spaces)', stats.charactersNoSpaces.toLocaleString())}
+      {row('Characters (with spaces)', stats.characters.toLocaleString())}
+      {row('Paragraphs', stats.paragraphs.toLocaleString())}
+      {row('Sentences', stats.sentences.toLocaleString())}
+      {row('Words per sentence', stats.wordsPerSentence.toLocaleString())}
+      {row('Reading time', formatDuration(stats.readingMinutes), '238 words a minute')}
+      {row('Speaking time', formatDuration(stats.speakingMinutes), '140 words a minute')}
+      {stats.readingEase !== null && row('Flesch Reading Ease', stats.readingEase.toLocaleString(), 'Out of 100. Higher is easier; 60 to 70 suits most readers.')}
+      {stats.gradeLevel !== null && row('Flesch-Kincaid Grade Level', stats.gradeLevel.toLocaleString(), 'US school grade needed to understand the text.')}
     </tbody></table>
-    {!sel && <label className="check"><input type="checkbox" checked={notes} onChange={e => setNotes(e.target.checked)} />Include textboxes, footnotes and endnotes</label>}
+    <label className="check"><input type="checkbox" checked={notes} onChange={e => setNotes(e.target.checked)} />Include text boxes, footnotes and endnotes</label>
   </Modal>
 }
 
@@ -202,6 +211,9 @@ export function SettingsForm({ onChange }: { onChange?: () => void }): JSX.Eleme
     <fieldset className="box"><legend>Appearance</legend>
       <Field label="Office theme:"><select value={s.theme} onChange={e => update({ theme: e.target.value as Theme })}><option value="light">Light</option><option value="dark">Dark</option><option value="system">Use system setting</option></select></Field>
       <Field label="Show measurements in units of:"><select value={s.unit} onChange={e => update({ unit: e.target.value as Unit as 'in' })}><option value="in">Inches</option><option value="cm">Centimeters</option><option value="mm">Millimeters</option><option value="pt">Points</option></select></Field>
+    </fieldset>
+    <fieldset className="box"><legend>Writing</legend>
+      <Field label="Corrections, spelling, grammar and style:"><button type="button" className="btn" onClick={() => { onChange?.(); useUi.getState().set({ backstage: null }); useUi.getState().openDialog({ type: 'autoCorrect' }) }}>AutoCorrect and Proofing…</button></Field>
     </fieldset>
     <UpdatesBox />
   </div>

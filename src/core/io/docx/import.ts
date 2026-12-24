@@ -8,6 +8,7 @@ import { orderedLevels, type NumberingDef, type LevelDef } from '../../model/num
 import { parse, all, child, kids, val, txt, on, pathTo, type X } from './xml'
 import { readGeometry } from './drawing'
 import { readChart, hydrateChartCaches } from './charts'
+import { readProofing, settleLanguage } from './proofing'
 import { ommlToLatex } from './math'
 import { readRevision, readPara, readRun, readStyles, readBorders, styleId, type Props } from './properties'
 const node = (name: string, attrs: Props = {}, content: PMNode[] = [], marks: Mark[] = []) => schema.nodes[name].create(attrs, content, marks)
@@ -26,6 +27,7 @@ function marksFor(x?: X): Mark[] {
   if ((p.strike === false || p.doubleStrike === false) && !p.strike && !p.doubleStrike) off.push('strike')
   if (p.vertAlign === 'baseline') off.push('vert_align')
   if (off.length) add('run_off', { props: off })
+  m.push(...readProofing(x))
   const change = child(x, 'rPrChange')
   if (change) add('format_change', { ...readRevision(change), before: marksFor(child(change, 'rPr')).filter(m => m.type.name !== 'format_change').map(m => m.toJSON()) })
   return m
@@ -79,6 +81,7 @@ export async function importDocx(bytes: Uint8Array): Promise<PMNode> {
   attrs.styles = readStyles(all(parts.get(partFor('styles')), 'styles')[0])
   const language = child(child(child(all(parts.get(partFor('styles')), 'styles')[0], 'docDefaults'), 'rPrDefault'), 'rPr')?.children.find(c => c.name === 'lang')?.attrs.val
   if (language) attrs.settings.language = language
+  attrs.settings.language = settleLanguage(root, [...parts].filter(([name]) => name !== partFor('styles')).map(([, tree]) => tree), attrs.settings.language)
   const numbering = all(parts.get(partFor('numbering')), 'numbering')[0]
   const level = (x: X, base?: LevelDef): LevelDef => { const p = readPara(child(x, 'pPr')); return { ...(base ?? orderedLevels()[Number(x.attrs.ilvl) || 0]), format: (val(x, 'numFmt') ?? base?.format ?? 'decimal') as LevelDef['format'], text: val(x, 'lvlText') ?? base?.text ?? '%1.', start: Number(val(x, 'start') ?? base?.start ?? 1), indent: p.indentLeft ?? base?.indent ?? 36, hanging: -(p.indentFirstLine ?? -(base?.hanging ?? 18)), align: (val(x, 'lvlJc') ?? base?.align ?? 'left') as LevelDef['align'], suffix: (val(x, 'suff') ?? base?.suffix ?? 'tab') as LevelDef['suffix'], ...(readRun(child(x, 'rPr')).fontFamily ? { font: readRun(child(x, 'rPr')).fontFamily } : {}) } }
   const abstracts = new Map(kids(numbering, 'abstractNum').map(a => { const levels = orderedLevels(); for (const l of kids(a, 'lvl')) levels[Number(l.attrs.ilvl) || 0] = level(l); return [a.attrs.abstractNumId, levels] }))

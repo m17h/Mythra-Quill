@@ -1,4 +1,4 @@
-/** Right task panes: Comments, Styles, Reviewing (tracked changes) and Spelling. */
+/** Right task panes: Comments, Styles, Reviewing (tracked changes), Editor and Thesaurus. */
 import { useEffect, useMemo, useRef, useState, type JSX } from 'react'
 import { Check, MessageSquarePlus, MoreHorizontal, Pencil, Reply, RotateCcw, Trash2, X } from 'lucide-react'
 import type { Node as PMNode } from 'prosemirror-model'
@@ -19,9 +19,10 @@ import { stylePreviewCss } from '@renderer/toolbar/galleries'
 import { Field } from '@renderer/dialogs/Modal'
 import { commentThreads, threadAt } from './commentThreads'
 import { stableDocAttrs, useCommandEnabled, useFormatting } from '@renderer/toolbar/commandState'
-import { addToDictionary, ignoreAll, misspelled, startSpelling, suggestions as suggestFor, useSpelling } from '@renderer/spelling/client'
+import { EditorPane } from './EditorPane'
+import { ThesaurusPane } from './ThesaurusPane'
 
-const TITLES: Record<Exclude<RightPane, null>, string> = { comments: 'Comments', styles: 'Styles', reviewing: 'Revisions', spelling: 'Editor — Spelling' }
+const TITLES: Record<Exclude<RightPane, null>, string> = { comments: 'Comments', styles: 'Styles', reviewing: 'Revisions', spelling: 'Editor', thesaurus: 'Thesaurus' }
 
 export function RightPaneHost(): JSX.Element | null {
   const pane = useUi(s => s.rightPane)
@@ -38,7 +39,8 @@ export function RightPaneHost(): JSX.Element | null {
       {pane === 'comments' && <CommentsPane />}
       {pane === 'styles' && <StylesPane />}
       {pane === 'reviewing' && <ReviewingPane />}
-      {pane === 'spelling' && <SpellingPane />}
+      {pane === 'spelling' && <EditorPane />}
+      {pane === 'thesaurus' && <ThesaurusPane />}
     </aside>
   </>
 }
@@ -216,118 +218,5 @@ export function ReviewingPane(): JSX.Element {
     {threads.map(t => <div key={t.def.id} className="review-item comment" role="button" tabIndex={0} onClick={() => selectRange(t.from, t.to, false)}>
       <div className="review-head"><strong>{t.def.author}</strong> <span className="muted">Commented</span></div><div className="review-text">{t.def.text}</div>
     </div>)}
-  </div>
-}
-
-// ---------------------------------------------------------------------------
-// Spelling (F7) — bundled Hunspell engine (spelling/client.ts).
-// ---------------------------------------------------------------------------
-export interface WordHit { word: string; from: number; to: number }
-/** Words in a document after `from` (letters with inner apostrophes/hyphens), in order. */
-export function wordsFrom(doc: PMNode, from = 0, limit = 20000): WordHit[] {
-  const out: WordHit[] = []
-  const re = /\p{L}[\p{L}\p{M}'’]*/gu
-  doc.descendants((node, pos) => {
-    if (out.length >= limit) return false
-    if (!node.isText) return true
-    if (node.marks.some(m => m.type.name === 'deletion' || m.type.name === 'link')) return false
-    if (pos + node.nodeSize <= from) return false
-    for (const m of node.text!.matchAll(re)) {
-      const start = pos + m.index!
-      if (start < from) continue
-      const w = m[0].replace(/['’]+$/, '')
-      if (w.length > 1 && !/\d/.test(w)) out.push({ word: w, from: start, to: start + w.length })
-    }
-    return false
-  })
-  return out
-}
-/** Electron reports every word as correct when no dictionary is loaded; probe with nonsense. */
-export function spellcheckerWorks(spell: { isMisspelled(word: string): boolean }): boolean {
-  try { return spell.isMisspelled('qzxjvwq') || spell.isMisspelled('xqzvjwpk') } catch { return false }
-}
-
-/** First misspelled word at or after `from` (checked in batches through the Hunspell worker). */
-export async function nextMisspelling(doc: PMNode, from: number, check: (words: string[]) => Promise<Set<string>>, skip: (w: WordHit) => boolean = () => false, batch = 1500): Promise<WordHit | null> {
-  const words = wordsFrom(doc, from).filter(w => !skip(w))
-  for (let k = 0; k < words.length; k += batch) {
-    const chunk = words.slice(k, k + batch)
-    const bad = await check(chunk.map(w => w.word))
-    const hit = chunk.find(w => bad.has(w.word))
-    if (hit) return hit
-  }
-  return null
-}
-
-/**
- * Editor pane, Spelling (F7). Uses the bundled Hunspell engine (spelling/) in a Web Worker — Electron's
- * native spellchecker is unreliable on Windows (it reported every word correct), but native underlines
- * and the right-click menu keep working alongside.
- */
-export function SpellingPane(): JSX.Element {
-  const status = useSpelling(s => s.status)
-  const message = useSpelling(s => s.message)
-  const [hit, setHit] = useState<WordHit | null>(null)
-  const [suggestions, setSuggestions] = useState<string[]>([])
-  const [choice, setChoice] = useState('')
-  const [done, setDone] = useState(false)
-  const [busy, setBusy] = useState(false)
-  const onceRef = useRef(new Set<string>())
-  const token = useRef(0)
-  const findNext = async (from = docState().selection.from, wrapped = false): Promise<void> => {
-    const t = ++token.current
-    setBusy(true)
-    try {
-      const skip = (w: WordHit) => onceRef.current.has(`${w.word}@${w.from}`)
-      const next = await nextMisspelling(docState().doc, from, misspelled, skip)
-      if (t !== token.current) return
-      if (next) {
-        setHit(next); setDone(false); setSuggestions([]); setChoice('')
-        selectRange(next.from, next.to, false)
-        const s = await suggestFor(next.word)
-        if (t !== token.current) return
-        setSuggestions(s); setChoice(s[0] ?? '')
-        return
-      }
-      if (!wrapped && from > 0) { setBusy(false); return findNext(0, true) }
-      setHit(null); setSuggestions([]); setDone(true)
-    } finally { if (t === token.current) setBusy(false) }
-  }
-  useEffect(() => { void startSpelling().then(ok => { if (ok) void findNext(0) }) }, [])
-  // Edits that change the flagged word move on to the next misspelling. A store subscription, not a
-  // render-time one: typing elsewhere must not re-render the pane.
-  const hitRef = useRef(hit)
-  hitRef.current = hit
-  useEffect(() => useDoc.subscribe((s, prev) => {
-    const h = hitRef.current
-    if (!h || s.version === prev.version) return
-    const d = s.state.doc
-    const t = h.to <= d.content.size ? d.textBetween(h.from, h.to) : ''
-    if (t !== h.word) void findNext(h.from)
-  }), [])
-  if (status === 'error') return <div className="pane-body"><p className="pane-empty">The spelling dictionary could not be loaded{message ? `: ${message}` : ''}.<br /><br />Misspelled words are still underlined as you type; right-click one for suggestions.</p></div>
-  if (status !== 'ready') return <div className="pane-body"><p className="pane-empty"><RotateCcw size={20} className="spin" />Loading the English (United States) dictionary…</p></div>
-  const change = (all: boolean) => {
-    if (!hit || !choice) return
-    if (all) {
-      const ranges = wordsFrom(docState().doc).filter(w => w.word === hit.word).reverse()
-      for (const r of ranges) exec(core.replaceMatch(r, choice), false)
-    } else exec(core.replaceMatch(hit, choice), false)
-    void findNext(hit.from + choice.length)
-  }
-  return <div className="pane-body spelling-pane">
-    {done || !hit ? <div className="pane-empty">{busy ? <p>Checking…</p> : <><Check size={28} color="var(--accent)" /><p>The spelling check is complete. You're good to go!</p></>}<button type="button" className="btn" disabled={busy} onClick={() => { onceRef.current.clear(); void findNext(0) }}>Check again</button></div> : <>
-      <div className="spell-word"><span className="muted small">Not in Dictionary</span><strong>{hit.word}</strong></div>
-      <div className="row gap wrap">
-        <button type="button" className="btn small-btn" onClick={() => { onceRef.current.add(`${hit.word}@${hit.from}`); void findNext(hit.to) }}>Ignore Once</button>
-        <button type="button" className="btn small-btn" onClick={() => { ignoreAll(hit.word); void findNext(hit.to) }}>Ignore All</button>
-        <button type="button" className="btn small-btn" onClick={() => { addToDictionary(hit.word); void findNext(hit.to) }}>Add to Dictionary</button>
-      </div>
-      <div className="muted small">Suggestions</div>
-      <div className="list-box" role="listbox" aria-label="Suggestions" style={{ minHeight: 120 }}>{suggestions.length ? suggestions.map(s => <div key={s} role="option" aria-selected={choice === s} className={`list-item ${choice === s ? 'active' : ''}`} onClick={() => setChoice(s)} onDoubleClick={() => { setChoice(s); exec(core.replaceMatch(hit, s), false); void findNext(hit.from + s.length) }}>{s}</div>) : <div className="list-item muted">{busy ? 'Looking for suggestions…' : '(no suggestions)'}</div>}</div>
-      <Field label="Change to:"><input value={choice} onChange={e => setChoice(e.target.value)} aria-label="Change to" spellCheck={false} /></Field>
-      <div className="row gap"><button type="button" className="btn primary" disabled={!choice} onClick={() => change(false)}>Change</button><button type="button" className="btn" disabled={!choice} onClick={() => change(true)}>Change All</button></div>
-      <div className="muted small">English (United States) · Hunspell</div>
-    </>}
   </div>
 }

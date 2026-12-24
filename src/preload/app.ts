@@ -15,6 +15,8 @@ export const appApi = {
   onContextMenu: (cb: (info: ContextMenuInfo) => void): (() => void) => listen('app:context-menu', cb),
   replaceMisspelling: (word: string): void => ipcRenderer.send('app:replace-misspelling', word),
   addToDictionary: (word: string): void => ipcRenderer.send('app:add-to-dictionary', word),
+  /** Languages the system spelling checker should use (documents that are not in English). */
+  setSpellLanguages: (languages: string[]): void => ipcRenderer.send('app:set-spell-languages', languages),
   spell: { isMisspelled: (word: string): boolean => webFrame.isWordMisspelled(word), suggestions: (word: string): string[] => webFrame.getWordSuggestions(word) },
   saveRecovery: (bytes: Uint8Array): Promise<void> => ipcRenderer.invoke('app:save-recovery', bytes),
   onRecovery: (cb: (path: string) => void): (() => void) => listen('app:restore-recovery', cb),
