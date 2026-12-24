@@ -7,6 +7,8 @@ import { layoutCommands } from './layout'
 import { reviewCommands } from './review'
 import { viewCommands } from './view'
 import { tableCommands } from './tables'
+import { wordCommands } from './word'
+import { viewModeCommands } from './views'
 
 /** Document-level ids under otherwise text-level prefixes (always act on the main document). */
 const DOCUMENT_LEVEL = new Set(['format.columns', 'format.styles', 'format.newStyle', 'format.modifyStyle', 'format.deleteStyle', 'format.updateStyleFromSelection', 'format.showMarks', 'edit.find', 'edit.advancedFind', 'edit.replace', 'edit.goTo'])
@@ -22,7 +24,7 @@ let registered = false
 export function registerAllCommands(): void {
   if (registered) return
   registered = true
-  const defs = [...editingCommands(), ...formattingCommands(), ...insertingCommands(), ...layoutCommands(), ...reviewCommands(), ...viewCommands(), ...tableCommands()]
+  const defs = [...editingCommands(), ...formattingCommands(), ...insertingCommands(), ...layoutCommands(), ...reviewCommands(), ...viewCommands(), ...tableCommands(), ...wordCommands(), ...viewModeCommands()]
   for (const d of defs) d.scope ??= scopeOf(d.id)
   register(defs)
 }

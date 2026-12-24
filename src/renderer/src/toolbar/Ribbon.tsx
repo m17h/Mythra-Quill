@@ -17,6 +17,8 @@ import { HomeTab } from './tabs/HomeTab'
 import { InsertTab } from './tabs/InsertTab'
 import { DesignTab, LayoutTab, ReferencesTab, ReviewTab, ViewTab } from './tabs/OtherTabs'
 import { PictureFormatTab, TableDesignTab, TableLayoutTab } from './tabs/ContextTabs'
+import { OutliningTab } from './tabs/OutliningTab'
+import { useOutlineView } from '@renderer/editor/outlineView'
 import { useFonts } from './fonts'
 import { AdaptiveRibbon } from './AdaptiveRibbon'
 import type { EditorState } from 'prosemirror-state'
@@ -47,7 +49,8 @@ export function Ribbon(): JSX.Element {
   const inTable = useDoc(s => isInTable(s.state))
   const objectKind = useDoc(s => selectedObjectKind(s.state))
   useEffect(() => { void useFonts.getState().load() }, [])
-  const ctx = useMemo(() => contextualGroups(inTable, objectKind), [inTable, objectKind])
+  const outlining = useOutlineView(s => s.on)
+  const ctx = useMemo((): ContextGroup[] => [...(outlining ? [{ group: 'Outline View', tabs: [['outlining', 'Outlining']] as [RibbonTab, string][] }] : []), ...contextualGroups(inTable, objectKind)], [inTable, objectKind, outlining])
   const ctxIds = ctx.flatMap(g => g.tabs.map(t => t[0]))
   const active: RibbonTab = MAIN_TABS.some(t => t[0] === tab) || ctxIds.includes(tab) ? tab : 'home'
   const select = (id: RibbonTab) => useUi.getState().set({ ribbonTab: id, ...(collapsed ? {} : {}) })
@@ -86,6 +89,7 @@ export function Ribbon(): JSX.Element {
         {active === 'tableDesign' && <TableDesignTab />}
         {active === 'tableLayout' && <TableLayoutTab />}
         {active === 'pictureFormat' && <PictureFormatTab />}
+        {active === 'outlining' && <OutliningTab />}
       </AdaptiveRibbon>
     </div>}
   </div>

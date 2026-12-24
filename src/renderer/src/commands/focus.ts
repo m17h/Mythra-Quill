@@ -45,10 +45,17 @@ export function focusEditor(): void {
 /** Focus the editor after the current event finishes (menus, dialogs closing). */
 export function focusEditorSoon(): void { setTimeout(focusEditor, 0) }
 
+type ExecListener = (cmd: Command, scope: Scope, changed: boolean) => void
+const execListeners = new Set<ExecListener>()
+/** Observe commands applied through `exec` (Repeat remembers what a dialog did). */
+export function onExec(l: ExecListener): () => void { execListeners.add(l); return () => { execListeners.delete(l) } }
+
 /** Run a ProseMirror command on the live document (or the active nested editor for text scope). */
 export function exec(cmd: Command, focus = true, scope: Scope = 'document'): boolean {
   const t = target(scope)
+  const before = t.state.doc
   const ok = cmd(t.state, t.dispatch, t.view ?? undefined)
+  for (const l of execListeners) l(cmd, scope, target(scope).state.doc !== before)
   if (focus) focusEditor()
   return ok
 }

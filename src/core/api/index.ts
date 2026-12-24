@@ -12,6 +12,8 @@ import { importMarkdown } from '../io/markdown'
 import { isToolName, toolRegistry, isReadTool, type ToolName, type TextAnchor } from './schemas'
 import { boundedResult, resolveAnchor, validateNode } from './addressing'
 import { assertAttrs, contentNode, formatMark, styleId } from './definitions'
+import { advancedSearch, isAdvancedFind, runAdvancedReplace } from './find'
+import { runOutlineSection } from './outline'
 
 export interface ToolContext {
   getState(): EditorState
@@ -127,6 +129,8 @@ function read(ctx: ToolContext, name: ToolName, raw: unknown): ToolResult {
     }
     case 'search_text': {
       const a = toolRegistry.search_text.schema.parse(raw)
+      if (isAdvancedFind(a)) return paginated(advancedSearch(doc, a.query, a, pos => ctx.layout?.pageOfPos(pos) ?? null), a.offset, a.limit)
+      if (!a.query) throw new Error('Give a query, or a format to look for.')
       const matches = commands.findAll(doc, a.query, a).map(r => {
         const p = must(commands.paragraphAt(state, r.from), 'Match paragraph missing')
         return { target: { block: p.node.attrs.id, start: r.from - p.pos - 1, end: r.to - p.pos - 1 }, text: doc.textBetween(r.from, r.to), page: ctx.layout?.pageOfPos(r.from) ?? null }
@@ -185,6 +189,7 @@ function mutate(op: Operation, name: ToolName, raw: unknown): ToolResult {
     }
     case 'replace_text': {
       const a = toolRegistry.replace_text.schema.parse(raw)
+      if (isAdvancedFind(a) || a.replacementFormat) return runAdvancedReplace(op, a)
       if (a.all) {
         const query = must(a.find ?? a.target?.find, 'find text required for all replacements')
         let matches = commands.findAll(op.doc, query, a)
@@ -203,6 +208,7 @@ function mutate(op: Operation, name: ToolName, raw: unknown): ToolResult {
       return { id: a.block }
     }
     case 'delete_blocks': { const a = toolRegistry.delete_blocks.schema.parse(raw); op.run(commands.deleteBlocks(a.ids)); return { deleted: a.ids } }
+    case 'outline_section': return runOutlineSection(op, toolRegistry.outline_section.schema.parse(raw))
     case 'move_block': { const a = toolRegistry.move_block.schema.parse(raw); op.run(commands.moveBlock(a.block, a.direction)); return { id: a.block } }
     case 'format_text': {
       const a = toolRegistry.format_text.schema.parse(raw); op.select(a.target)

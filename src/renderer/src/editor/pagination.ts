@@ -247,7 +247,7 @@ class Paginator {
       }
       const built = this.paginate()
       if (!built) { this.settle(); return }
-      if (built.sig !== this.lastSig) {
+      if (built.sig !== this.lastSig || this.pagesMoved(built.state)) {
         this.lastSig = built.sig
         this.apply(built.state)
         emitLayout()
@@ -259,6 +259,14 @@ class Paginator {
       this.view.dom.classList.remove('q-measuring')
       this.settle()
     }
+  }
+
+  /** Moving a large part of the text can leave every break the same but at another position, and changing a section's
+   *  attributes (a header edit) drops its page widgets; mapping can't follow either. */
+  private pagesMoved(next: PaginationState): boolean {
+    const st = paginationKey.getState(this.view.state), now = st?.pages ?? []
+    return now.length !== next.pages.length || next.pages.some((p, i) => p.startPos !== now[i].startPos)
+      || st!.decorations.find().length !== next.decorations.find().length
   }
 
   private settle(): void {

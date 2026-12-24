@@ -42,6 +42,11 @@ async function addRecent(path: string) {
   await mkdir(app.getPath('userData'), { recursive: true })
   await atomicWrite(recentPath(), JSON.stringify(recentFiles)).catch(() => {})
 }
+export async function removeRecentFile(path: string): Promise<void> {
+  recentFiles = recentFiles.filter(p => p !== path)
+  onRecentChange()
+  await atomicWrite(recentPath(), JSON.stringify(recentFiles)).catch(() => {})
+}
 export function openInWindow(win: BrowserWindow, path: string): void {
   if (!supportedFile(path)) return
   const state = sessions.get(win.id)

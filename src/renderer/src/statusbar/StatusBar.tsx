@@ -5,7 +5,7 @@
  * revisions) and refreshed at most every WORDS_REFRESH_MS while typing.
  */
 import { useEffect, useState, type JSX } from 'react'
-import { BookOpen, FileType, Monitor, Minus, Plus, SpellCheck2 } from 'lucide-react'
+import { BookOpen, FileType, Focus, Monitor, Minus, Plus, SpellCheck2 } from 'lucide-react'
 import type { Node as PMNode } from 'prosemirror-model'
 import { paragraphText } from '@core/model/document'
 import { useDoc } from '@renderer/state/doc'
@@ -13,6 +13,8 @@ import { stableDocAttrs } from '@renderer/toolbar/commandState'
 import { useEditorView } from '@renderer/editor/viewState'
 import { useUi } from '@renderer/state/ui'
 import { run } from '@renderer/commands/registry'
+import { useOutlineView } from '@renderer/editor/outlineView'
+import { stopExtend, useExtend } from '@renderer/commands/extend'
 import { stepZoom } from '@renderer/commands/actions/view'
 
 /** Zoom slider mapping like Word: 10%–100% on the left half, 100%–500% on the right half. */
@@ -69,7 +71,9 @@ export function StatusBar(): JSX.Element {
   const trackChanges = useDoc(s => Boolean(stableDocAttrs(s.state.doc).settings.trackChanges))
   const zoom = useEditorView(s => s.zoom)
   const mode = useEditorView(s => s.mode)
+  const outline = useOutlineView(s => s.on)
   const toastMsg = useUi(s => s.toast)
+  const extending = useExtend(s => s.on)
   const painter = useUi(s => Boolean(s.painter))
   const pct = Math.round(zoom * 100)
   return <footer className="statusbar" role="status">
@@ -78,13 +82,15 @@ export function StatusBar(): JSX.Element {
     <button type="button" className="sb-item sb-icon" title="Spelling and grammar check" aria-label="Proofing" onClick={() => run('review.spelling')}><SpellCheck2 size={13} /></button>
     <span className="sb-item sb-static" title="Language">{LANGS[language] ?? language}</span>
     <button type="button" className={`sb-item ${trackChanges ? 'sb-on' : ''}`} title="Track Changes — click to toggle" onClick={() => run('review.trackChanges')}>Track Changes: {trackChanges ? 'On' : 'Off'}</button>
+    {extending && <button type="button" className="sb-item sb-on" title="F8 is on: moving the insertion point extends the selection. Click or press Esc to turn it off." onClick={stopExtend}>Extend Selection</button>}
     {painter && <span className="sb-item sb-static">Format Painter</span>}
     <span className="sb-toast" aria-live="polite">{toastMsg ?? ''}</span>
     <span className="sb-spacer" />
     <div className="sb-views" role="group" aria-label="Views">
       <button type="button" className={`icon-btn ${mode === 'read' ? 'active' : ''}`} aria-pressed={mode === 'read'} aria-label="Read Mode" title="Read Mode" onClick={() => run('view.readMode')}><BookOpen size={14} /></button>
       <button type="button" className={`icon-btn ${mode === 'print' ? 'active' : ''}`} aria-pressed={mode === 'print'} aria-label="Print Layout" title="Print Layout" onClick={() => run('view.printLayout')}><FileType size={14} /></button>
-      <button type="button" className={`icon-btn ${mode === 'web' ? 'active' : ''}`} aria-pressed={mode === 'web'} aria-label="Web Layout" title="Web Layout" onClick={() => run('view.webLayout')}><Monitor size={14} /></button>
+      <button type="button" className={`icon-btn ${mode === 'web' && !outline ? 'active' : ''}`} aria-pressed={mode === 'web' && !outline} aria-label="Web Layout" title="Web Layout" onClick={() => run('view.webLayout')}><Monitor size={14} /></button>
+      <button type="button" className="icon-btn" aria-label="Focus Mode" title="Focus Mode: full screen, just the page (Esc to leave)" onClick={() => run('view.focusMode')}><Focus size={14} /></button>
     </div>
     <div className="zoom-control">
       <button type="button" className="icon-btn" aria-label="Zoom out" title="Zoom Out" onClick={() => useEditorView.getState().set({ zoom: stepZoom(zoom, -1) })}><Minus size={12} /></button>

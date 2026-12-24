@@ -8,7 +8,7 @@ import { sliderToZoom, wordLabel, zoomToSlider } from '@renderer/statusbar/Statu
 import { currentHeadingIndex, visibleOutline } from '@renderer/panes/NavigationPane'
 import { relativeTime, spellcheckerWorks, wordsFrom } from '@renderer/panes/RightPanes'
 import { lineFromMode, lineModeOf, runDiffCommands } from '@renderer/dialogs/FormatDialogs'
-import { matchIndexFrom, regexError } from '@renderer/state/find'
+import { matchIndexFrom } from '@renderer/state/find'
 import { parseChartGrid, symbolsOf } from '@renderer/dialogs/InsertDialogs'
 import { initialsOf, loadSettings } from '@renderer/state/settings'
 import { TEMPLATES } from '@renderer/backstage/templates'
@@ -121,14 +121,12 @@ describe('dialog value parsing', () => {
     expect(parseChartGrid('just one cell')).toBeNull()
     expect(symbolsOf([[0x3b1, 0x3b3]])).toEqual(['α', 'β', 'γ'])
   })
-  it('finds the active match and validates regexes', () => {
+  it('finds the active match', () => {
     const m = [{ from: 1, to: 3 }, { from: 10, to: 12 }]
     expect(matchIndexFrom(m, 0)).toBe(0)
     expect(matchIndexFrom(m, 5)).toBe(1)
     expect(matchIndexFrom(m, 50)).toBe(0)
     expect(matchIndexFrom([], 0)).toBe(-1)
-    expect(regexError('a(', true)).toBeTruthy()
-    expect(regexError('a(', false)).toBeNull()
   })
 })
 

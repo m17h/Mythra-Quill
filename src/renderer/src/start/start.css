@@ -1,0 +1,34 @@
+.start-screen { position: fixed; inset: 34px 0 0; z-index: 500; overflow: auto; background: var(--bg); color: var(--text); }
+.start-inner { max-width: 980px; margin: 0 auto; padding: 36px 32px 40px; }
+.start-inner h1 { margin: 0 0 20px; font-size: 26px; font-weight: 600; }
+.start-inner h2 { margin: 0; font-size: 16px; font-weight: 600; flex: 1; }
+.start-tpls { display: flex; flex-wrap: wrap; gap: 8px; margin-left: -10px; }
+.start-tpl { display: flex; flex-direction: column; align-items: center; gap: 8px; width: 168px; padding: 10px 6px; border: 1px solid transparent; border-radius: 8px; background: none; color: var(--text); font: 12.5px var(--ui-font); }
+.start-tpl:hover { background: var(--hover); border-color: var(--border); }
+.start-recent { margin-top: 30px; }
+.start-recent-head { display: flex; align-items: center; gap: 12px; margin-bottom: 10px; }
+.start-search { display: inline-flex; align-items: center; gap: 7px; height: 30px; padding: 0 10px; border: 1px solid var(--border-strong); border-radius: 5px; background: var(--surface); color: var(--text-muted); }
+.start-search input { width: 210px; border: 0; outline: 0; background: none; color: var(--text); font: 13px var(--ui-font); }
+.start-search:focus-within { border-color: var(--focus); }
+.start-recent-head .btn { display: inline-flex; align-items: center; gap: 6px; height: 30px; }
+.start-option { margin-top: 26px; color: var(--text-muted); font-size: 12.5px; }
+
+.recent-files h4 { margin: 14px 0 4px; font-size: 12px; font-weight: 600; color: var(--text-muted); }
+.recent-file { display: flex; align-items: center; gap: 2px; border-radius: 6px; padding-right: 6px; }
+.recent-file:hover, .recent-file:focus-within { background: var(--hover); }
+.recent-file .icon-btn { opacity: 0; }
+.recent-file:hover .icon-btn, .recent-file:focus-within .icon-btn, .recent-file .icon-btn[aria-pressed='true'] { opacity: 1; }
+.recent-open { flex: 1; min-width: 0; display: flex; align-items: center; gap: 12px; padding: 8px 10px; border: 0; background: none; color: var(--text); text-align: left; font: 13px var(--ui-font); }
+.recent-open > span { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 1px; }
+.recent-open strong { font-weight: 500; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.recent-open small { color: var(--text-muted); font-size: 11.5px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.recent-file.gone .recent-open { opacity: 0.55; }
+
+.pick-up { position: absolute; right: 26px; bottom: 22px; z-index: 55; display: flex; align-items: flex-start; max-width: 300px; border: 1px solid var(--border); border-radius: 8px; background: var(--surface); color: var(--text); box-shadow: var(--shadow); }
+.pick-up-go { display: flex; gap: 10px; padding: 10px 4px 10px 12px; border: 0; background: none; color: var(--accent-strong); text-align: left; font: 12.5px var(--ui-font); min-width: 0; }
+.pick-up-go span { display: flex; flex-direction: column; gap: 2px; min-width: 0; }
+.pick-up-go strong { color: var(--text); font-weight: 600; }
+.pick-up-go small { color: var(--text-muted); font-size: 11.5px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.pick-up:hover { background: var(--hover); }
+.pick-up > .icon-btn { margin: 6px; }
+@media print { .start-screen, .pick-up { display: none !important; } }

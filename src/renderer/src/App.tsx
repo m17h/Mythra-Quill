@@ -29,6 +29,15 @@ import { Dialogs } from '@renderer/dialogs/Dialogs'
 import { MOTION, motionState, usePresence } from '@renderer/motion/presence'
 import { useClosingSurface } from '@renderer/motion/surface'
 import { lazyComponent } from '@renderer/util/lazyComponent'
+import { installInterface } from '@renderer/commands/install'
+import { CommandSearch } from '@renderer/search/CommandSearch'
+import { KeyTips } from '@renderer/keytips/KeyTips'
+import { PagesView } from '@renderer/views/PagesView'
+import { ReadingBar } from '@renderer/views/ReadingBar'
+import { FocusModeExit } from '@renderer/views/FocusMode'
+import { StartHost } from '@renderer/start/StartHost'
+import { PickUpNote } from '@renderer/start/PickUp'
+import '@renderer/views/views.css'
 
 // Not needed for the first paint or typing: separate chunks loaded on first use (see Dialogs.tsx too).
 const ClaudePanel = lazyComponent(() => import('@renderer/claude/ClaudePanel'), m => m.ClaudePanel, {
@@ -142,6 +151,7 @@ export function App(): JSX.Element {
 
   useEffect(() => installEditorContextMenu(), [])
   useEffect(() => installBackgroundSpelling(), [])
+  useEffect(() => installInterface(), [])
   const painter = useUi(s => s.painter)
 
   return <div className={`app ${intro ? 'app-intro' : ''} ${painter ? 'painting' : ''}`}>
@@ -150,7 +160,7 @@ export function App(): JSX.Element {
     <Ribbon />
     <div className="main">
       {showNavigation && <NavigationPane />}
-      <div className="workspace"><div className="workspace-row"><Editor /><CommentBalloons /></div></div>
+      <div className="workspace"><ReadingBar /><div className="workspace-row"><Editor /><CommentBalloons /></div><PagesView /><PickUpNote /></div>
       <RightPaneHost />
       {claudeMounted && <ClaudeDock open={showClaude} />}
     </div>
@@ -159,5 +169,9 @@ export function App(): JSX.Element {
     <PopupHost />
     <Dialogs />
     <BackstageHost />
+    <CommandSearch />
+    <KeyTips />
+    <FocusModeExit />
+    <StartHost />
   </div>
 }

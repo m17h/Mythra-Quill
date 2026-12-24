@@ -1,15 +1,17 @@
 /** Find and Replace (modeless) with Find / Replace / Go To tabs. */
-import { useEffect, useState, type JSX } from 'react'
+import { useEffect, useRef, useState, type JSX } from 'react'
 import { documentOutline } from '@core/model/document'
 import { useDoc } from '@renderer/state/doc'
-import { acquireFind, findNext, refreshFind, replaceAllMatches, replaceCurrent, useFind } from '@renderer/state/find'
-import { listComments, listNotes } from '@core/commands'
+import { acquireFind, findNext, hasSearch, refreshFind, replaceAllMatches, replaceCurrent, setFindScope, useFind } from '@renderer/state/find'
+import { listComments, listNotes, type FindFormat } from '@core/commands'
+import { FindOptions, formatText } from './FindOptions'
 import { docState } from '@renderer/commands/focus'
 import { selectRange, selectNodeAt } from '@renderer/commands/actions/common'
 import { goToBookmark } from '@renderer/commands/actions/inserting'
 import { bookmarks } from './InsertDialogs'
 import { toast } from '@renderer/state/ui'
 import { Field, Modal, Tabs } from './Modal'
+import './find.css'
 
 type GoTarget = 'page' | 'section' | 'line' | 'bookmark' | 'comment' | 'footnote' | 'table' | 'heading'
 
@@ -70,37 +72,47 @@ export function goTo(target: GoTarget, value: string): boolean {
 
 export function FindDialog({ tab: initialTab }: { tab: 'find' | 'replace' | 'goTo' }): JSX.Element {
   const [tab, setTab] = useState(initialTab)
-  const { query, opts, matches, index, error } = useFind()
+  const { query, opts, format, scope, matches, index, error } = useFind()
   const [replacement, setReplacement] = useState('')
-  const [more, setMore] = useState(opts.caseSensitive || opts.wholeWord || opts.regex)
+  const [replaceFormat, setReplaceFormat] = useState<FindFormat | null>(null)
+  const [more, setMore] = useState(Object.values(opts).some(Boolean))
+  // Format and Special act on the box used last.
+  const [field, setField] = useState<'find' | 'replace'>('find')
+  const findBox = useRef<HTMLInputElement>(null), replaceBox = useRef<HTMLInputElement>(null)
+  const active = tab === 'find' ? 'find' : field
   const [target, setTarget] = useState<GoTarget>('page')
   const [goValue, setGoValue] = useState('')
   const version = useDoc(s => s.version)
-  useEffect(() => { if (tab !== 'goTo') refreshFind() }, [query, opts, version, tab])
-  useEffect(() => acquireFind(), [])
+  useEffect(() => { if (tab !== 'goTo') refreshFind() }, [query, opts, format, scope, version, tab])
+  useEffect(() => { const release = acquireFind(); return () => { useFind.getState().set({ format: null }); setFindScope('main'); release() } }, [])
   useEffect(() => { if (!query) { const t = docState(); const sel = t.doc.textBetween(t.selection.from, t.selection.to, ' '); if (sel && sel.length < 200 && !sel.includes('\n')) useFind.getState().set({ query: sel }) } }, [])
-  const setOpt = (k: keyof typeof opts, v: boolean) => useFind.getState().set({ opts: { ...opts, [k]: v } })
+  const ready = hasSearch() && !error
+  const insertCode = (code: string) => {
+    const box = active === 'find' ? findBox.current : replaceBox.current
+    if (!box) return
+    const a = box.selectionStart ?? box.value.length, b = box.selectionEnd ?? a, next = box.value.slice(0, a) + code + box.value.slice(b)
+    if (active === 'find') useFind.getState().set({ query: next }); else setReplacement(next)
+    setTimeout(() => { box.focus(); box.setSelectionRange(a + code.length, a + code.length) }, 0)
+  }
   const goToRun = () => { if (!goTo(target, goValue)) toast('Nothing to go to.') }
   return <Modal title="Find and Replace" width={500} modeless className="find-dialog"
     footer={tab === 'goTo'
       ? <button type="button" className="btn primary" onClick={goToRun}>{goValue.trim() ? 'Go To' : 'Next'}</button>
       : <>
-        {tab === 'replace' && <><button type="button" className="btn" disabled={!query || Boolean(error)} onClick={() => replaceCurrent(replacement)}>Replace</button><button type="button" className="btn" disabled={!query || Boolean(error)} onClick={() => replaceAllMatches(replacement)}>Replace All</button></>}
-        <button type="button" className="btn" disabled={!query || Boolean(error)} onClick={() => findNext(-1)}>Previous</button>
-        <button type="button" className="btn primary" disabled={!query || Boolean(error)} onClick={() => findNext(1)}>Find Next</button>
+        {tab === 'replace' && <><button type="button" className="btn" disabled={!ready} onClick={() => replaceCurrent(replacement, replaceFormat)}>Replace</button><button type="button" className="btn" disabled={!ready} onClick={() => replaceAllMatches(replacement, replaceFormat)}>Replace All</button></>}
+        <button type="button" className="btn" disabled={!ready} onClick={() => findNext(-1)}>Previous</button>
+        <button type="button" className="btn primary" disabled={!ready} onClick={() => findNext(1)}>Find Next</button>
       </>}>
     <Tabs tabs={[['find', 'Find'], ['replace', 'Replace'], ['goTo', 'Go To']]} value={tab} onChange={setTab} />
     {tab !== 'goTo' ? <>
-      <Field label="Find what:"><input value={query} data-autofocus aria-invalid={Boolean(error)} onChange={e => useFind.getState().set({ query: e.target.value })} onKeyDown={e => { if (e.key === 'Enter') { e.preventDefault(); e.stopPropagation(); findNext(e.shiftKey ? -1 : 1) } }} /></Field>
-      <div className="small muted" aria-live="polite">{error ? <span className="error-text">{error}</span> : query ? matches.length ? `Result ${index + 1} of ${matches.length}` : 'No results' : ' '}</div>
-      {tab === 'replace' && <Field label="Replace with:"><input value={replacement} onChange={e => setReplacement(e.target.value)} onKeyDown={e => { if (e.key === 'Enter') { e.preventDefault(); e.stopPropagation(); replaceCurrent(replacement) } }} /></Field>}
+      <Field label="Find what:"><input ref={findBox} value={query} data-autofocus onFocus={() => setField('find')} aria-invalid={Boolean(error)} onChange={e => useFind.getState().set({ query: e.target.value })} onKeyDown={e => { if (e.key === 'Enter') { e.preventDefault(); e.stopPropagation(); findNext(e.shiftKey ? -1 : 1) } }} /></Field>
+      {format && <div className="small muted">Format: {formatText(format)}</div>}
+      <div className="small muted" aria-live="polite">{error ? <span className="error-text">{error}</span> : hasSearch() ? matches.length ? `Result ${index + 1} of ${matches.length}` : 'No results' : ' '}</div>
+      {tab === 'replace' && <Field label="Replace with:"><input ref={replaceBox} value={replacement} onFocus={() => setField('replace')} onChange={e => setReplacement(e.target.value)} onKeyDown={e => { if (e.key === 'Enter') { e.preventDefault(); e.stopPropagation(); replaceCurrent(replacement, replaceFormat) } }} /></Field>}
+      {tab === 'replace' && replaceFormat && <div className="small muted">Format: {formatText(replaceFormat)}</div>}
       <button type="button" className="btn link-btn" onClick={() => setMore(!more)}>{more ? '<< Less' : 'More >>'}</button>
-      {more && <fieldset className="box"><legend>Search Options</legend>
-        <label className="check block"><input type="checkbox" checked={opts.caseSensitive} onChange={e => setOpt('caseSensitive', e.target.checked)} />Match case</label>
-        <label className="check block"><input type="checkbox" checked={opts.wholeWord} onChange={e => setOpt('wholeWord', e.target.checked)} />Find whole words only</label>
-        <label className="check block"><input type="checkbox" checked={opts.regex} onChange={e => setOpt('regex', e.target.checked)} />Use regular expressions</label>
-        {tab === 'replace' && opts.regex && <div className="muted small">Use $1, $2… in "Replace with" to insert captured groups.</div>}
-      </fieldset>}
+      {more && <FindOptions field={active} replaceFormat={replaceFormat} setReplaceFormat={setReplaceFormat} insert={insertCode} />}
+      {more && tab === 'replace' && (opts.wildcards || opts.regex) && <div className="muted small">Use {opts.wildcards ? '\\1, \\2' : '$1, $2'}… in “Replace with” for what each ( ) group found.</div>}
     </> : <div className="row gap" style={{ alignItems: 'flex-start' }}>
       <Field label="Go to what:"><div className="list-box" style={{ height: 160, width: 150 }} role="listbox">{([['page', 'Page'], ['section', 'Section'], ['line', 'Paragraph'], ['bookmark', 'Bookmark'], ['comment', 'Comment'], ['footnote', 'Footnote'], ['table', 'Table'], ['heading', 'Heading']] as [GoTarget, string][]).map(([k, l]) =>
         <div key={k} role="option" aria-selected={target === k} className={`list-item ${target === k ? 'active' : ''}`} onClick={() => setTarget(k)}>{l}</div>)}</div></Field>

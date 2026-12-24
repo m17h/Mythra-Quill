@@ -14,6 +14,9 @@ import { formattingPlugin } from './formatting'
 import { paginationPlugin } from './pagination'
 import { searchPlugin } from './search'
 import { interactionPlugin } from './interaction'
+import { editLocationsPlugin } from './editLocations'
+import { findRangePlugin } from './findRange'
+import { outlineViewPlugin } from './outlineView'
 
 export function editorPlugins(): Plugin[] {
   return [
@@ -27,6 +30,8 @@ export function editorPlugins(): Plugin[] {
     gapCursor(),
     formattingPlugin(),
     searchPlugin(),
+    editLocationsPlugin(),
+    outlineViewPlugin(), findRangePlugin(),
     paginationPlugin()
   ]
 }

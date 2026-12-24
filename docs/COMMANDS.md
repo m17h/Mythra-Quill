@@ -80,3 +80,17 @@ Claude tool changes (strict schemas; normal approval rules still apply):
 Live SDK smoke is opt-in only: `QUILL_LIVE_SMOKE=1` enables `src/main/claude/live-smoke.test.ts`.
 Normal `npm run verify` skips it and does not invoke a model. It probes `claude auth status --json`,
 requires an installed signed-in CLI, and performs one read-only overview turn; no credentials are read.
+
+## Round 4: finding, moving and outlining (0.3.0)
+
+- `findMatches(doc, spec: FindSpec)` / `replaceMatches(matches, spec, replacement: ReplaceSpec)` / `parseReplacement(text, syntax)`:
+  text with Word's `^` codes, Word wildcards or regex; case, whole word, prefix, suffix; `format: FindFormat`;
+  `scope: 'main'|'selection'|'headersFooters'|'notes'|'everywhere'`. Bad patterns throw `FindPatternError`.
+  `matchDoc(doc, match)` gives the document a header/footer/note match's positions belong to.
+- `outlineOf(doc)`, `outlineSection(doc, pos)`: headings and the content under them. `moveOutlineSection(pos, before)`,
+  `moveOutlineSectionBy(pos, dir)`, `shiftOutlineLevel(pos, delta, withChildren?)`, `setOutlineLevel(level)`,
+  `promoteSelection(delta)`, `deleteOutlineSection(pos)`. Moves across a section break are refused (they would change the page setup).
+- `deleteWord(dir)`, `moveParagraphs(dir)`, `resetParagraph`, `unlinkFields(contextAt)`; helpers `wordBoundary`, `paragraphMove`,
+  `fieldNear`, `growSelection` (F8).
+- Claude tools: `outline_section`, and `search_text` / `replace_text` with `wildcards`, `codes`, `matchPrefix`, `matchSuffix`,
+  `format`, `replacementFormat` and `scope`.

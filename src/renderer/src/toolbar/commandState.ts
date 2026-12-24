@@ -15,6 +15,7 @@ import type { Node as PMNode } from 'prosemirror-model'
 import { docAttrs, type DocAttrs } from '@core/model/document'
 import { useDoc } from '@renderer/state/doc'
 import { useUi } from '@renderer/state/ui'
+import { useCommandSignal } from '@renderer/commands/signal'
 import { useSettings } from '@renderer/state/settings'
 import { useEditorView } from '@renderer/editor/viewState'
 import { isChecked, isEnabled } from '@renderer/commands/registry'
@@ -30,6 +31,7 @@ export function useLive<T extends Snapshot>(read: () => T): T {
   useUi(read)
   useEditorView(read)
   useSettings(read)
+  useCommandSignal(read)
   return read()
 }
 

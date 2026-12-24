@@ -3,7 +3,7 @@
  */
 import { create } from 'zustand'
 
-export type RibbonTab = 'home' | 'insert' | 'design' | 'layout' | 'references' | 'review' | 'view' | 'tableDesign' | 'tableLayout' | 'pictureFormat'
+export type RibbonTab = 'home' | 'insert' | 'design' | 'layout' | 'references' | 'review' | 'view' | 'tableDesign' | 'tableLayout' | 'pictureFormat' | 'outlining'
 export type RightPane = 'comments' | 'styles' | 'reviewing' | 'spelling' | null
 export type BackstagePage = 'info' | 'new' | 'open' | 'save' | 'export' | 'print' | 'settings'
 
@@ -41,6 +41,8 @@ export type DialogState =
   | { type: 'image' }
   | { type: 'toc' }
   | { type: 'watermark' }
+  | { type: 'customize'; tab: 'keyboard' | 'toolbar'; command?: string }
+  | { type: 'help'; topic?: string; query?: string; page?: 'topics' | 'shortcuts' | 'new' }
   | { type: 'message'; title: string; message: string; buttons?: string[]; onResult?: (button: string) => void }
   | { type: 'prompt'; title: string; label: string; value?: string; onOk: (value: string) => void }
 

@@ -115,7 +115,7 @@ describe('keyboard shortcuts (Mod = Cmd on macOS, Ctrl elsewhere)', () => {
     const seen = new Set<string>()
     for (const s of SHORTCUTS) {
       for (const plat of s.platform ? [s.platform] : ['mac', 'win']) {
-        const id = `${plat}:${s.key}:${Boolean(s.mod)}:${Boolean(s.shift)}:${Boolean(s.alt)}`
+        const id = `${plat}:${s.key}:${Boolean(s.mod)}:${Boolean(s.shift)}:${Boolean(s.alt)}:${Boolean(s.ctrl)}`
         expect(seen.has(id), id).toBe(false)
         seen.add(id)
       }
