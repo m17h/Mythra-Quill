@@ -391,8 +391,54 @@ button { cursor: default; }
 .review-head { display: flex; align-items: center; gap: 4px; }
 .review-text { white-space: pre-wrap; font-size: 12px; overflow-wrap: anywhere; }
 /* spelling */
-.spell-word { display: flex; flex-direction: column; gap: 2px; padding: 8px; border-left: 3px solid var(--danger); background: var(--surface-2); }
-.spell-word strong { font-size: 16px; color: var(--danger); text-decoration: underline wavy var(--danger); }
+/* Editor pane (proofing), Thesaurus pane, Quick Parts, AutoCorrect and Read Aloud */
+.proof-counts { display: flex; flex-direction: column; gap: 2px; }
+.proof-count { display: flex; justify-content: space-between; align-items: center; padding: 5px 8px; border: 1px solid transparent; border-left: 3px solid var(--border-strong); border-radius: 4px; background: var(--surface-2); text-align: left; }
+.proof-count:hover:not(:disabled) { background: var(--hover); }
+.proof-count.active { background: var(--pressed); }
+.proof-count:disabled { opacity: 0.6; }
+.proof-count-spelling, .proof-card.proof-card-spelling { border-left-color: var(--proof-spelling); }
+.proof-count-grammar, .proof-card.proof-card-grammar { border-left-color: var(--proof-grammar); }
+.proof-count-style, .proof-card.proof-card-style { border-left-color: var(--proof-style); }
+.app { --proof-spelling: var(--danger); --proof-grammar: var(--accent); --proof-style: #a06a00; }
+[data-theme='dark'] .app { --proof-style: #e0a93b; }
+.proof-nav { align-items: center; }
+.pane-footer.proof-footer { flex-direction: row; align-items: center; }
+.proof-card { display: flex; flex-direction: column; gap: 8px; padding: 10px; border: 1px solid var(--border); border-left-width: 3px; border-radius: 4px; }
+.proof-card p { margin: 0; line-height: 1.45; }
+.proof-context { overflow-wrap: anywhere; color: var(--text-muted); }
+.proof-context mark { background: transparent; color: var(--text); font-weight: 600; text-decoration: underline 2px var(--proof-grammar); text-underline-offset: 3px; }
+.proof-card-spelling .proof-context mark { text-decoration: underline wavy 1px var(--proof-spelling); }
+.proof-card-style .proof-context mark { text-decoration: underline dotted 2px var(--proof-style); }
+.proof-suggestions { display: flex; flex-direction: column; gap: 4px; }
+.proof-suggestion { display: flex; gap: 4px; }
+.proof-suggestion .btn:first-child { flex: 1; min-width: 0; justify-content: flex-start; font-weight: 600; overflow: hidden; text-overflow: ellipsis; }
+.proof-custom input, .thesaurus-pane input, .word-list input { min-width: 0; flex: 1; height: 28px; padding: 4px 6px; border: 1px solid var(--border-strong); border-radius: 4px; background: var(--surface); }
+.proof-custom .btn { min-width: 0; }
+.thes-meaning { border-bottom: 1px solid var(--border); padding: 4px 0 8px; }
+.thes-meaning p { margin: 2px 0 4px; line-height: 1.4; }
+.thes-terms { display: flex; flex-direction: column; margin-top: 2px; }
+.thes-term { display: flex; align-items: center; min-height: 26px; border-radius: 4px; padding-left: 6px; }
+.thes-term:hover, .thes-term:focus-within { background: var(--hover); }
+.thes-word { flex: 1; min-width: 0; border: 0; background: transparent; text-align: left; padding: 3px 0; }
+.thes-insert { opacity: 0; }
+.thes-term:hover .thes-insert, .thes-insert:focus-visible { opacity: 1; }
+.ac-edit { display: grid; grid-template-columns: 1fr 2fr auto auto; gap: 8px; align-items: end; }
+.ac-list { height: 190px; }
+.ac-from { width: 34%; flex: none; overflow: hidden; text-overflow: ellipsis; }
+.ac-to { flex: 1; overflow: hidden; text-overflow: ellipsis; }
+.word-list { display: flex; flex-direction: column; gap: 6px; }
+.qp-layout { display: grid; grid-template-columns: 220px 1fr; gap: 12px; height: 320px; }
+.qp-detail { display: flex; flex-direction: column; gap: 8px; min-width: 0; min-height: 0; }
+.qp-detail > .no-enter { display: flex; flex-direction: column; gap: 8px; }
+.qp-preview { flex: 1; min-height: 0; overflow: auto; padding: 14px; border: 1px solid var(--border); border-radius: 4px; background: #fff; color: #000; font-family: Aptos, Calibri, 'Segoe UI', sans-serif; font-size: 12px; zoom: 0.9; }
+.qp-preview p { margin: 0 0 6px; min-height: 1em; }
+.qp-preview table { border-collapse: collapse; width: 100%; }
+.qp-preview td, .qp-preview th { border: 1px solid #999; padding: 2px 5px; text-align: left; }
+.qp-preview img { max-width: 100%; height: auto; }
+.read-aloud { position: fixed; top: 176px; right: 28px; z-index: 40; display: flex; gap: 2px; padding: 5px; border: 1px solid var(--border); border-radius: 8px; background: var(--surface); box-shadow: var(--shadow); }
+.read-aloud .icon-btn { width: 30px; height: 30px; }
+.read-aloud-settings { position: absolute; top: calc(100% + 6px); right: 0; width: 260px; padding: 12px; display: flex; flex-direction: column; gap: 10px; border: 1px solid var(--border); border-radius: 8px; background: var(--surface); box-shadow: var(--shadow); }
 
 /* ---------------- Status bar ---------------- */
 /* Accent bar with white text, matching Cellar's status bar. */

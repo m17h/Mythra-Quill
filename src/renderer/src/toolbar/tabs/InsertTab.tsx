@@ -7,6 +7,7 @@ import { RButton, RDropdown, RStack } from '../controls'
 import { AdaptiveGroup as RGroup } from '../AdaptiveRibbon'
 import { ShapesPopup, TableGridPicker } from '../galleries'
 import * as menus from '../menus'
+import { QuickPartsButton } from './WritingGroups'
 
 export function InsertTab(): JSX.Element {
   return <>
@@ -39,6 +40,7 @@ export function InsertTab(): JSX.Element {
     </RGroup>
     <RGroup label="Text" icon={SquareDashed} compact>
       <RButton icon={SquareDashed} label="Text Box" command="insert.textBox" large />
+      <QuickPartsButton />
       <RStack>
         <RButton icon={CalendarClock} label="Date & Time" command="insert.dateTime" showLabel />
         <RButton icon={Braces} label="Field" command="insert.field" showLabel />

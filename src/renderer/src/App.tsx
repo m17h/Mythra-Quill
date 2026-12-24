@@ -17,7 +17,8 @@ import { setTrackChangesAuthor } from '@core/commands'
 import { pasteFormat } from '@renderer/commands/actions/editing'
 import { installEditorContextMenu } from '@renderer/menus/editorMenu'
 import { startSpelling } from '@renderer/spelling/client'
-import { installBackgroundSpelling } from '@renderer/spelling/background'
+import { installProofing } from '@renderer/proofing/checker'
+import { useReadAloud } from '@renderer/readaloud/readAloud'
 import { MenuHost, PopupHost } from '@renderer/menus/Menu'
 import { TitleBar } from '@renderer/titlebar/TitleBar'
 import { Ribbon } from '@renderer/toolbar/Ribbon'
@@ -38,6 +39,7 @@ const ClaudePanel = lazyComponent(() => import('@renderer/claude/ClaudePanel'), 
 const Backstage = lazyComponent(() => import('@renderer/backstage/Backstage'), m => m.Backstage, {
   onError: () => { useUi.getState().set({ backstage: null }); toast('The File tab could not be opened. Please try again.', 6000) }
 })
+const ReadAloudBar = lazyComponent(() => import('@renderer/readaloud/ReadAloudBar'), m => m.ReadAloudBar, { onError: () => toast('Read Aloud could not be opened. Please try again.') })
 
 registerAllCommands()
 
@@ -141,7 +143,8 @@ export function App(): JSX.Element {
   }, [])
 
   useEffect(() => installEditorContextMenu(), [])
-  useEffect(() => installBackgroundSpelling(), [])
+  useEffect(() => installProofing(), [])
+  const reading = useReadAloud(s => s.open)
   const painter = useUi(s => s.painter)
 
   return <div className={`app ${intro ? 'app-intro' : ''} ${painter ? 'painting' : ''}`}>
@@ -157,6 +160,7 @@ export function App(): JSX.Element {
     <StatusBar />
     <MenuHost />
     <PopupHost />
+    {reading && <ReadAloudBar />}
     <Dialogs />
     <BackstageHost />
   </div>

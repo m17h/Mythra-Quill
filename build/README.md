@@ -13,6 +13,12 @@ ASAR. Hardened runtime does not replace code signing: a macOS signing identity,
 notarization credentials and signed child binaries must be verified on macOS
 before distribution. No signing credentials are stored here.
 
+## Thesaurus data
+
+`src/renderer/src/thesaurus/wordnet.txt.gz` is built from WordNet 3.1 and committed; it only needs rebuilding if
+`thesaurus/build.mjs` changes. Run `npm pack wordnet-db@3.1.14` in a folder outside the repo, unpack it, then
+`node build/thesaurus/build.mjs <its dict folder>`.
+
 ## Releasing and updates
 
 The app updates itself with electron-updater from this repo's GitHub releases (`publish` in

@@ -491,6 +491,12 @@ const marks: Record<string, MarkSpec> = {
     attrs: { shadow: { default: false }, outline: { default: null }, glow: { default: null } },
     parseDOM: [{ tag: 'span[data-text-effect]', getAttrs: el => { try { return JSON.parse((el as unknown as El).getAttribute('data-text-effect') || '{}') } catch { return {} } } }],
     toDOM: mark => ['span', { 'data-text-effect': JSON.stringify(mark.attrs), style: [mark.attrs.shadow || mark.attrs.glow ? `text-shadow:${[mark.attrs.shadow ? '1px 1px 2px rgba(0,0,0,.45)' : '', mark.attrs.glow ? `0 0 6px ${mark.attrs.glow}` : ''].filter(Boolean).join(',')}` : '', mark.attrs.outline ? `-webkit-text-stroke:0.6px ${mark.attrs.outline}` : ''].filter(Boolean).join(';') }, 0]
+  },
+  /** Proofing language (w:lang; null = the document's) and w:noProof. Not formatting: Clear Formatting keeps it and it is never tracked. */
+  proofing: {
+    attrs: { lang: { default: null }, noProof: { default: false } },
+    parseDOM: [{ tag: 'span[data-proofing]', getAttrs: el => ({ lang: (el as unknown as El).getAttribute('lang') || null, noProof: (el as unknown as El).getAttribute('data-proofing') === 'off' }) }],
+    toDOM: mark => ['span', { 'data-proofing': mark.attrs.noProof ? 'off' : 'on', lang: mark.attrs.lang, ...(mark.attrs.noProof ? { spellcheck: 'false' } : mark.attrs.lang ? { spellcheck: String(!/^en(-|$)/i.test(mark.attrs.lang)) } : {}) }, 0]
   }
 }
 

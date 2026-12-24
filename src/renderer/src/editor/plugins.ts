@@ -8,18 +8,20 @@ import { dropCursor } from 'prosemirror-dropcursor'
 import { gapCursor } from 'prosemirror-gapcursor'
 import { columnResizing, tableEditing } from 'prosemirror-tables'
 import { QuillTableView } from './tableView'
-import { editingKeymaps, quillInputRules } from './keymap'
+import { editingKeymaps } from './keymap'
+import { autoCorrectPlugin } from './autocorrect'
 import { viewOptionsPlugin } from './options'
 import { formattingPlugin } from './formatting'
 import { paginationPlugin } from './pagination'
 import { searchPlugin } from './search'
+import { proofingPlugin } from './proofing'
 import { interactionPlugin } from './interaction'
 
 export function editorPlugins(): Plugin[] {
   return [
     viewOptionsPlugin(),
     interactionPlugin(),
-    quillInputRules(),
+    autoCorrectPlugin(),
     ...editingKeymaps(),
     columnResizing({ cellMinWidth: 24, lastColumnResizable: true, View: QuillTableView }),
     tableEditing(),
@@ -27,6 +29,7 @@ export function editorPlugins(): Plugin[] {
     gapCursor(),
     formattingPlugin(),
     searchPlugin(),
+    proofingPlugin(),
     paginationPlugin()
   ]
 }

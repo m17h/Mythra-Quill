@@ -68,7 +68,7 @@ export const trackChangesOn = (): boolean => Boolean(docAttrs(docState().doc).se
 
 export function reviewCommands(): CommandDef[] {
   return [
-    uiCmd('review.spelling', 'Spelling & Grammar', () => togglePane('spelling'), { shortcut: 'F7', checked: () => useUi.getState().rightPane === 'spelling' }),
+    uiCmd('review.spelling', 'Editor', () => togglePane('spelling'), { shortcut: 'F7', checked: () => useUi.getState().rightPane === 'spelling' }),
     dialogCmd('review.wordCount', 'Word Count…', { type: 'wordCount' }, { shortcut: 'Mod+Shift+G' }),
     docCmd('review.trackChanges', 'Track Changes', () => core.toggleTrackChanges, { shortcut: 'Mod+Shift+E', checked: trackChangesOn }),
     { id: 'review.acceptChange', label: 'Accept and Move to Next', doc: true, run: () => resolveCurrent(true, true), enabled: () => !readOnly() && core.listChanges(docState().doc).length > 0 },

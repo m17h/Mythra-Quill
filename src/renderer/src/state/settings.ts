@@ -3,9 +3,10 @@
  * theme, Quick Access Toolbar). OWNED BY: chrome agent.
  */
 import { create } from 'zustand'
+import { DEFAULT_WRITING, readWriting, type WritingSettings } from './proofSettings'
 
 export type Theme = 'light' | 'dark' | 'system'
-export interface UserSettings {
+export interface UserSettings extends WritingSettings {
   userName: string
   initials: string
   theme: Theme
@@ -26,7 +27,7 @@ export function initialsOf(name: string): string {
 }
 
 export function loadSettings(storage: Pick<Storage, 'getItem'> | undefined = globalThis.localStorage): UserSettings {
-  const defaults: UserSettings = { userName: '', initials: '', theme: 'light', qat: DEFAULT_QAT, unit: 'in', recentSymbols: [], reduceMotion: false }
+  const defaults: UserSettings = { userName: '', initials: '', theme: 'light', qat: DEFAULT_QAT, unit: 'in', recentSymbols: [], reduceMotion: false, ...DEFAULT_WRITING }
   try {
     const raw = storage?.getItem(KEY)
     if (!raw) return defaults
@@ -35,7 +36,8 @@ export function loadSettings(storage: Pick<Storage, 'getItem'> | undefined = glo
       ...defaults, ...parsed,
       qat: Array.isArray(parsed.qat) ? parsed.qat.filter(x => typeof x === 'string') : defaults.qat,
       recentSymbols: Array.isArray(parsed.recentSymbols) ? parsed.recentSymbols.slice(0, 20) : [],
-      reduceMotion: typeof parsed.reduceMotion === 'boolean' ? parsed.reduceMotion : defaults.reduceMotion
+      reduceMotion: typeof parsed.reduceMotion === 'boolean' ? parsed.reduceMotion : defaults.reduceMotion,
+      ...readWriting(parsed)
     }
   } catch { return defaults }
 }

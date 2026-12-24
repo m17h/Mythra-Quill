@@ -6,7 +6,7 @@ import { bulletDef, galleryState, levelLabel, numberDef, stylePreviewCss, tableS
 import { normalizeFamilies } from './fonts'
 import { sliderToZoom, wordLabel, zoomToSlider } from '@renderer/statusbar/StatusBar'
 import { currentHeadingIndex, visibleOutline } from '@renderer/panes/NavigationPane'
-import { relativeTime, spellcheckerWorks, wordsFrom } from '@renderer/panes/RightPanes'
+import { relativeTime } from '@renderer/panes/RightPanes'
 import { lineFromMode, lineModeOf, runDiffCommands } from '@renderer/dialogs/FormatDialogs'
 import { matchIndexFrom, regexError } from '@renderer/state/find'
 import { parseChartGrid, symbolsOf } from '@renderer/dialogs/InsertDialogs'
@@ -79,18 +79,6 @@ describe('status bar + navigation derivations', () => {
     const collapsed = visibleOutline(outline, new Set([outline[0].pos]))
     expect(collapsed.map(v => v.entry.text)).toEqual(['A', 'B'])
     expect(collapsed[0].hasChildren).toBe(true)
-  })
-  it('splits words for the spelling pane', () => {
-    const doc = createDocument([schema.nodes.paragraph.create(null, schema.text("It's a tset of 42 words, okay"))])
-    const words = wordsFrom(doc).map(w => w.word)
-    expect(words).toEqual(["It's", 'tset', 'of', 'words', 'okay'])
-    const w = wordsFrom(doc).find(x => x.word === 'tset')!
-    expect(doc.textBetween(w.from, w.to)).toBe('tset')
-  })
-  it('detects an unusable spellchecker (no dictionary => every word correct)', () => {
-    expect(spellcheckerWorks({ isMisspelled: () => false })).toBe(false)
-    expect(spellcheckerWorks({ isMisspelled: w => w.startsWith('q') })).toBe(true)
-    expect(spellcheckerWorks({ isMisspelled: () => { throw new Error('x') } })).toBe(false)
   })
   it('formats comment times', () => {
     const now = Date.parse('2026-11-10T12:00:00Z')

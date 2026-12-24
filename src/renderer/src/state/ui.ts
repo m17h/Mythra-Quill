@@ -4,7 +4,7 @@
 import { create } from 'zustand'
 
 export type RibbonTab = 'home' | 'insert' | 'design' | 'layout' | 'references' | 'review' | 'view' | 'tableDesign' | 'tableLayout' | 'pictureFormat'
-export type RightPane = 'comments' | 'styles' | 'reviewing' | 'spelling' | null
+export type RightPane = 'comments' | 'styles' | 'reviewing' | 'spelling' | 'thesaurus' | null
 export type BackstagePage = 'info' | 'new' | 'open' | 'save' | 'export' | 'print' | 'settings'
 
 export type DialogState =
@@ -41,6 +41,10 @@ export type DialogState =
   | { type: 'image' }
   | { type: 'toc' }
   | { type: 'watermark' }
+  | { type: 'autoCorrect'; tab?: 'autocorrect' | 'autoformat' | 'exceptions' | 'proofing' }
+  | { type: 'language' }
+  | { type: 'saveQuickPart' }
+  | { type: 'quickParts' }
   | { type: 'message'; title: string; message: string; buttons?: string[]; onResult?: (button: string) => void }
   | { type: 'prompt'; title: string; label: string; value?: string; onOk: (value: string) => void }
 

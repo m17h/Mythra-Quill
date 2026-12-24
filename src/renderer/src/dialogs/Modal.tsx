@@ -40,7 +40,7 @@ export function Modal(props: {
   }
   useEffect(() => {
     const el = ref.current
-    const first = el?.querySelector<HTMLElement>('[autofocus], [data-autofocus], .modal-body input:not([type=checkbox]):not([type=radio]), .modal-body select, .modal-body textarea, button.primary')
+    const first = el?.querySelector<HTMLElement>('[autofocus], [data-autofocus], .modal-body input:not([type=checkbox]):not([type=radio]), .modal-body select, .modal-body textarea, button.primary') ?? el?.querySelector<HTMLElement>('.modal-footer button') // Without focus, Esc would not reach the dialog.
     first?.focus({ preventScroll: true })
     if (first instanceof HTMLInputElement) first.select()
   }, [])

@@ -12,3 +12,4 @@ declare module 'nspell' {
   function nspell(aff: string | Uint8Array, dic?: string | Uint8Array): NSpell
   export default nspell
 }
+declare module '*?url' { const url: string; export default url }

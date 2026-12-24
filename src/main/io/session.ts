@@ -3,6 +3,7 @@ import { basename, dirname, extname, isAbsolute, join, resolve } from 'node:path
 import { readFile, writeFile, rename, unlink, mkdir, readdir } from 'node:fs/promises'
 import { randomUUID } from 'node:crypto'
 import type { DirtyQuery, DirtyResponse, DocumentState } from '../../preload/app'
+import { setSpellLanguages } from './spellLanguages'
 
 interface Session extends DocumentState { ready: boolean; pending: string[]; bypassClose: boolean; checking: boolean; recoveryPending: string[]; recoverySource?: string }
 const sessions = new Map<number, Session>()
@@ -128,6 +129,7 @@ export function registerFileIpc(createWindow: () => BrowserWindow): void {
   })
   ipcMain.on('app:replace-misspelling', (event, word: unknown) => { const win = owner(event); if (typeof word === 'string' && word.length <= 256) win.webContents.replaceMisspelling(word) })
   ipcMain.on('app:add-to-dictionary', (event, word: unknown) => { const win = owner(event); if (typeof word === 'string' && word.length > 0 && word.length <= 256 && !/[\r\n\0]/.test(word)) win.webContents.session.addWordToSpellCheckerDictionary(word) })
+  ipcMain.on('app:set-spell-languages', (event, languages: unknown) => { const win = owner(event); if (Array.isArray(languages)) setSpellLanguages(win.webContents.session, languages.filter((l): l is string => typeof l === 'string').slice(0, 8)) })
   ipcMain.handle('app:save-recovery', async (event, bytes: unknown) => {
     const win = owner(event)
     if (!(bytes instanceof Uint8Array) || bytes.length > 128 * 1024 * 1024) throw new Error('Invalid recovery snapshot')

@@ -7,6 +7,7 @@ export interface AppExtras {
   onContextMenu(cb: (info: ContextMenuInfo) => void): () => void
   replaceMisspelling(word: string): void
   addToDictionary(word: string): void
+  setSpellLanguages(languages: string[]): void
   spell: { isMisspelled(word: string): boolean; suggestions(word: string): string[] }
   fonts(): Promise<string[]>
   /** Electron clipboard (preload): html/text plus a PNG data URL when the clipboard holds an image. */

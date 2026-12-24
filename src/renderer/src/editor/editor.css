@@ -118,6 +118,14 @@ section.q-section { display: flow-root; position: relative; z-index: 0; box-sizi
 .q-editor del.q-del, .q-editor .q-del { text-decoration: line-through; text-decoration-color: var(--rev-color, #c00000); color: var(--rev-color, #c00000); }
 .q-search { background: rgba(255, 235, 59, 0.55); border-radius: 1px; }
 .q-search-active { background: rgba(255, 152, 0, 0.75); outline: 1px solid #e65100; }
+/* Proofing underlines, drawn as backgrounds so they never cover or change the text's own underline. */
+.q-proof { background-repeat: repeat-x; background-position: left bottom; }
+.q-proof-spelling { background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='4' height='3'%3E%3Cpath d='M0 2.5 1 1 2 .8 3 2.2 4 2.5' fill='none' stroke='%23d32f2f'/%3E%3C/svg%3E"); background-size: 4px 3px; }
+.q-proof-grammar { background-image: linear-gradient(#1f6fd6 0 1px, transparent 1px 2px, #1f6fd6 2px 3px); background-size: 4px 3px; }
+.q-proof-style { background-image: linear-gradient(to right, #a06a00 0 2px, transparent 2px 4px); background-size: 4px 1.5px; }
+/* Read Aloud (CSS Custom Highlights: nothing in the document changes). */
+::highlight(q-read-sentence) { background-color: #e3e9f4; }
+::highlight(q-read-word) { background-color: #ffd34d; color: #000; }
 
 /* formatting marks */
 .show-marks .q-editor .q-p::after { content: "¶"; color: #4a7fd6; font-weight: 400; font-style: normal; text-decoration: none; display: inline; font-family: Arial, sans-serif; }
@@ -239,7 +247,7 @@ section.q-section { display: flow-root; position: relative; z-index: 0; box-sizi
   html.q-printing section.q-section { box-shadow: none !important; margin: 0 !important; -webkit-print-color-adjust: exact; print-color-adjust: exact; }
   html.q-printing .q-gap, html.q-printing .q-hf-overlay, html.q-printing .q-ruler, html.q-printing .q-ruler-row, html.q-printing .selectedCell::after, html.q-printing .column-resize-handle, html.q-printing .q-handle, html.q-printing .ProseMirror-gapcursor { display: none !important; }
   html.q-printing { --q-gap: 0px; }
-  html.q-printing .q-search, html.q-printing .q-search-active { background: none !important; outline: none !important; }
+  html.q-printing .q-search, html.q-printing .q-search-active, html.q-printing .q-proof { background: none !important; outline: none !important; }
   html.q-printing .q-comment, html.q-printing span[data-comment], html.q-printing .q-comment-active { background: none !important; border: none !important; }
   html.q-printing .ProseMirror-selectednode { outline: none !important; }
   html.q-printing .q-field:hover { background: none; }

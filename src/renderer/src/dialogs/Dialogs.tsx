@@ -48,6 +48,11 @@ const LineNumbersDialog = dialog(layoutDialogs, m => m.LineNumbersDialog)
 const SortDialog = dialog(() => import('./SortDialog'), m => m.SortDialog)
 const PasteSpecialDialog = dialog(() => import('./PasteSpecialDialog'), m => m.PasteSpecialDialog)
 const PictureLayoutDialog = dialog(() => import('./PictureDialogs'), m => m.PictureLayoutDialog)
+const AutoCorrectDialog = dialog(() => import('./AutoCorrectDialog'), m => m.AutoCorrectDialog)
+const LanguageDialog = dialog(() => import('./LanguageDialog'), m => m.LanguageDialog)
+const quickPartsDialogs = () => import('./QuickPartsDialogs')
+const SaveQuickPartDialog = dialog(quickPartsDialogs, m => m.SaveQuickPartDialog)
+const QuickPartsDialog = dialog(quickPartsDialogs, m => m.QuickPartsDialog)
 const CrossReferenceDialog = dialog(() => import('./CrossReferenceDialog'), m => m.CrossReferenceDialog)
 
 function MessageDialog({ d }: { d: Extract<DialogState, { type: 'message' }> }): JSX.Element {
@@ -107,6 +112,10 @@ function DialogBody({ d }: { d: DialogState }): JSX.Element | null {
     case 'shape': return <ShapeDialog />
     case 'toc': return <TocDialog />
     case 'watermark': return <WatermarkDialog />
+    case 'autoCorrect': return <AutoCorrectDialog tab={d.tab} />
+    case 'language': return <LanguageDialog />
+    case 'saveQuickPart': return <SaveQuickPartDialog />
+    case 'quickParts': return <QuickPartsDialog />
     case 'message': return <MessageDialog d={d} />
     case 'prompt': return <PromptDialog d={d} />
     default: return null

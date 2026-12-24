@@ -8,6 +8,8 @@ import { createDocument, docAttrs, documentOutline, documentStats, findBlockById
 import type { NumberingDef } from '../model/numbering'
 import { ORIGIN } from '../model/state'
 import * as commands from '../commands'
+import { textStatistics } from '../proofing/readability'
+import { isEnglish } from '../proofing/languages'
 import { importMarkdown } from '../io/markdown'
 import { isToolName, toolRegistry, isReadTool, type ToolName, type TextAnchor } from './schemas'
 import { boundedResult, resolveAnchor, validateNode } from './addressing'
@@ -142,6 +144,10 @@ function read(ctx: ToolContext, name: ToolName, raw: unknown): ToolResult {
     }
     case 'comments': { const a = toolRegistry.comments.schema.parse(raw); return paginated(commands.listComments(doc).map(c => ({ ...c, target: anchorForRange(state, c.from, c.to) })), a.offset, a.limit) }
     case 'track_changes': { const a = toolRegistry.track_changes.schema.parse(raw); const r = a.target ? resolveAnchor(doc, a.target) : {}; return paginated(commands.filterChanges(commands.listChanges(doc), { ...r, id: a.id, author: a.author }).map(c => ({ ...c, target: anchorForRange(state, c.from, c.to) })), a.offset, a.limit) }
+    case 'proofing': {
+      const a = toolRegistry.proofing.schema.parse(raw), r = a.target ? resolveAnchor(doc, a.target) : null, language = docAttrs(doc).settings.language
+      return { language, ...textStatistics(r ? doc.cut(r.from, r.to) : doc, { includeNotes: a.includeNotes, includeTextBoxes: a.includeNotes, english: isEnglish(language) }) }
+    }
     case 'notes': { const a = toolRegistry.notes.schema.parse(raw); return paginated(commands.listNotes(doc).map(n => ({ ...n, pos: undefined, target: anchorForRange(state, n.pos, n.pos + 1), blocks: doc.nodeAt(n.pos)!.attrs.content })), a.offset, a.limit) }
     case 'table_operation': {
       const a = toolRegistry.table_operation.schema.parse(raw), table = blockById(doc, must(a.table, 'table id required')).node
@@ -340,6 +346,13 @@ function mutate(op: Operation, name: ToolName, raw: unknown): ToolResult {
       return { sorted: true }
     }
     case 'change_case': { const a = toolRegistry.change_case.schema.parse(raw); op.select(a.target); op.run(commands.changeCase(a.mode)); return { id: a.target.block } }
+    case 'proofing': {
+      const a = toolRegistry.proofing.schema.parse(raw)
+      const range = a.target ? resolveAnchor(op.doc, a.target) : undefined
+      if (a.action === 'set_language') { const lang = must(a.language, 'language required'); op.run(range ? commands.setProofing({ lang }, range) : commands.setDocumentLanguage(lang)) }
+      else op.run(commands.setProofing({ noProof: a.off }, must(range, 'target required')))
+      return { updated: true }
+    }
     case 'set_metadata': { const a = toolRegistry.set_metadata.schema.parse(raw); if (a.metadata) op.run(commands.setMetadata(a.metadata)); if (a.settings) op.run(commands.setSettings(a.settings)); return { updated: true } }
     default: throw new Error(`Not a mutating operation: ${name}`)
   }

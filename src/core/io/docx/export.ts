@@ -7,6 +7,7 @@ import { drawing, shapeXml, SHAPE_URI } from './drawing'
 import { chartXml, chartWorkbook } from './charts'
 import { latexToOmml } from './math'
 import { revisionAttrs, writePara, writeRun, writeBorders, rgb, type Props } from './properties'
+import { writeProofing } from './proofing'
 const REL = 'http://schemas.openxmlformats.org/officeDocument/2006/relationships/'
 const CT = 'application/vnd.openxmlformats-officedocument.wordprocessingml.'
 interface Relationship { id: string; type: string; target: string; external?: boolean }
@@ -41,6 +42,7 @@ export async function exportDocx(doc: PMNode): Promise<Uint8Array> {
       case 'underline': delete p.underline; extra += tag('w:u', { 'w:val': m.attrs.style, 'w:color': m.attrs.color ? rgb(m.attrs.color) : undefined }); break
       case 'strike': p[m.attrs.double ? 'doubleStrike' : 'strike'] = true; break
       case 'char_style': extra += w('rStyle', m.attrs.styleId); break
+      case 'proofing': extra += writeProofing(m); break
     }
     for (const m of marks) if (m.type.name === 'format_change') extra += tag('w:rPrChange', revisionAttrs(m.attrs), tag('w:rPr', {}, markProps((m.attrs.before ?? []).filter((m: Props) => m.type !== 'format_change').map((m: Props) => schema.markFromJSON(m)))))
     return extra + writeRun(p)

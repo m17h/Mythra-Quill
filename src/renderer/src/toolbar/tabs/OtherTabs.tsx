@@ -2,7 +2,7 @@
 import type { JSX } from 'react'
 import {
   Palette, Droplet, Stamp, Rows3, PanelsTopLeft, RectangleVertical, FileText, Columns2, FileX2, IndentIncrease, IndentDecrease, ArrowUpToLine, ArrowDownToLine,
-  WrapText, TableOfContents, RefreshCw, FileSignature, NotebookPen, ChevronsDown, Captions, Braces, SpellCheck2, Calculator, MessageSquarePlus, MessageSquareX,
+  WrapText, TableOfContents, RefreshCw, FileSignature, NotebookPen, ChevronsDown, Captions, Braces, MessageSquarePlus, MessageSquareX,
   ChevronLeft, ChevronRight, MessagesSquare, MessageSquareCheck, FilePenLine, Eye, PanelRight, Check, X, BookOpen, Monitor, FileType,
   ZoomIn, Percent, File, MoveHorizontal, ListOrdered, BringToFront, SendToBack, SquareSplitVertical, AlignVerticalSpaceAround, Link2
 } from 'lucide-react'
@@ -15,6 +15,7 @@ import { run, isEnabled } from '@renderer/commands/registry'
 import { RButton, RCheck, RColor, RDropdown, RSpin, RSplit, RStack } from '../controls'
 import { AdaptiveGroup as RGroup } from '../AdaptiveRibbon'
 import * as menus from '../menus'
+import { WritingGroups } from './WritingGroups'
 import { STYLE_SETS } from '@renderer/commands/actions/layout'
 import { ClaudeLogo } from '@renderer/claude/ClaudeLogo'
 import { useSettings } from '@renderer/state/settings'
@@ -146,10 +147,7 @@ export function ReviewTab(): JSX.Element {
   const markup = useEditorView(s => s.markup ?? 'all')
   const label = { all: 'All Markup', simple: 'Simple Markup', none: 'No Markup', original: 'Original' }[markup]
   return <>
-    <RGroup label="Proofing" icon={SpellCheck2} compact>
-      <RButton icon={SpellCheck2} label="Spelling & Grammar" command="review.spelling" large />
-      <RButton icon={Calculator} label="Word Count" command="review.wordCount" large />
-    </RGroup>
+    <WritingGroups />
     <RGroup label="Comments" icon={MessagesSquare} priority={-1} compact>
       <RButton icon={MessageSquarePlus} label="New Comment" command="insert.comment" large />
       <RSplit icon={MessageSquareX} label="Delete" command="review.deleteComment" large items={menus.deleteCommentMenu} />

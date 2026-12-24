@@ -16,6 +16,7 @@ import { createNodeViews, markViews } from './nodeviews'
 import { pushViewOptions } from './options'
 import { paginationKey, setLayoutPublisher } from './pagination'
 import { registerSearchView } from './search'
+import { nativeSpelling } from './proofing'
 import { interactionHooks } from './interaction'
 import { startHeaderFooterSession, zoneAt, type HFSession } from './hfEditor'
 import { HorizontalRuler, VerticalRuler } from './Ruler'
@@ -52,7 +53,7 @@ export function Editor(): JSX.Element {
       nodeViews: createNodeViews(),
       markViews,
       editable: () => vs().mode !== 'read' && !vs().headerFooter,
-      attributes: { class: 'q-editor', spellcheck: 'true', role: 'textbox', 'aria-multiline': 'true', 'aria-label': 'Document' },
+      attributes: state => ({ class: 'q-editor', spellcheck: nativeSpelling(state), role: 'textbox', 'aria-multiline': 'true', 'aria-label': 'Document' }),
       scrollThreshold: 40,
       scrollMargin: { top: 60, bottom: 60, left: 20, right: 20 }
     })

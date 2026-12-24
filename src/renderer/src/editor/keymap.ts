@@ -1,11 +1,10 @@
 /**
- * Editing keymaps and input rules (Word-like). Formatting shortcuts (Mod-b, ...) are NOT bound here:
+ * Editing keymaps (Word-like); AutoCorrect and automatic lists are in autocorrect.ts. Formatting shortcuts (Mod-b, ...) are NOT bound here:
  * the native menu sends them as app:command to the chrome's handler (see ARCHITECTURE.md).
  */
 import { keymap } from 'prosemirror-keymap'
 import { baseKeymap, chainCommands } from 'prosemirror-commands'
 import { redo, undo } from 'prosemirror-history'
-import { InputRule, inputRules, smartQuotes, ellipsis, undoInputRule } from 'prosemirror-inputrules'
 import { TextSelection, type Command, type EditorState, type Plugin, type Transaction } from 'prosemirror-state'
 import { addRowAfter, goToNextCell, isInTable } from 'prosemirror-tables'
 import { changeListLevel, indent, insertLineBreak, insertPageBreak, insertTab, selectedParagraphs, splitParagraph } from '@core/commands'
@@ -73,35 +72,8 @@ export function editingKeymaps(): Plugin[] {
       'Ctrl-Shift-Enter': insertLineBreak('column'),
       Tab: tabCommand(1),
       'Shift-Tab': tabCommand(-1),
-      Backspace: chainCommands(undoInputRule, backspaceListLabel)
+      Backspace: backspaceListLabel
     }),
     keymap(baseKeymap)
   ]
-}
-
-function listRule(regexp: RegExp, numId: string): InputRule {
-  return new InputRule(regexp, (state, _match, start, end) => {
-    const $start = state.doc.resolve(start)
-    const para = $start.parent
-    if (para.type.name !== 'paragraph' || para.attrs.numId) return null
-    if (!docAttrs(state.doc).numbering.some(d => d.id === numId)) return null
-    const tr = state.tr.delete(start, end)
-    tr.setNodeMarkup($start.before(), undefined, { ...para.attrs, numId, numLevel: 0, styleId: para.attrs.styleId === 'Normal' ? 'ListParagraph' : para.attrs.styleId })
-    return tr
-  })
-}
-const replaceRule = (re: RegExp, text: string, keep = 0) => new InputRule(re, (state, match, start, end) => state.tr.insertText(text + (keep ? match[0].slice(-keep) : ''), start, end))
-
-export function quillInputRules(): Plugin {
-  return inputRules({
-    rules: [
-      listRule(/^\s*[*\-•]\s$/, 'bullet'),
-      listRule(/^\s*1[.)]\s$/, 'decimal'),
-      ...smartQuotes, ellipsis,
-      replaceRule(/\s--\s$/, ' – '),
-      new InputRule(/(\S)--(\S)$/, (state, match, start, end) => state.tr.insertText(`${match[1]}—${match[2]}`, start, end)),
-      replaceRule(/\(c\)$/i, '©'), replaceRule(/\(r\)$/i, '®'), replaceRule(/\(tm\)$/i, '™'),
-      replaceRule(/->$/, '→'), replaceRule(/<-$/, '←')
-    ]
-  })
 }
