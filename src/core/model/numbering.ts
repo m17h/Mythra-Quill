@@ -74,33 +74,43 @@ export function formatNumber(n: number, format: NumFormat): string {
 
 export interface ListLabel { label: string; level: LevelDef; numId: string; numLevel: number }
 
+/** Hands out list labels in document order; one instance per pass over the document. */
+export class ListNumberer {
+  private defs: Map<string, NumberingDef>
+  private counters = new Map<string, number[]>()
+  constructor(numbering: readonly NumberingDef[] | null | undefined) { this.defs = new Map((numbering ?? []).map(d => [d.id, d])) }
+  /** Label of the next paragraph in list `numId`, or null when the list is not defined. */
+  next(numId: string, level: number | null | undefined): ListLabel | null {
+    const def = this.defs.get(numId)
+    if (!def) return null
+    const numLevel = Math.max(0, Math.min(8, level ?? 0))
+    const lv = def.levels[numLevel] ?? def.levels[0]
+    let c = this.counters.get(numId)
+    if (!c) { c = def.levels.map(l => l.start - 1); this.counters.set(numId, c) }
+    c[numLevel] = (c[numLevel] ?? lv.start - 1) + 1
+    for (let i = numLevel + 1; i < c.length; i++) c[i] = (def.levels[i]?.start ?? 1) - 1
+    const label = lv.format === 'bullet' ? lv.text : lv.format === 'none' ? '' : lv.text.replace(/%([1-9])/g, (_, d: string) => {
+      const i = Number(d) - 1
+      const l = def.levels[i] ?? lv
+      const value = i <= numLevel ? Math.max(c[i], l.start) : l.start
+      return formatNumber(value, i === numLevel ? lv.format : l.format)
+    })
+    return { label, level: lv, numId, numLevel }
+  }
+}
+
 /**
  * Compute list labels for every numbered paragraph in document order (including paragraphs in tables).
  * Returns paragraph position -> label. Pure; the renderer decorates from this and IO exports from defs.
  */
 export function computeListLabels(doc: PMNode): Map<number, ListLabel> {
-  const defs = new Map<string, NumberingDef>(((doc.attrs.numbering ?? []) as NumberingDef[]).map(d => [d.id, d]))
-  const counters = new Map<string, number[]>()
+  const numberer = new ListNumberer(doc.attrs.numbering as NumberingDef[] | null)
   const labels = new Map<number, ListLabel>()
   doc.descendants((node, pos) => {
     if (node.type.name !== 'paragraph') return true
     const numId = node.attrs.numId as string | null
-    if (!numId) return false
-    const def = defs.get(numId)
-    if (!def) return false
-    const numLevel = Math.max(0, Math.min(8, (node.attrs.numLevel as number) ?? 0))
-    const level = def.levels[numLevel] ?? def.levels[0]
-    let c = counters.get(numId)
-    if (!c) { c = def.levels.map(l => l.start - 1); counters.set(numId, c) }
-    c[numLevel] = (c[numLevel] ?? level.start - 1) + 1
-    for (let i = numLevel + 1; i < c.length; i++) c[i] = (def.levels[i]?.start ?? 1) - 1
-    const label = level.format === 'bullet' ? level.text : level.format === 'none' ? '' : level.text.replace(/%([1-9])/g, (_, d: string) => {
-      const i = Number(d) - 1
-      const lv = def.levels[i] ?? level
-      const value = i <= numLevel ? Math.max(c![i], lv.start) : lv.start
-      return formatNumber(value, i === numLevel ? level.format : lv.format)
-    })
-    labels.set(pos, { label, level, numId, numLevel })
+    const label = numId ? numberer.next(numId, node.attrs.numLevel as number | null) : null
+    if (label) labels.set(pos, label)
     return false
   })
   return labels

@@ -24,7 +24,12 @@ export function useFileCommands(): void {
     if (!api?.files || !api?.app) return
     let disposed = false, queue = Promise.resolve(), saving: Promise<boolean> | null = null, recovering = false
     const report = (error: unknown) => { console.error('Mythra Quill file operation:', error); void api.app.showError(error instanceof Error ? error.message : String(error)).catch(() => {}) }
-    const syncTitle = () => { const s = useDoc.getState(); api.app.setTitle({ path: s.filePath, dirty: s.dirty, title: documentTitle(s) }) }
+    let shownTitle = ''
+    // Runs for every transaction: only tell the main process when the title bar changes.
+    const syncTitle = () => {
+      const s = useDoc.getState(), title = { path: s.filePath, dirty: s.dirty, title: documentTitle(s) }, key = JSON.stringify(title)
+      if (key !== shownTitle) { shownTitle = key; api.app.setTitle(title) }
+    }
     const save = (saveAs = false): Promise<boolean> => {
       if (saving) return saving
       saving = (async () => {

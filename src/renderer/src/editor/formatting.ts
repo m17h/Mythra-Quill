@@ -2,14 +2,16 @@
  * Formatting decorations: effective paragraph styling (styles + direct attrs), list labels, table
  * style rendering, character styles, run_off overrides, section page geometry (incl. column width),
  * formatting marks (spaces), footnote numbers and tracked-change rendering for the four markup modes.
- * Recomputed on document/option changes with per-node memoisation, so typing stays cheap.
+ * After a change every block's decorations are looked up in a per-node cache and only blocks whose content,
+ * neighbours, list labels, note numbers or active comment changed are decorated again (updateFormatting).
+ * buildFormatting is the plain full rebuild with the same result; formatting-incremental.test.ts compares them.
  * DOM-free at module load.
  */
 import { Plugin, PluginKey, type EditorState } from 'prosemirror-state'
 import { Decoration, DecorationSet } from 'prosemirror-view'
 import type { Mark, Node as PMNode } from 'prosemirror-model'
 import { TableMap } from 'prosemirror-tables'
-import { computeListLabels, type ListLabel } from '@core/model/numbering'
+import { computeListLabels, ListNumberer, type ListLabel } from '@core/model/numbering'
 import { docAttrs } from '@core/model/document'
 import type { RunProps, StyleSheet } from '@core/model/styles'
 import type { BlockRevision, ParaPropRevision, SectionAttrs } from '@core/model/schema'
@@ -17,6 +19,8 @@ import { applyRunOff, cellContext, cellCss, charStyleRun, effectiveParagraph, li
 import { authorColor, describeFormatChange, isSymbolFont, listLabelLayout, noteNumbers, sectionColumns } from './layout/pure'
 import { fontStack } from '@core/model/styles'
 import { viewOptions, viewOptionsKey, type ViewOptions } from './options'
+import { blockFacts } from './blockFacts'
+import { buildDecorationTree, movedDecoration, treeSet, type TreeChildren } from './decorationTree'
 
 const PX = 96 / 72
 
@@ -24,6 +28,8 @@ export interface FormattingState {
   decorations: DecorationSet
   labels: Map<number, ListLabel>
   notes: Map<number, { number: number; kind: 'footnote' | 'endnote'; id: string }>
+  /** What the cached decorations of a block depend on besides the block (null: built without the cache). */
+  shared: SharedInputs | null
 }
 export const formattingKey = new PluginKey<FormattingState>('quill:formatting')
 
@@ -242,6 +248,7 @@ function sectionDecos(ctx: Ctx, node: PMNode, pos: number, index: number): void 
   ctx.decos.push(Decoration.node(pos, pos + node.nodeSize, attrs))
 }
 
+/** Every decoration from scratch, without the block cache. */
 export function buildFormatting(state: EditorState): FormattingState {
   const doc = state.doc
   const { styles } = docAttrs(doc)
@@ -256,16 +263,121 @@ export function buildFormatting(state: EditorState): FormattingState {
     sectionDecos(ctx, section, offset, index++)
     blockDecos(ctx, section, offset + 1, null, '')
   })
-  for (const [pos, n] of notes) ctx.decos.push(Decoration.node(pos, pos + 1, { 'data-note-number': String(n.number) }, { noteNumber: n.number, noteKind: n.kind }))
+  for (const [pos, n] of notes) ctx.decos.push(noteDeco(pos, n))
   // Comment under the cursor / selected in the comments pane.
   const active = opts.activeCommentId ?? commentAt(state)
-  if (active) {
-    doc.descendants((n, p) => {
-      if (n.isText && n.marks.some(m => m.type.name === 'comment' && m.attrs.id === active)) ctx.decos.push(Decoration.inline(p, p + n.nodeSize, { class: 'q-comment-active' }))
-      return true
-    })
-  }
-  return { decorations: DecorationSet.create(doc, ctx.decos), labels, notes }
+  if (active) commentDecos(ctx, doc, 0, active)
+  return { decorations: buildDecorationTree(doc, ctx.decos), labels, notes, shared: null }
+}
+
+/** Inputs shared by all blocks. Compared by identity: a changed document attribute or option redoes every block. */
+interface SharedInputs { attrs: unknown; metrics: number; showMarks: boolean; mode: string; markup: string }
+function sharedInputs(state: EditorState, last: SharedInputs | null): SharedInputs {
+  const o = viewOptions(state)
+  const next: SharedInputs = { attrs: state.doc.attrs, metrics: lineMetricsVersion(), showMarks: o.showMarks, mode: o.mode, markup: o.markup ?? 'all' }
+  return last && (Object.keys(next) as (keyof SharedInputs)[]).every(k => last[k] === next[k]) ? last : next
+}
+
+type NoteNumber = { number: number; kind: 'footnote' | 'endnote'; id: string }
+interface BlockEntry {
+  shared: SharedInputs
+  prev: object | null
+  next: object | null
+  labels: readonly (ListLabel | null)[]
+  notes: readonly NoteNumber[]
+  /** Active comment, when this block contains it. */
+  comment: string | null
+  /** Decorations on the block node itself / inside it (relative positions). */
+  outer: readonly Decoration[]
+  inner: DecorationSet
+}
+const blockCache = new WeakMap<PMNode, BlockEntry>()
+const NO_LABELS: readonly (ListLabel | null)[] = []
+const NO_NOTES: readonly NoteNumber[] = []
+const sameLabels = (a: readonly (ListLabel | null)[], b: readonly (ListLabel | null)[]) => a === b || (a.length === b.length && a.every((x, i) => { const y = b[i]; return x === y || (!!x && !!y && x.label === y.label && x.level === y.level && x.numId === y.numId && x.numLevel === y.numLevel) }))
+const sameNotes = (a: readonly NoteNumber[], b: readonly NoteNumber[]) => a === b || (a.length === b.length && a.every((x, i) => x.number === b[i].number && x.kind === b[i].kind))
+const paragraphAttrs = (n: PMNode | null): object | null => n?.type.name === 'paragraph' ? n.attrs : null
+
+/** The same decorations as buildFormatting(state), reusing the blocks that `last` (or any earlier state) decorated. */
+export function updateFormatting(state: EditorState, last: FormattingState | null): FormattingState {
+  const doc = state.doc
+  const attrs = docAttrs(doc)
+  const opts = viewOptions(state)
+  const shared = sharedInputs(state, last?.shared ?? null)
+  const active = opts.activeCommentId ?? commentAt(state)
+  const numberer = new ListNumberer(attrs.numbering)
+  const counters = { footnote: 0, endnote: 0 }
+  const labels = new Map<number, ListLabel>()
+  const notes = new Map<number, NoteNumber>()
+  const base = { sheet: attrs.styles, showMarks: opts.showMarks, mode: opts.mode, pageColor: (attrs.settings as { pageColor?: string | null }).pageColor ?? null, markup: opts.markup ?? 'all' as const }
+  const sectionDecorations: Ctx = { ...base, labels, decos: [] }
+  const sectionSets: TreeChildren = []
+  let index = 0
+  doc.forEach((section, secPos) => {
+    if (section.type.name !== 'section') return
+    sectionDecos(sectionDecorations, section, secPos, index++)
+    const local: Decoration[] = [], children: TreeChildren = []
+    const count = section.childCount
+    let prev: PMNode | null = null, node: PMNode | null = count ? section.child(0) : null
+    let offset = 0
+    for (let i = 0; i < count; i++) {
+      const block: PMNode = node!, pos = secPos + 1 + offset
+      const next = i + 1 < count ? section.child(i + 1) : null
+      const facts = blockFacts(block)
+      let blockLabels = NO_LABELS, blockNotes = NO_NOTES
+      if (facts.lists.length) {
+        blockLabels = facts.lists.map(l => {
+          const label = numberer.next(l.node.attrs.numId as string, l.node.attrs.numLevel as number | null)
+          if (label) labels.set(pos + l.off, label)
+          return label
+        })
+      }
+      if (facts.notes.length) {
+        blockNotes = facts.notes.map(({ off, node: n }) => {
+          const kind = n.attrs.kind === 'endnote' ? 'endnote' as const : 'footnote' as const
+          const note = { number: ++counters[kind], kind, id: (n.attrs.id as string) ?? `note-${pos + off}` }
+          notes.set(pos + off, note)
+          return note
+        })
+      }
+      const isParagraph = block.type.name === 'paragraph'
+      const prevAttrs = isParagraph ? paragraphAttrs(prev) : null, nextAttrs = isParagraph ? paragraphAttrs(next) : null
+      const comment = active && facts.comments?.has(active) ? active : null
+      let e = blockCache.get(block)
+      if (!e || e.shared !== shared || e.prev !== prevAttrs || e.next !== nextAttrs || e.comment !== comment || !sameLabels(e.labels, blockLabels) || !sameNotes(e.notes, blockNotes)) {
+        // Decorate the block as if its content started at position 0.
+        const ctx: Ctx = { ...base, labels: new Map(), decos: [] }
+        facts.lists.forEach((l, k) => { const label = blockLabels[k]; if (label) ctx.labels.set(l.off - 1, label) })
+        if (isParagraph) paragraphDecos(ctx, block, -1, prev, next, null, '')
+        else if (block.type.name === 'table') tableDecos(ctx, block, -1)
+        facts.notes.forEach(({ off }, k) => ctx.decos.push(noteDeco(off - 1, blockNotes[k])))
+        if (comment) commentDecos(ctx, block, 0, comment)
+        const outer: Decoration[] = [], inner: Decoration[] = []
+        for (const d of ctx.decos) (d.from < 0 ? outer : inner).push(d)
+        e = { shared, prev: prevAttrs, next: nextAttrs, labels: blockLabels, notes: blockNotes, comment, outer, inner: buildDecorationTree(block, inner) }
+        blockCache.set(block, e)
+      }
+      const end = offset + block.nodeSize
+      for (const d of e.outer) local.push(movedDecoration(d, offset, end))
+      if (e.inner !== DecorationSet.empty) children.push(offset, end, e.inner)
+      prev = block; node = next; offset = end
+    }
+    const set = treeSet(local, children)
+    if (set !== DecorationSet.empty) sectionSets.push(secPos, secPos + section.nodeSize, set)
+  })
+  return { decorations: treeSet(sectionDecorations.decos, sectionSets), labels, notes, shared }
+}
+
+/** Identifies the current formatting of a block: a new object whenever anything that shapes the block changed. */
+export function blockFormattingToken(block: PMNode): object { return blockCache.get(block) ?? block }
+
+const noteDeco = (pos: number, n: { number: number; kind: string }): Decoration => Decoration.node(pos, pos + 1, { 'data-note-number': String(n.number) }, { noteNumber: n.number, noteKind: n.kind })
+/** Highlight the active comment's text inside `parent` (`start` = position of its content). */
+function commentDecos(ctx: Ctx, parent: PMNode, start: number, id: string): void {
+  parent.descendants((n, p) => {
+    if (n.isText && n.marks.some(m => m.type.name === 'comment' && m.attrs.id === id)) ctx.decos.push(Decoration.inline(start + p, start + p + n.nodeSize, { class: 'q-comment-active' }))
+    return true
+  })
 }
 
 function commentAt(state: EditorState): string | null {
@@ -279,17 +391,20 @@ export function formattingPlugin(): Plugin<FormattingState> {
   return new Plugin<FormattingState>({
     key: formattingKey,
     state: {
-      init: (_c, state) => buildFormatting(state),
+      init: (_c, state) => updateFormatting(state, null),
       apply(tr, value, oldState, newState) {
         const optsChanged = !!tr.getMeta(viewOptionsKey)
-        if (tr.docChanged || optsChanged) return buildFormatting(newState)
-        if (tr.selectionSet && viewOptions(newState).activeCommentId === null && commentAt(oldState) !== commentAt(newState)) return buildFormatting(newState)
+        if (tr.docChanged || optsChanged) return updateFormatting(newState, value)
+        if (tr.selectionSet && viewOptions(newState).activeCommentId === null && commentAt(oldState) !== commentAt(newState)) return updateFormatting(newState, value)
         return value
       }
     },
     props: { decorations: state => formattingKey.getState(state)?.decorations ?? DecorationSet.empty }
   })
 }
+
+/** Effective formatting of a paragraph that has been decorated. */
+export const effectiveOf = (node: PMNode): EffectiveFormatting | null => effCache.get(node)?.eff ?? null
 
 /** Effective formatting of the paragraph node decorated at `pos` (for the paginator / ruler). */
 export function effectiveAt(state: EditorState, pos: number): EffectiveFormatting | null {

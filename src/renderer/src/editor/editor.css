@@ -137,6 +137,8 @@ section.q-section { display: flow-root; position: relative; z-index: 0; box-sizi
 .q-pbw-cell { position: relative; }
 .q-pbw-inner { position: absolute; top: 0; left: 0; }
 .q-pbw-inner > * { position: absolute; }
+/* Far from the visible part (farWidgets.ts); printing shows all of them. */
+@media screen { .q-pbw-inner.q-far { display: none; } }
 .q-zone { left: 0; }
 .q-hf { color: inherit; }
 .q-hf .q-p, .q-notes .q-p, .q-endnotes .q-p { min-height: 1em; }

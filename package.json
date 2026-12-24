@@ -16,6 +16,7 @@
     "test": "vitest run",
     "test:watch": "vitest",
     "verify": "npm run typecheck && npm run test && npm run build",
+    "bench": "node scripts/bench/bench.mjs",
     "icon": "electron build/render-icon.cjs",
     "dist:win": "electron-vite build && electron-builder --win",
     "dist:mac": "electron-vite build && electron-builder --mac"

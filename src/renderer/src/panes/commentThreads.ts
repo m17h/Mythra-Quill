@@ -8,6 +8,7 @@
  */
 import type { Node as PMNode } from 'prosemirror-model'
 import type { CommentDef } from '@core/model/schema'
+import { blockFacts, forEachBlock } from '@renderer/editor/blockFacts'
 
 export interface CommentThread { def: CommentDef; from: number; to: number; quote: string; replies: CommentDef[] }
 
@@ -20,7 +21,7 @@ function compute(doc: PMNode): CommentThread[] {
   if (!defs.length) return EMPTY
   const roots = defs.filter(d => !d.parentId)
   const spans = new Map<string, { from: number; to: number; quote: string }>(roots.map(d => [d.id, { from: -1, to: -1, quote: '' }]))
-  doc.descendants((node, pos) => {
+  const visit = (node: PMNode, pos: number) => {
     if (!node.isInline) return true
     for (const m of node.marks) {
       if (m.type.name !== 'comment') continue
@@ -32,7 +33,9 @@ function compute(doc: PMNode): CommentThread[] {
       span.quote += node.text ?? ''
     }
     return true
-  })
+  }
+  // Only the blocks with comments are read again after an edit.
+  forEachBlock(doc, (block, at) => { if (blockFacts(block).comments) block.descendants((node, off) => visit(node, at + 1 + off)) })
   return roots.map(def => {
     const replies: CommentDef[] = []
     const ids = new Set([def.id])

@@ -15,6 +15,7 @@ import { useEditorView, registerPageSizeSource } from './viewState'
 import { createNodeViews, markViews } from './nodeviews'
 import { pushViewOptions } from './options'
 import { paginationKey, setLayoutPublisher } from './pagination'
+import { skipReactSelectionTracking } from './reactFocus'
 import { registerSearchView } from './search'
 import { interactionHooks } from './interaction'
 import { startHeaderFooterSession, zoneAt, type HFSession } from './hfEditor'
@@ -56,6 +57,7 @@ export function Editor(): JSX.Element {
       scrollThreshold: 40,
       scrollMargin: { top: 60, bottom: 60, left: 20, right: 20 }
     })
+    skipReactSelectionTracking(view.dom)
     useDoc.getState().setView(view)
     // Real font metrics for "single" line spacing; re-render paragraphs when they change (fonts loaded).
     const relayoutFormatting = () => { const v = useDoc.getState().view; if (v && !v.isDestroyed) v.dispatch(v.state.tr.setMeta(viewOptionsKey, {}).setMeta('addToHistory', false)) }
