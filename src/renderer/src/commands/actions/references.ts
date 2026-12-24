@@ -84,7 +84,7 @@ export function referenceCommands(): CommandDef[] {
       }
     }), enabled: canCite }),
     doc({ id: 'references.manageSources', label: 'Manage Sources…', run: () => open({ type: 'manageSources' }), enabled: () => !readOnly() }),
-    docCmd('references.citationStyle', 'Citation Style', arg => core.setCitationStyle(String(arg ?? 'apa'))),
+    docCmd('references.citationStyle', 'Citation Style', arg => core.setCitationStyle(String(arg ?? 'apa')), { choices: () => core.BIB_STYLES.map(s => ({ label: s.label, arg: s.id })) }),
     docCmd('references.insertBibliography', 'Insert Bibliography', arg => core.insertBibliography(arg === 'none' ? null : typeof arg === 'string' ? arg : undefined)),
     doc({ id: 'references.editCitation', label: 'Edit Citation…', run: () => open({ type: 'citation', edit: true }), enabled: () => !readOnly() && currentCitation() !== null }),
     doc({ id: 'references.editSource', label: 'Edit Source…', run: arg => {

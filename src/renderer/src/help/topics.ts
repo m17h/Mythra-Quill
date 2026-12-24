@@ -89,7 +89,7 @@ export const HELP_TOPICS: HelpTopic[] = [
   { id: 'forms', title: 'Forms people can fill in', section: 'Writing and formatting', keywords: 'content control checkbox drop-down date picker fillable form fields', body: [
     'Use **Insert > Forms** to add text boxes, check boxes, drop-down lists and date pickers. **Properties** sets the title, the choices and whether the field can be deleted.',
     'To let people change only the fields, open **Review > Restrict Editing**, choose **Filling in forms** and start protection. Tab moves from field to field. The fields also work in Word.'
-  ], show: [{ label: 'Insert a Field', command: 'forms.insert' }] },
+  ] },
 
   // ---------- Pages ----------
   { id: 'pagesetup', title: 'Margins, paper and orientation', section: 'Pages and layout', keywords: 'page setup landscape portrait a4 letter size', body: [
@@ -106,7 +106,7 @@ export const HELP_TOPICS: HelpTopic[] = [
   { id: 'design', title: 'Themes, page borders and cover pages', section: 'Pages and layout', keywords: 'theme colors fonts cover title page border blank page look', body: [
     '**Design > Themes** changes the colors and fonts of the whole document at once: headings, tables, shapes and charts follow. **Colors** and **Fonts** change just one of them, and you can make your own.',
     '**Design > Page Borders** draws a border around the page. **Insert > Cover Page** adds a designed first page; it uses the document’s title and author.'
-  ], show: [{ label: 'Page Borders', command: 'design.pageBorders' }, { label: 'Cover Page', command: 'insert.coverPage' }] },
+  ], show: [{ label: 'Page Borders', command: 'design.pageBorders' }] },
 
   // ---------- Tables, pictures ----------
   { id: 'tables', title: 'Work with tables', section: 'Tables, pictures and charts', keywords: 'rows columns merge cells sort header', body: [

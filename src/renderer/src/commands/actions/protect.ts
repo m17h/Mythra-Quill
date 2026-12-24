@@ -22,7 +22,7 @@ const typeOf = (arg: unknown): ControlType => CONTROL_TYPES.includes(arg as Cont
 
 export function protectCommands(): CommandDef[] {
   return [
-    docCmd('forms.insert', 'Insert Content Control', arg => insertContentControl(typeOf(arg === 'multiline' ? 'text' : arg), arg === 'multiline' ? { multiLine: true } : {}), { scope: 'text', run: arg => {
+    docCmd('forms.insert', 'Insert Content Control', arg => insertContentControl(typeOf(arg === 'multiline' ? 'text' : arg), arg === 'multiline' ? { multiLine: true } : {}), { scope: 'text', choices: () => [['text', 'Text'], ['multiline', 'Multi-Line Text'], ['checkbox', 'Check Box'], ['dropdown', 'Drop-Down List'], ['combo', 'Combo Box'], ['date', 'Date Picker']].map(([arg, label]) => ({ label, arg, keywords: 'form field' })), run: arg => {
       const type = typeOf(arg === 'multiline' ? 'text' : arg)
       if (!exec(insertContentControl(type, arg === 'multiline' ? { multiLine: true } : {}), true, 'text')) return
       // A list is of no use without its items.

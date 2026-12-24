@@ -5,7 +5,7 @@ import type { Node as PMNode } from 'prosemirror-model'
 import * as core from '@core/commands'
 import { docAttrs } from '@core/model/document'
 import type { DocTheme, ObjectEffects, ObjectPosition, ShapeOptions, ShapeTextStyle } from '@core/model/schema'
-import { FONT_PAIRS, themeOf } from '@core/model/themes'
+import { FONT_PAIRS, THEMES, themeOf } from '@core/model/themes'
 import { isLineKind, isOpenKind, SHAPES } from '@core/model/shapeGeometry'
 import { drawSource } from '@core/model/generated'
 import { toast, useUi } from '@renderer/state/ui'
@@ -112,14 +112,14 @@ export function visualCommands(): CommandDef[] {
   const docWide = () => !readOnly() && can(core.setSettings({}))
   return [
     // ----- Design -----
-    { ...docCmd('design.theme', 'Themes', arg => typeof arg === 'string' ? core.applyTheme(core.themeByName(arg)) : core.applyTheme(arg as Partial<DocTheme>)), enabled: docWide },
+    { ...docCmd('design.theme', 'Themes', arg => typeof arg === 'string' ? core.applyTheme(core.themeByName(arg)) : core.applyTheme(arg as Partial<DocTheme>)), enabled: docWide, choices: () => THEMES.map(t => ({ label: t.name, arg: t.name })) },
     { ...docCmd('design.themeColors', 'Colors', arg => core.applyTheme({ colors: typeof arg === 'string' ? core.themeByName(arg).colors : arg as DocTheme['colors'] })), enabled: docWide },
     { ...docCmd('design.themeFonts', 'Fonts', arg => { const p = typeof arg === 'string' ? FONT_PAIRS.find(f => f.name === arg) : arg as { heading: string; body: string }; if (!p) throw new Error('Unknown theme fonts.'); return core.applyTheme({ fonts: { heading: p.heading, body: p.body } }) }), enabled: docWide },
     dialogCmd('design.customColors', 'Customize Colors…', { type: 'themeColors' }, { enabled: docWide }),
     dialogCmd('design.customFonts', 'Customize Fonts…', { type: 'themeFonts' }, { enabled: docWide }),
     dialogCmd('design.pageBorders', 'Page Borders…', { type: 'pageBorders' }, { enabled: docWide }),
     // ----- Insert -----
-    { ...docCmd('insert.coverPage', 'Cover Page', arg => core.insertCover(typeof arg === 'string' ? arg : core.COVERS[0].id)), enabled: () => !readOnly() },
+    { ...docCmd('insert.coverPage', 'Cover Page', arg => core.insertCover(typeof arg === 'string' ? arg : core.COVERS[0].id)), enabled: () => !readOnly(), choices: () => core.COVERS.map(c => ({ label: c.label, arg: c.id })) },
     docCmd('insert.removeCover', 'Remove Current Cover Page', () => core.removeCover),
     { id: 'insert.wordArt', label: 'WordArt', doc: true, scope: 'text', run: arg => { exec(selectInserted(core.insertWordArt(typeof arg === 'string' ? arg : 'fillAccent1', 'Your text here')), true, 'text'); setTimeout(() => { const v = objectView(); if (v instanceof ShapeView) v.editText() }, 0) }, enabled: () => !readOnly() && can(core.insertShape('textBox', {}), 'text') },
     dialogCmd('insert.icons', 'Icons…', { type: 'icons' }, { enabled: () => !readOnly() && can(core.insertShape('rect', {}), 'text') }),

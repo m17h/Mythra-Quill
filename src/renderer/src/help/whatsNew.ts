@@ -12,7 +12,7 @@ export const WHATS_NEW: NewsVersion[] = [
     { title: 'Citations and bibliography', text: 'APA, MLA, Chicago, IEEE and Harvard, with BibTeX and RIS import. There is an index, a table of figures and table formulas too.', topic: 'citations', show: { label: 'Manage Sources', command: 'references.manageSources' } },
     { title: 'Mail merge and forms', text: 'Letters, labels and envelopes from an Excel or CSV list, and forms with check boxes, lists and dates.', topic: 'mailmerge' },
     { title: 'Compare and combine documents', text: 'See what changed between two documents, or bring two reviewers’ edits together, as tracked changes.', topic: 'compare', show: { label: 'Compare', command: 'review.compare' } },
-    { title: 'Themes, covers and graphics', text: 'Restyle a whole document in one click, and add cover pages, page borders, icons, diagrams, WordArt and picture effects.', topic: 'design', show: { label: 'Cover Page', command: 'insert.coverPage' } },
+    { title: 'Themes, covers and graphics', text: 'Restyle a whole document in one click, and add cover pages, page borders, icons, diagrams, WordArt and picture effects.', topic: 'design', show: { label: 'Page Borders', command: 'design.pageBorders' } },
     { title: 'AutoSave and version history', text: 'Save as you work and go back to any earlier version.', topic: 'autosave' },
     { title: 'Passwords and restricted editing', text: 'Encrypt a file with a password, or choose what others may change. Both work with Word.', topic: 'password' },
     { title: 'More file formats', text: 'Open and save Rich Text and OpenDocument files, make EPUB e-books, and use your own templates.', topic: 'formats' },

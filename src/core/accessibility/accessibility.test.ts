@@ -4,6 +4,7 @@ import { schema } from '../model/schema'
 import { createDocument, defaultMetadata, docAttrs, documentFromText } from '../model/document'
 import { createEditorState } from '../model/state'
 import { applyAccessibilityFix, applyAccessibilityFixes, checkAccessibility, contrastRatio, type AccessibilityRule } from '.'
+import { COVERS, insertCover } from '../commands/covers'
 
 const { paragraph, table, table_row, table_cell, image } = schema.nodes
 const t = (s: string, ...m: Mark[]) => schema.text(s, m), p = (s = '', attrs = {}) => paragraph.create(attrs, s ? [t(s)] : [])
@@ -45,6 +46,10 @@ describe('accessibility checker', () => {
   it('flags vague links but not clear ones', () => {
     const d = doc(paragraph.create(null, [t('Click '), t('here', link('https://a.example')), t(' or see '), t('the annual report', link('https://b.example')), t(' '), t('https://example.com/a/very/long/address/path', link('https://c.example'))]))
     expect(checkAccessibility(d).map(i => i.detail)).toEqual(['here', 'https://example.com/a/very/long/address/path'])
+  })
+  it.each(COVERS.map(c => [c.id]))('has nothing to say about the built-in cover %s', id => {
+    let s = createEditorState(doc(p('Body text.'))); insertCover(id, { title: 'Report', subtitle: 'North', author: 'Sam' })(s, tr => { s = s.apply(tr) })
+    expect(checkAccessibility(s.doc).map(i => `${i.rule}: ${i.detail}`)).toEqual([])
   })
   it('re-checks a large edited document quickly', () => {
     let s = createEditorState(documentFromText(Array.from({ length: 4000 }, (_, i) => `Paragraph ${i} has some ordinary words in it`).join('\n'))); checkAccessibility(s.doc)

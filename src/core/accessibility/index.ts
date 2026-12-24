@@ -61,7 +61,7 @@ export function contrastRatio(a: string, b: string): number {
 // ----- per-node checks -----
 interface Local { rule: AccessibilityRule; detail: string; from: number; to: number; fix?: string }
 /** What a paragraph inherits from the table and page around it. */
-interface Surroundings { background: string; run: RunProps }
+interface Surroundings { background: string; run: RunProps; /** On top of a shape or picture, such as a cover page: the color behind the text isn't known. */ over?: boolean }
 const paragraphs = new WeakMap<PMNode, { key: string; sheet: StyleSheet; found: Local[] }>()
 
 function runOf(sheet: StyleSheet, base: RunProps, marks: readonly Mark[]): RunProps {
@@ -70,6 +70,9 @@ function runOf(sheet: StyleSheet, base: RunProps, marks: readonly Mark[]): RunPr
   for (const m of marks) if (m.type.name === 'text_color') run.color = m.attrs.color; else if (m.type.name === 'highlight') run.highlight = m.attrs.color; else if (m.type.name === 'font_size') run.fontSize = m.attrs.size; else if (m.type.name === 'bold') run.bold = true; else if (m.type.name === 'hidden') run.hidden = true
   return run
 }
+/** Decoration behind the text, such as the shapes of a cover page. Moving it into the text would ruin the page. */
+const isBackdrop = (n: PMNode): boolean => (n.type.name === 'shape' || n.type.name === 'image') && n.attrs.wrap === 'behind' && !String(n.attrs.text ?? '').trim()
+function hasBackdrop(p: PMNode): boolean { let found = false; p.forEach(n => { found ||= isBackdrop(n) }); return found }
 function checkParagraph(p: PMNode, around: Surroundings, sheet: StyleSheet): Local[] {
   const key = JSON.stringify(around), known = paragraphs.get(p)
   if (known && known.key === key && known.sheet === sheet) return known.found
@@ -93,7 +96,7 @@ function checkParagraph(p: PMNode, around: Surroundings, sheet: StyleSheet): Loc
       const run = runOf(sheet, base, n.marks)
       if (run.hidden) return
       const large = (run.fontSize ?? 12) >= 18 || run.bold && (run.fontSize ?? 12) >= 14, ratio = contrastRatio(run.color ?? '#000000', run.highlight ?? background)
-      if (ratio >= (large ? 3 : 4.5)) return
+      if (ratio >= (large ? 3 : 4.5) || around.over && !run.highlight && !(p.attrs.shading ?? style.para.shading)) return
       const last = found.at(-1)
       if (last?.rule === 'contrast' && last.to === from) { last.to = to; last.detail = clip(last.detail + n.text) } else found.push({ rule: 'contrast', detail: clip(n.text!), from, to, fix: 'Use a readable color' })
       return
@@ -101,7 +104,7 @@ function checkParagraph(p: PMNode, around: Surroundings, sheet: StyleSheet): Loc
     if (n.type.name === 'image' && !String(n.attrs.alt ?? '').trim()) found.push({ rule: 'altText', detail: 'Picture', from, to })
     if (n.type.name === 'shape' && 'alt' in n.attrs && !String(n.attrs.alt ?? '').trim() && !String(n.attrs.text ?? '').trim() && !['line', 'arrow'].includes(n.attrs.kind)) found.push({ rule: 'altText', detail: 'Shape', from, to })
     if (n.type.name === 'chart' && !String(n.attrs.title ?? '').trim()) found.push({ rule: 'chartTitle', detail: 'Chart', from, to })
-    if ((n.type.name === 'image' || n.type.name === 'shape') && (n.attrs.wrap ?? 'inline') !== 'inline') found.push({ rule: 'floatingObject', detail: n.attrs.alt ? clip(n.attrs.alt) : n.type.name === 'image' ? 'Picture' : clip(n.attrs.text || 'Shape'), from, to, fix: 'Place in line with text' })
+    if ((n.type.name === 'image' || n.type.name === 'shape') && (n.attrs.wrap ?? 'inline') !== 'inline' && !isBackdrop(n)) found.push({ rule: 'floatingObject', detail: n.attrs.alt ? clip(n.attrs.alt) : n.type.name === 'image' ? 'Picture' : clip(n.attrs.text || 'Shape'), from, to, fix: 'Place in line with text' })
   })
   endLink()
   paragraphs.set(p, { key, sheet, found }); return found
@@ -135,9 +138,11 @@ export function checkAccessibility(doc: PMNode): AccessibilityIssue[] {
     if (merged) add('mergedCells', label, pos, pos + node.nodeSize, 'Split cells', node.attrs.id)
   }
   const blocks = (parent: PMNode, start: number, around: Surroundings): void => {
-    let pos = start
+    let pos = start, over = false
     for (let i = 0; i < parent.childCount; i++) {
       const node = parent.child(i)
+      if (node.type.name === 'page_break' || node.attrs.pageBreakBefore) over = false
+      else if (node.type.name === 'paragraph' && hasBackdrop(node)) over = true
       if (node.type.name === 'table') table(node, pos, around)
       else if (node.type.name === 'paragraph') {
         if (isBlank(node) && isBlank(parent.maybeChild(i + 1)) && !isBlank(parent.maybeChild(i - 1))) {
@@ -145,7 +150,7 @@ export function checkAccessibility(doc: PMNode): AccessibilityIssue[] {
           for (; isBlank(parent.maybeChild(k)); k++) end += parent.child(k).nodeSize
           if (i > 0 || k < parent.childCount) add('blankParagraphs', `${k - i} blank lines`, pos, end, k - i >= 8 ? 'Replace with a page break' : 'Replace with spacing', node.attrs.id)
         }
-        for (const f of checkParagraph(node, around, styles)) add(f.rule, f.detail, pos + f.from, pos + f.to, f.fix, node.attrs.id)
+        for (const f of checkParagraph(node, over ? { ...around, over } : around, styles)) add(f.rule, f.detail, pos + f.from, pos + f.to, f.fix, node.attrs.id)
         words += node.content.size / 6
       }
       pos += node.nodeSize
