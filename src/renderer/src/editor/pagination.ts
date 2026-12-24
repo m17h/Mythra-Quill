@@ -4,7 +4,8 @@
  * 1. After document/view changes (debounced, in rAF) the Paginator lays out tab stops, then measures the
  *    rendered blocks in "flow" coordinates: DOM positions at zoom 1 minus the space added by existing
  *    page-break widgets (each widget records its contribution in data-h / data-net), with column shifts
- *    switched off (class q-measuring), so measurements do not depend on the current breaks.
+ *    switched off (class q-measuring), so measurements do not depend on the current breaks. Only blocks
+ *    that changed are measured again (blockMeasure.ts).
  * 2. `planPages` (pure, layout/plan.ts) decides page and column breaks between blocks, inside paragraphs
  *    (line boundaries found from client rects), between and inside table rows, honouring keepNext /
  *    keepLines / widow control, pageBreakBefore, page_break nodes, column breaks, section break types,
@@ -24,14 +25,18 @@ import type { Node as PMNode } from 'prosemirror-model'
 import { docAttrs } from '@core/model/document'
 import { formatNumber } from '@core/model/numbering'
 import type { BlockJSON, LineNumbering, ObjectPosition, SectionAttrs } from '@core/model/schema'
-import { planPages, pageIndexOfPos, segmentOfPos, type PagePlan, type PlanBlock, type PlanCell, type PlanColumn, type PlanLine, type PlanNote, type PlanRow, type PlanSection, type PlanSegment, type PageGeometry, type PlannedBreak, type PlannedPage, type Variant } from './layout/plan'
-import { isListPos, ListLayouts, measureListLines } from './layout/listLines'
+import { planPages, pageIndexOfPos, segmentOfPos, type PagePlan, type PlanBlock, type PlanColumn, type PlanLine, type PlanNote, type PlanSection, type PlanSegment, type PageGeometry, type PlannedBreak, type PlannedPage, type Variant } from './layout/plan'
+import { isListPos, ListLayouts } from './layout/listLines'
 import { resolveHeaderFooter, noteLabel, sectionColumns } from './layout/pure'
 import { lineNumberLabels, type NumberLine } from './layout/lineNumbers'
-import { layoutParagraphTabs } from './layout/tabs'
+import { layoutParagraphTabs, layoutTabsTogether, type TabParagraph } from './layout/tabs'
 import { renderBlocks, layoutStaticTabs, type StaticContext } from './staticRender'
 import { buildWidget, finishStaticContent, noteBody, notesSeparatorEl, type WidgetNote, type WidgetPage, type WidgetSpec } from './widgets'
-import { formattingKey, effectiveAt } from './formatting'
+import { blockFormattingToken, effectiveOf, formattingKey } from './formatting'
+import { blockFacts, forEachBlock } from './blockFacts'
+import { BlockMeasurer, sectionBlocks, shownWidgets, takeFreshWidgets, topBlock, trackWidget, widgetsInside, type SectionBlock } from './blockMeasure'
+import { FarWidgets } from './farWidgets'
+import { buildDecorationTree, fastSet } from './decorationTree'
 import { viewOptions, viewOptionsKey } from './options'
 import { emitLayout, onRelayoutRequest, requestRelayout } from './events'
 
@@ -39,7 +44,7 @@ const PX = 96 / 72
 export const PAGE_GAP = 24
 
 export interface ObjectPlacement { top: number; left: number; section: number; clip?: string }
-export interface PaginationState { plan: PagePlan | null; decorations: DecorationSet; pages: PlannedPage[]; geometry: PageGeometry[]; segments: PlanSegment[]; placements: Map<number, ObjectPlacement> }
+export interface PaginationState { plan: PagePlan | null; decorations: DecorationSet; pages: PlannedPage[]; geometry: PageGeometry[]; segments: PlanSegment[]; placements: Map<number, ObjectPlacement>; /** An edit removed one of the decorations: apply again even if the plan is the same. */ damaged?: boolean }
 export const paginationKey = new PluginKey<PaginationState>('quill:pagination')
 const EMPTY: PaginationState = { plan: null, decorations: DecorationSet.empty, pages: [], geometry: [], segments: [], placements: new Map() }
 
@@ -55,7 +60,7 @@ export function whenPaginated(timeoutMs = 3000): Promise<void> {
     const t = setTimeout(() => { stableWaiters = stableWaiters.filter(w => w !== done); resolve() }, timeoutMs)
     const done = () => { clearTimeout(t); resolve() }
     stableWaiters.push(done)
-    paginatorInstances.forEach(p => p.schedule(0))
+    paginatorInstances.forEach(p => p.remeasure(0))
   })
 }
 const paginatorInstances = new Set<Paginator>()
@@ -81,9 +86,11 @@ export function paginationPlugin(): Plugin<PaginationState> {
         const meta = tr.getMeta(paginationKey) as PaginationState | undefined
         if (meta) return meta
         if (!tr.docChanged || !value.plan) return value
+        let damaged = value.damaged ?? false
         return {
           ...value,
-          decorations: value.decorations.map(tr.mapping, tr.doc),
+          decorations: fastSet(value.decorations.map(tr.mapping, tr.doc, { onRemove: () => { damaged = true } })),
+          damaged,
           pages: value.pages.map(p => ({ ...p, startPos: tr.mapping.map(p.startPos, -1) })),
           segments: value.segments.map(s => ({ ...s, startPos: tr.mapping.map(s.startPos, -1) })),
           placements: new Map([...value.placements].map(([k, v]) => [tr.mapping.map(k), v] as [number, ObjectPlacement]))
@@ -142,11 +149,25 @@ class Paginator {
   private fixRaf = 0
   private firstRequest = 0
   private lastSig = ''
+  /** Size of each break shown now, by what it separates. */
+  private shownBreaks = new Map<string, { height: number; fill: number }>()
   private verify = 0
   private measurer: HTMLElement
   private probe: HTMLElement | null = null
   private heightCache = new Map<string, number>()
+  private blocks = new BlockMeasurer(() => this.view)
   private tabCache = new WeakMap<HTMLElement, { node: PMNode; width: number }>()
+  /** Blocks whose tabs are laid out: token and section width they were laid out for. */
+  private tabBlocks = new WeakMap<HTMLElement, { token: object; width: number }>()
+  private styleKey: unknown[] = []
+  private styleRev = 0
+  private width = 0
+  /** Widgets inside blocks are aligned again when the block changes. */
+  private aligned = new WeakMap<HTMLElement, object>()
+  private alignAll = true
+  private far: FarWidgets
+  /** Column regions are shown shifted. */
+  private shifted = false
   private offRelayout: () => void
   private resize: ResizeObserver | null = null
   private lastPage = -1
@@ -157,18 +178,31 @@ class Paginator {
 
   constructor(private view: EditorView) {
     this.secondary = isSecondary(view)
+    this.far = new FarWidgets(view)
     paginatorInstances.add(this)
     this.measurer = document.createElement('div')
     this.measurer.className = 'q-editor q-measure'
     this.measurer.setAttribute('aria-hidden', 'true')
     document.body.appendChild(this.measurer)
-    this.offRelayout = onRelayoutRequest(() => this.schedule(30))
-    if (typeof ResizeObserver !== 'undefined') { this.resize = new ResizeObserver(() => this.schedule(60)); this.resize.observe(view.dom) }
+    this.offRelayout = onRelayoutRequest(() => this.remeasure(30))
+    if (typeof ResizeObserver !== 'undefined') { this.resize = new ResizeObserver(list => this.onResize(list[list.length - 1].contentRect.width)); this.resize.observe(view.dom) }
     const fonts = (document as Document & { fonts?: FontFaceSet }).fonts
-    if (fonts) { void fonts.ready.then(() => { this.heightCache.clear(); this.schedule(0) }); fonts.addEventListener?.('loadingdone', this.onFonts) }
+    if (fonts) { void fonts.ready.then(() => { this.heightCache.clear(); this.remeasure(0) }); fonts.addEventListener?.('loadingdone', this.onFonts) }
     this.schedule(0)
   }
-  private onFonts = () => { this.heightCache.clear(); this.tabCache = new WeakMap(); this.schedule(30) }
+  private onFonts = () => { this.heightCache.clear(); this.tabCache = new WeakMap(); this.remeasure(30) }
+  /** Typing changes the height all the time (measured blocks stay valid); a new width or zoom changes every line. */
+  private onResize(width: number): void {
+    if (Math.abs(width - this.width) > 0.5) { this.width = width; this.remeasure(60) } else this.schedule(60)
+  }
+  /** Paginate again with every block measured from scratch. */
+  remeasure(delay: number): void {
+    this.blocks.invalidate()
+    this.tabBlocks = new WeakMap()
+    this.alignAll = true
+    this.schedule(delay)
+    this.scheduleFix()
+  }
 
   update(view: EditorView, prev: EditorState): void {
     this.view = view
@@ -176,6 +210,10 @@ class Paginator {
     const docChanged = st.doc !== prev.doc
     const optsChanged = viewOptionsKey.getState(st) !== viewOptionsKey.getState(prev)
     const planChanged = paginationKey.getState(st) !== paginationKey.getState(prev) && !docChanged
+    if (optsChanged) this.remeasure(0)
+    if (viewOptions(st).hfEditing) this.far.showAll()
+    if (st.selection !== prev.selection || planChanged) this.far.setCaretPage(pageAt(st, st.selection.head)?.index ?? 0)
+    if (planChanged) this.alignAll = true
     if (this.secondary) { if (docChanged || optsChanged || planChanged) this.schedule(docChanged ? 60 : 0); this.scheduleFix(); return }
     if (docChanged || optsChanged) { this.verify = 0; this.schedule(docChanged ? 120 : 0) }
     else if (planChanged && this.verify < 3) { this.verify++; this.schedule(30) }
@@ -193,6 +231,7 @@ class Paginator {
     const fonts = (document as Document & { fonts?: FontFaceSet }).fonts
     fonts?.removeEventListener?.('loadingdone', this.onFonts)
     this.measurer.remove()
+    this.far.destroy()
     this.probe?.remove()
   }
 
@@ -238,20 +277,26 @@ class Paginator {
     const state = this.view.state
     const opts = viewOptions(state)
     try {
-      this.layoutTabs()
+      const scale = this.scale()
+      this.blocks.begin(scale)
+      this.checkStyles()
+      const sections = this.sectionList()
+      this.layoutTabs(sections, scale)
       if (this.secondary) { this.alignWidgets(); this.settle(); return }
       if (opts.mode !== 'print') {
         if (paginationKey.getState(state)?.plan) this.apply(EMPTY)
         this.lastSig = ''
+        this.shownBreaks = new Map()
         this.publish(true)
         this.settle()
         return
       }
-      const built = this.paginate()
+      const built = this.paginate(sections, scale)
       if (!built) { this.settle(); return }
-      if (built.sig !== this.lastSig || this.pagesMoved(built.state)) {
+      if (built.sig !== this.lastSig || paginationKey.getState(state)?.damaged || this.pagesMoved(built.pages)) {
         this.lastSig = built.sig
-        this.apply(built.state)
+        this.shownBreaks = built.breaks
+        this.apply(built.state())
         emitLayout()
       }
       this.publish(true)
@@ -263,12 +308,10 @@ class Paginator {
     }
   }
 
-  /** Moving a large part of the text can leave every break the same but at another position, and changing a section's
-   *  attributes (a header edit) drops its page widgets; mapping can't follow either. */
-  private pagesMoved(next: PaginationState): boolean {
-    const st = paginationKey.getState(this.view.state), now = st?.pages ?? []
-    return now.length !== next.pages.length || next.pages.some((p, i) => p.startPos !== now[i].startPos)
-      || st!.decorations.find().length !== next.decorations.find().length
+  /** Moving a large part of the text can leave every break the same but at another position; mapping can't follow. */
+  private pagesMoved(next: PlannedPage[]): boolean {
+    const now = paginationKey.getState(this.view.state)?.pages ?? []
+    return now.length !== next.length || next.some((p, i) => p.startPos !== now[i].startPos)
   }
 
   private settle(): void {
@@ -278,6 +321,7 @@ class Paginator {
   }
 
   private apply(next: PaginationState): void {
+    this.shifted = next.segments.some(x => x.shiftX || x.shiftY)
     const tr = this.view.state.tr.setMeta(paginationKey, next).setMeta('addToHistory', false)
     this.view.dispatch(tr)
   }
@@ -317,31 +361,69 @@ class Paginator {
     return found
   }
 
-  // ---------------- tab stops ----------------
-  private layoutTabs(): void {
+  /** Sections with their elements and blocks, or null when the DOM does not match the document (yet). */
+  private sectionList(): SectionEl[] | null {
     const view = this.view
-    const s = this.scale()
+    const out: SectionEl[] = []
+    const inside = widgetsInside(view)
+    let failed = false
+    view.state.doc.forEach((node, pos) => {
+      if (failed || node.type.name !== 'section') return
+      const el = view.nodeDOM(pos)
+      if (!(el instanceof HTMLElement)) { failed = true; return }
+      out.push({ node, pos, el, blocks: sectionBlocks(view, el, node, pos, inside) })
+    })
+    return failed ? null : out
+  }
+
+  /** Header, footer and note heights and the drawn widgets depend on the styles, not only on their content. */
+  private checkStyles(): void {
+    const a = this.view.state.doc.attrs
+    const key = [a.styles, a.numbering, a.settings?.defaultTabStop]
+    if (key.every((k, i) => k === this.styleKey[i])) return
+    this.styleKey = key
+    this.styleRev++
+    this.heightCache.clear()
+  }
+
+  // ---------------- tab stops ----------------
+  private layoutTabs(sections: SectionEl[] | null, s: number): void {
+    if (!sections) return
+    const view = this.view
     const defaultTab = docAttrs(view.state.doc).settings.defaultTabStop || 36
-    const tabs = view.dom.querySelectorAll<HTMLElement>('.q-tab')
-    const seen = new Set<HTMLElement>()
-    for (const t of Array.from(tabs)) {
-      if (t.closest('.q-pbw')) continue
-      const p = t.closest('p') as HTMLElement | null
-      if (!p || seen.has(p)) continue
-      seen.add(p)
-      let pos: number
-      try { pos = view.posAtDOM(p, 0) - 1 } catch { continue }
-      const node = view.state.doc.nodeAt(pos)
-      if (!node || node.type.name !== 'paragraph') continue
-      const rect = p.getBoundingClientRect()
-      const cached = this.tabCache.get(p)
-      if (cached && cached.node === node && Math.abs(cached.width - rect.width) < 0.5) continue
-      const eff = effectiveAt(view.state, pos)
-      const indentLeft = eff?.para.indentLeft ?? 0
-      const origin = rect.left - indentLeft * PX * s
-      layoutParagraphTabs(p, { stops: eff?.para.tabs ?? [], defaultTab, indentLeft, indentFirstLine: eff?.para.indentFirstLine ?? 0 }, origin, s)
-      this.tabCache.set(p, { node, width: p.getBoundingClientRect().width })
-    }
+    const print = viewOptions(view.state).mode === 'print'
+    sections.forEach(sec => {
+      const columns = columnsOf(sec.node.attrs as SectionAttrs)
+      // The width of a block is known without measuring in print layout, except in columns of different widths.
+      const fixed = print && columns.every(c => Math.abs(c.width - columns[0].width) < 0.5)
+      // Plain paragraphs do not affect each other's lines, so their tabs are laid out together.
+      const independent = columns.length === 1 && !sec.blocks.some(b => blockFacts(b.node).floats)
+      const together: (TabParagraph & { node: PMNode })[] = []
+      for (const b of sec.blocks) {
+        const facts = blockFacts(b.node)
+        if (!facts.tabs.length) continue
+        const done = this.tabBlocks.get(b.el)
+        if (fixed && done && done.token === b.token && done.width === columns[0].width) continue
+        const top = b.node.type.name === 'paragraph'
+        for (const f of facts.tabs) {
+          const p = top ? b.el : view.nodeDOM(b.pos + f.off) as HTMLElement | null
+          if (!p || !(p instanceof HTMLElement)) continue
+          const rect = p.getBoundingClientRect()
+          const cached = this.tabCache.get(p)
+          if (cached && cached.node === f.node && Math.abs(cached.width - rect.width) < 0.5) continue
+          const eff = effectiveOf(f.node)
+          const indentLeft = eff?.para.indentLeft ?? 0
+          const origin = rect.left - indentLeft * PX * s
+          const params = { stops: eff?.para.tabs ?? [], defaultTab, indentLeft, indentFirstLine: eff?.para.indentFirstLine ?? 0 }
+          if (top && independent) { together.push({ p, params, originX: origin, node: f.node }); continue }
+          layoutParagraphTabs(p, params, origin, s)
+          this.tabCache.set(p, { node: f.node, width: p.getBoundingClientRect().width })
+        }
+        this.tabBlocks.set(b.el, { token: b.token, width: columns[0].width })
+      }
+      layoutTabsTogether(together, s)
+      for (const { p, node } of together) this.tabCache.set(p, { node, width: p.getBoundingClientRect().width })
+    })
   }
 
   // ---------------- measurement ----------------
@@ -380,18 +462,20 @@ class Paginator {
     return out
   }
 
-  private paginate(): { state: PaginationState; sig: string } | null {
-    const view = this.view
-    const root = view.dom
+  private paginate(list: SectionEl[] | null, s: number): Built | null {
+    if (!list) return null
+    const root = this.view.dom
+    // Only column regions are shifted; the class makes the browser lay out the document again.
+    const shifted = list.some(sec => ((sec.node.attrs as SectionAttrs).columns?.count ?? 1) > 1) || this.shifted
+    if (!shifted) return this.paginateInner(list, s)
     root.classList.add('q-measuring')
-    try { return this.paginateInner() } finally { root.classList.remove('q-measuring') }
+    try { return this.paginateInner(list, s) } finally { root.classList.remove('q-measuring') }
   }
 
-  private paginateInner(): { state: PaginationState; sig: string } | null {
+  private paginateInner(list: SectionEl[], s: number): Built | null {
     const view = this.view
     const state = view.state
     const doc = state.doc
-    const s = this.scale()
     const attrs = docAttrs(doc)
     const settings = attrs.settings as typeof attrs.settings & { pageColor?: string | null; watermark?: WidgetSpec['watermark'] }
     const sectionAttrs = this.sectionAttrList()
@@ -402,114 +486,74 @@ class Paginator {
     const endnotes: WidgetNote[] = []
     const numberedParas: { si: number; pos: number; node: PMNode; lines: () => PlanLine[] }[] = []
 
-    let si = 0
     let failed = false
-    doc.forEach((section, secPos) => {
-      if (failed || section.type.name !== 'section') return
-      const a = sectionAttrs[si] ?? section.attrs as SectionAttrs
+    list.forEach((sec, index) => {
+      const a = sectionAttrs[index] ?? sec.node.attrs as SectionAttrs
       const g = geometryOf(a)
       const contentW = g.width - g.marginLeft - g.marginRight
       const cols = columnsOf(a)
-      const secEl = view.nodeDOM(secPos) as HTMLElement | null
-      if (!secEl || !(secEl instanceof HTMLElement)) { failed = true; return }
-      const secRect = secEl.getBoundingClientRect()
-      const originY = secRect.top
-      const blocks: PlanBlock[] = []
-      let acc = 0
-      let childIndex = 0
-      let offset = secPos + 1
-      const index = si
-      const numbered = !!a.lineNumbers
-      for (const child of Array.from(secEl.children) as HTMLElement[]) {
-        if (child.classList.contains('q-pbw')) { acc += Number(child.dataset.h) || 0; continue }
-        if (childIndex >= section.childCount) break
-        const node = section.child(childIndex)
-        const pos = offset
-        const expected = view.nodeDOM(pos)
-        if (expected !== child) continue // unexpected DOM (e.g. gap cursor); skip it
-        childIndex++
-        offset += node.nodeSize
-        const r = child.getBoundingClientRect()
-        const internal = Array.from(child.querySelectorAll<HTMLElement>('.q-pbw')).filter(w => w.parentElement?.closest('.q-pbw') == null)
-        const internalH = internal.reduce((sum, w) => sum + (w.dataset.cell ? Number(w.dataset.net) || 0 : w.tagName === 'TR' ? w.getBoundingClientRect().height / s : Number(w.dataset.h) || 0), 0)
-        const accBefore = acc
-        const padSp = child.dataset.sp === 'pad'
-        const top = (r.top - originY) / s - accBefore + (padSp ? Number(child.dataset.mt) || 0 : 0)
-        const bottom = (r.bottom - originY) / s - accBefore - internalH - (padSp ? Number(child.dataset.mb) || 0 : 0)
-        acc += internalH
-        const kind: PlanBlock['kind'] = node.type.name === 'paragraph' ? 'paragraph' : node.type.name === 'table' ? 'table' : node.type.name === 'page_break' ? 'pageBreak' : node.type.name === 'toc' ? 'paragraph' : 'other'
-        const block: PlanBlock = {
-          pos, kind, top, bottom,
-          marginTop: Number(child.dataset.mt) || 0, marginBottom: Number(child.dataset.mb) || 0,
-          pageBreakBefore: child.dataset.pbb === '1', keepNext: child.dataset.keepNext === '1', keepLines: child.dataset.keepLines === '1', widowControl: child.dataset.noWidow !== '1'
-        }
-        if (node.type.name === 'toc') {
-          block.widowControl = false
-          let cached: PlanLine[] | null = null
-          block.lines = () => cached ??= measureListLines(child, node, pos, s, top, bottom)
-        } else if (kind === 'paragraph') {
+      const colW = cols[0]?.width ?? contentW
+      // Floating objects shape the lines of the blocks after them; columns of different widths shape the text
+      // by where the breaks are. Those sections are measured from scratch.
+      const reuse = !sec.blocks.some(b => blockFacts(b.node).floats) && cols.every(c => Math.abs(c.width - colW) < 0.5)
+      const blocks = this.blocks.measure(sec.el, sec.blocks, colW, reuse).map((m): PlanBlock => {
+        const { node, pos } = m.block
+        const { padTop: _t, padBottom: _b, ...flags } = m.flags
+        const block: PlanBlock = { pos, top: m.top, bottom: m.bottom, breakGap: m.breakGap, ...flags }
+        if (node.type.name === 'toc') block.lines = m.lines
+        else if (flags.kind === 'paragraph') {
           const cb = columnBreaksOf(node)
           let cached: PlanLine[] | null = null
           block.lines = () => {
             if (cached) return cached
-            const ls = this.measureLines(child, pos, node, originY, accBefore, internal, s, top, bottom)
+            const ls = m.lines()
             if (cb.inner.length) for (const l of ls) if (cb.inner.some(o => pos + 1 + o === l.pos)) l.columnBreakBefore = true
             cached = ls
             return ls
           }
           if (cb.inner.length) block.hasColumnBreak = true
           if (cb.after) block.columnBreakAfter = true
-          if (numbered) numberedParas.push({ si: index, pos, node, lines: block.lines })
+          if (a.lineNumbers) numberedParas.push({ si: index, pos, node, lines: block.lines })
         }
-        if (kind === 'table') block.rows = () => this.measureRows(child, pos, node, originY, accBefore, s)
-        // Footnote references.
-        const refs = Array.from(child.querySelectorAll<HTMLElement>('sup.q-note-ref')).filter(e => !e.closest('.q-pbw'))
-        if (refs.length) {
+        if (flags.kind === 'table') block.rows = m.rows
+        if (blockFacts(node).notes.length) {
           const notes: PlanNote[] = []
-          for (const ref of refs) {
-            let rpos: number
-            try { rpos = view.posAtDOM(ref, 0) } catch { continue }
-            const n = doc.nodeAt(rpos)
-            if (!n || n.type.name !== 'footnote' || n.attrs.kind === 'endnote') continue
-            const info = notesInfo.get(rpos)
-            const wn: WidgetNote = { id: n.attrs.id ?? `n${rpos}`, number: info?.number ?? 1, kind: 'footnote', content: (n.attrs.content ?? []) as BlockJSON[] }
+          for (const { off, node: n, y } of m.notes()) {
+            const rpos = pos + off
+            const wn: WidgetNote = { id: n.attrs.id ?? `n${rpos}`, number: notesInfo.get(rpos)?.number ?? 1, kind: 'footnote', content: (n.attrs.content ?? []) as BlockJSON[] }
             noteContent.set(wn.id, wn)
-            const rr = ref.getBoundingClientRect()
-            const above = internal.filter(w => widgetPos(view, w) <= rpos).reduce((sum, w) => sum + (w.dataset.cell ? 0 : Number(w.dataset.h) || 0), 0)
-            const noteW = cols.length > 1 ? cols[0].width : contentW
-            const height = this.measureHeight(`note|${wn.number}|${JSON.stringify(wn.content)}`, noteW, box => box.appendChild(noteBody(wn, baseCtx)))
-            notes.push({ id: wn.id, y: (rr.bottom - originY) / s - accBefore - above + 2, height })
+            notes.push({ id: wn.id, y, height: this.measureHeight(`note|${wn.number}|${contentKey(wn.content)}`, cols.length > 1 ? cols[0].width : contentW, box => box.appendChild(noteBody(wn, baseCtx))) })
           }
-          block.notes = notes
+          if (notes.length) block.notes = notes
         }
-        blocks.push(block)
-      }
+        return block
+      })
       if (!blocks.length) { failed = true; return }
       const hf = (kind: 'headers' | 'footers', variant: Variant) => {
         const { blocks: content } = resolveHeaderFooter(sectionAttrs, index, kind, variant)
         if (!content || !content.length) return 0
-        return this.measureHeight(`${kind}|${JSON.stringify(content)}`, contentW, box => renderBlocks(box, content, baseCtx))
+        return this.measureHeight(`${kind}|${contentKey(content)}`, contentW, box => renderBlocks(box, content, baseCtx))
       }
       sections.push({
-        pos: secPos, size: section.nodeSize, geometry: g, breakType: a.breakType ?? 'nextPage', titlePage: !!a.titlePage, pageNumberStart: a.pageNumberStart ?? null, blocks,
+        pos: sec.pos, size: sec.node.nodeSize, geometry: g, breakType: a.breakType ?? 'nextPage', titlePage: !!a.titlePage, pageNumberStart: a.pageNumberStart ?? null, blocks,
         headerHeight: v => hf('headers', v), footerHeight: v => hf('footers', v), noteSeparator: 14,
         ...(cols.length > 1 ? { columns: cols } : {}), vAlign: a.vAlign ?? 'top'
       })
-      si++
     })
     if (failed || !sections.length) return null
 
     // Endnotes at the end of the document (split between notes across pages).
-    doc.descendants((n, pos) => {
-      if (n.type.name === 'footnote' && n.attrs.kind === 'endnote') endnotes.push({ id: n.attrs.id ?? `e${pos}`, number: notesInfo.get(pos)?.number ?? endnotes.length + 1, kind: 'endnote', content: (n.attrs.content ?? []) as BlockJSON[] })
-      return !n.isLeaf
+    forEachBlock(doc, (block, at) => {
+      for (const { off, node: n } of blockFacts(block).notes) {
+        if (n.attrs.kind === 'endnote') endnotes.push({ id: n.attrs.id ?? `e${at + off}`, number: notesInfo.get(at + off)?.number ?? endnotes.length + 1, kind: 'endnote', content: (n.attrs.content ?? []) as BlockJSON[] })
+      }
     })
     const lastSec = sections[sections.length - 1]
     if (endnotes.length) {
       const g = lastSec.geometry
       const w = g.width - g.marginLeft - g.marginRight
       const separator = this.measureHeight('endnotes-sep', w, box => box.appendChild(notesSeparatorEl(true)))
-      lastSec.trailing = { separator, items: endnotes.map(n => ({ id: n.id, height: this.measureHeight(`endnote|${n.number}|${JSON.stringify(n.content)}`, w, box => box.appendChild(noteBody(n, baseCtx))) })) }
+      lastSec.trailing = { separator, items: endnotes.map(n => ({ id: n.id, height: this.measureHeight(`endnote|${n.number}|${contentKey(n.content)}`, w, box => box.appendChild(noteBody(n, baseCtx))) })) }
     }
 
     const plan = planPages({ sections, evenAndOddHeaders: !!attrs.settings.evenAndOddHeaders, gap: PAGE_GAP })
@@ -527,153 +571,7 @@ class Paginator {
     return this.buildDecorations(plan, sections, sectionAttrs, noteContent, endnotes, settings.pageColor ?? null, settings.watermark ?? null, numberLines)
   }
 
-  private measureLines(p: HTMLElement, pos: number, node: PMNode, originY: number, accBefore: number, internal: HTMLElement[], s: number, blockTop: number, blockBottom: number): PlanLine[] {
-    const view = this.view
-    const rects: { top: number; bottom: number; left: number; text: Text | null; el: HTMLElement | null; index: number }[] = []
-    const walk = (n: Node) => {
-      for (let c = n.firstChild; c; c = c.nextSibling) {
-        if (c.nodeType === 3) {
-          const t = c as Text
-          if (!t.data.length) continue
-          const range = document.createRange()
-          range.selectNodeContents(t)
-          Array.from(range.getClientRects()).forEach((r, i) => { if (r.height > 0) rects.push({ top: r.top, bottom: r.bottom, left: r.left, text: t, el: null, index: i }) })
-        } else if (c.nodeType === 1) {
-          const e = c as HTMLElement
-          if (e.classList.contains('q-pbw') || e.classList.contains('q-float-left') || e.classList.contains('q-float-right') || e.dataset.positioned) continue
-          if (e.contentEditable === 'false' || e.tagName === 'IMG' || e.tagName === 'BR') {
-            const r = e.getBoundingClientRect()
-            if (r.height > 0 && !e.classList.contains('q-list-label')) rects.push({ top: r.top, bottom: r.bottom, left: r.left, text: null, el: e, index: 0 })
-            else if (e.classList.contains('q-list-label') && r.height > 0) rects.push({ top: r.top, bottom: r.bottom, left: r.left, text: null, el: null, index: -1 })
-          } else walk(e)
-        }
-      }
-    }
-    walk(p)
-    if (!rects.length) return []
-    // Group into lines in DOM order (vertical overlap).
-    const groups: { top: number; bottom: number; first: typeof rects[number] }[] = []
-    for (const r of rects) {
-      const g = groups[groups.length - 1]
-      if (g && r.top < g.bottom - 1 && r.bottom > g.top + 1) { g.top = Math.min(g.top, r.top); g.bottom = Math.max(g.bottom, r.bottom); if (g.first.index < 0 && r.index >= 0) g.first = r }
-      else groups.push({ top: r.top, bottom: r.bottom, first: r })
-    }
-    // Widgets are matched to lines by DOM order (geometry is unreliable for widgets with a negative net
-    // height, which pull later content up past them).
-    const wInfo = internal.map(w => ({ el: w, h: Number(w.dataset.h) || 0 }))
-    const offs = groups.map(g => {
-      const n = g.first.text ?? g.first.el
-      if (!n || !wInfo.length) return 0
-      return wInfo.reduce((sum, w) => sum + (w.el.compareDocumentPosition(n) & Node.DOCUMENT_POSITION_FOLLOWING ? w.h : 0), 0)
-    })
-    const flow = (y: number, off: number) => (y - originY) / s - accBefore - off
-    const end = pos + node.nodeSize - 1
-    const lines: PlanLine[] = []
-    for (let i = 0; i < groups.length; i++) {
-      const g = groups[i]
-      const top = i === 0 ? blockTop : (flow(groups[i - 1].bottom, offs[i - 1]) + flow(g.top, offs[i])) / 2
-      const bottom = i === groups.length - 1 ? blockBottom : (flow(g.bottom, offs[i]) + flow(groups[i + 1].top, offs[i + 1])) / 2
-      if (i === 0) { lines.push({ top, bottom, pos: pos + 1 }); continue }
-      // The document position of a line start is resolved lazily: the planner only needs it for the lines
-      // it breaks before (binary-searching every line of every split paragraph is the main cost).
-      let cached: number | null = null
-      const prev = lines[lines.length - 1]
-      const resolve = (): number => {
-        if (cached !== null) return cached
-        const f = g.first
-        let lp: number | null = null
-        try {
-          if (f.text) lp = view.posAtDOM(f.text, lineStartOffset(f.text, f.index, g.top))
-          else if (f.el) lp = view.posAtDOM(f.el, 0)
-        } catch { lp = null }
-        if (lp === null || lp <= pos || lp >= end) { const hit = view.posAtCoords({ left: f.left + 1, top: (g.top + g.bottom) / 2 }); lp = hit?.pos ?? null }
-        const floor = prev.pos + 1
-        cached = lp === null || lp < floor ? Math.min(end - 1, floor) : Math.min(lp, end - 1)
-        return cached
-      }
-      const line = { top, bottom } as PlanLine
-      Object.defineProperty(line, 'pos', { get: resolve, set: (v: number) => { cached = v }, enumerable: true, configurable: true })
-      lines.push(line)
-    }
-    return lines
-  }
-
-  private measureRows(wrapper: HTMLElement, pos: number, table: PMNode, originY: number, accBefore: number, s: number): PlanRow[] {
-    const tbody = wrapper.querySelector('tbody')
-    if (!tbody) return []
-    const rows: PlanRow[] = []
-    let acc = 0
-    let ri = 0
-    let off = pos + 1
-    for (const tr of Array.from(tbody.children) as HTMLElement[]) {
-      if (tr.classList.contains('q-pbw')) { acc += tr.getBoundingClientRect().height / s; continue }
-      if (ri >= table.childCount) break
-      const row = table.child(ri)
-      const r = tr.getBoundingClientRect()
-      const inCell = Array.from(tr.querySelectorAll<HTMLElement>('.q-pbw[data-cell]'))
-      const net = inCell.reduce((sum, w) => sum + (Number(w.dataset.net) || 0), 0)
-      const rowPos = off
-      const rowAcc = accBefore + acc
-      rows.push({
-        top: (r.top - originY) / s - rowAcc, bottom: (r.bottom - originY) / s - rowAcc - net, pos: rowPos, header: !!row.attrs.header, cantSplit: !!row.attrs.cantSplit,
-        cells: () => this.measureCells(tr, row, rowPos, originY, rowAcc, s)
-      })
-      acc += net
-      off += row.nodeSize
-      ri++
-    }
-    return rows
-  }
-
-  /** Line boxes of each cell of a table row (flow coordinates, in-cell widgets removed). */
-  private measureCells(tr: HTMLElement, row: PMNode, rowPos: number, originY: number, rowAcc: number, s: number): PlanCell[] {
-    const view = this.view
-    const out: PlanCell[] = []
-    let cellPos = rowPos + 1
-    row.forEach(cellNode => {
-      const td = view.nodeDOM(cellPos) as HTMLElement | null
-      const thisPos = cellPos
-      cellPos += cellNode.nodeSize
-      if (!td || td.parentElement !== tr) return
-      const widgets = Array.from(td.querySelectorAll<HTMLElement>('.q-pbw[data-cell]')).filter(w => w.closest('td') === td)
-      const wInfo = widgets.map(w => ({ bottom: w.getBoundingClientRect().bottom, h: Number(w.dataset.h) || 0, el: w }))
-      const flow = (y: number) => (y - originY) / s - rowAcc - wInfo.filter(w => w.bottom <= y + 1).reduce((sum, w) => sum + w.h, 0)
-      const lines: PlanLine[] = []
-      let bottom = 0
-      let off = thisPos + 1
-      let ci = 0
-      for (const child of Array.from(td.children) as HTMLElement[]) {
-        if (child.classList.contains('q-pbw')) continue
-        if (ci >= cellNode.childCount) break
-        const node = cellNode.child(ci)
-        const pos = off
-        if (view.nodeDOM(pos) !== child) continue
-        ci++
-        off += node.nodeSize
-        const r = child.getBoundingClientRect()
-        const mt = Number(child.dataset.mt) || 0, mb = Number(child.dataset.mb) || 0
-        const pad = child.dataset.sp === 'pad'
-        const elTop = flow(r.top)
-        const inner = wInfo.filter(w => child.contains(w.el)).map(w => w.el)
-        const innerH = inner.reduce((sum, w) => sum + (Number(w.dataset.h) || 0), 0)
-        const top = elTop + (pad ? mt : 0)
-        const bot = (r.bottom - originY) / s - rowAcc - wInfo.filter(w => !child.contains(w.el) && w.bottom <= r.top + 1).reduce((sum, w) => sum + w.h, 0) - innerH - (pad ? mb : 0)
-        const cut = elTop - (pad ? 0 : mt)
-        if (node.type.name === 'paragraph') {
-          const accHere = rowAcc + wInfo.filter(w => !child.contains(w.el) && w.bottom <= r.top + 1).reduce((sum, w) => sum + w.h, 0)
-          const ls = this.measureLines(child, pos, node, originY, accHere, inner, s, top, bot)
-          ls.forEach((l, i) => lines.push(i === 0 ? { top: l.top, bottom: l.bottom, pos, cut } : l))
-          if (!ls.length) lines.push({ top, bottom: bot, pos, cut })
-        } else lines.push({ top, bottom: bot, pos, cut })
-        bottom = Math.max(bottom, bot + mb + (pad ? 0 : 0))
-      }
-      const padBottom = parseFloat(getComputedStyle(td).paddingBottom) || 0
-      out.push({ lines, bottom: bottom + padBottom })
-    })
-    return out
-  }
-
-  private buildDecorations(plan: PagePlan, sections: PlanSection[], sectionAttrs: SectionAttrs[], notes: Map<string, WidgetNote>, endnotes: WidgetNote[], pageColor: string | null, watermark: WidgetSpec['watermark'], numberLines: Map<number, NumberLine[]>): { state: PaginationState; sig: string } {
+  private buildDecorations(plan: PagePlan, sections: PlanSection[], sectionAttrs: SectionAttrs[], notes: Map<string, WidgetNote>, endnotes: WidgetNote[], pageColor: string | null, watermark: WidgetSpec['watermark'], numberLines: Map<number, NumberLine[]>): Built {
     const doc = this.view.state.doc
     const opts = viewOptions(this.view.state)
     const numPages = plan.pages.length
@@ -694,34 +592,42 @@ class Paginator {
         ctx: this.staticCtx({ page: p.number, numPages, sectionPages: sectionPages.get(p.section) ?? 1, pageLabel: pageLabel(p) } as Partial<StaticContext>)
       }
     }
-    const decos: Decoration[] = []
+    // Created only when the plan differs from the one shown (`sigParts`).
+    const decos: (() => Decoration)[] = []
     const sigParts: string[] = []
     const lastSection = sections.length - 1
     const segs = plan.segments
-    // Relative shift of the block containing a position (multi-column regions), for counter-shifting widgets.
+    const sectionNodes: PMNode[] = []
+    doc.forEach(n => { if (n.type.name === 'section') sectionNodes.push(n) })
+    // The top-level block strictly containing a position (sections and blocks are in document order).
+    const blockOf = (pos: number): { pos: number; end: number; node: PMNode; section: number } | null => {
+      const si = sections.findIndex(sec => pos > sec.pos && pos < sec.pos + sec.size)
+      const list = sections[si]?.blocks
+      if (!list) return null
+      let lo = 0, hi = list.length - 1
+      while (lo < hi) { const mid = (lo + hi + 1) >> 1; if (list[mid].pos < pos) lo = mid; else hi = mid - 1 }
+      const node = list[lo] && list[lo].pos < pos ? sectionNodes[si].child(lo) : null
+      return node && pos < list[lo].pos + node.nodeSize ? { pos: list[lo].pos, end: list[lo].pos + node.nodeSize, node, section: si } : null
+    }
     const lists = new ListLayouts()
+    // Relative shift of the block containing a position (multi-column regions), for counter-shifting widgets.
     const blockShiftAt = (pos: number): { x: number; y: number } => {
-      if (isListPos(pos)) {
-        const at = Math.floor(pos), seg = sections[doc.resolve(at).index(0)]?.columns ? segmentOfPos(segs, at) : null
-        return { x: seg?.shiftX ?? 0, y: seg?.shiftY ?? 0 }
-      }
-      const $p = doc.resolve(Math.min(pos, doc.content.size))
-      if ($p.depth < 2) return { x: 0, y: 0 }
-      const blockPos = $p.before(2)
-      const sec = sections[$p.index(0)]
-      if (!sec?.columns) return { x: 0, y: 0 }
-      const seg = segmentOfPos(segs, blockPos)
+      const blk = blockOf(pos)
+      if (!blk || !sections[blk.section].columns) return { x: 0, y: 0 }
+      const seg = segmentOfPos(segs, blk.pos)
       return seg ? { x: seg.shiftX, y: seg.shiftY } : { x: 0, y: 0 }
     }
-    const pageKey = (w: WidgetPage | null, side: 'before' | 'after') => !w ? '' : side === 'before'
-      ? `${w.page.number}${w.page.variant}${w.page.notesHeight.toFixed(1)}${w.page.bottomZone.toFixed(1)}${w.notes.map(n => n.id + n.number + JSON.stringify(n.content)).join('')}${JSON.stringify(w.page.noteAreas ?? null)}${JSON.stringify(w.footer)}${w.endnotes.map(n => n.id).join(',')}`
-      : `${w.page.number}${w.page.variant}${w.page.topZone.toFixed(1)}${JSON.stringify(w.header)}${numPages}${w.borders ? JSON.stringify([w.borders, w.geom, !!w.footer]) : ''}`
+    // Page totals matter only to widgets that show them.
+    const totals = (w: WidgetPage, content: BlockJSON[] | null) => showsPageTotals(content) ? `/${numPages}/${w.ctx.sectionPages}` : ''
+    const geomKeys = sections.map(sec => Object.values(sec.geometry).join(','))
+    const pageKey = (w: WidgetPage | null, side: 'before' | 'after') => !w ? '' : `${w.page.index},${w.page.number},${w.ctx.pageLabel},${w.page.variant},${geomKeys[w.page.section]},` + (side === 'before'
+      ? `${w.page.notesHeight.toFixed(1)},${w.page.bottomZone.toFixed(1)},${w.notes.map(n => `${n.id}#${n.number}#${contentKey(n.content)}${totals(w, n.content)}`).join()},${w.page.noteAreas ? JSON.stringify(w.page.noteAreas) : ''},${contentKey(w.footer)}${totals(w, w.footer)},${w.endnotes.map(n => `${n.id}#${n.number}#${contentKey(n.content)}`).join()}`
+      : `${w.page.topZone.toFixed(1)},${contentKey(w.header)}${totals(w, w.header)}${w.borders ? JSON.stringify([w.borders, !!w.footer]) : ''}`)
     // Widgets inside a block (line/row) that pull later content up (negative fill, multi-column pages): a block's
     // box cannot have a negative height, so the widget keeps its drawn height in the flow, is moved up with a
     // relative offset, later lines/rows of the block get the same offset and a zero-height widget after the
     // block applies the pull to everything that follows.
     const deferred = new Map<number, { pos: number; fill: number }[]>()
-    const blockOf = (pos: number): { pos: number; end: number } | null => { if (isListPos(pos)) return { pos: Math.floor(pos), end: Math.floor(pos) + 1 }; const $p = doc.resolve(pos); if ($p.depth < 2) return null; const bp = $p.before(2); return { pos: bp, end: bp + doc.nodeAt(bp)!.nodeSize } }
     for (const b of plan.breaks) {
       if ((b.kind === 'line' || b.kind === 'row') && b.fill < -0.5 && sections[b.section]?.columns) {
         const blk = blockOf(b.pos)
@@ -729,6 +635,19 @@ class Paginator {
       }
     }
     const deferredFill = (blockPos: number, pos: number) => (deferred.get(blockPos) ?? []).reduce((sum, d) => sum + (d.pos <= pos ? d.fill : 0), 0)
+    // Measuring far down a long document is only exact to about 1/32 px. A break that differs by less than anyone
+    // can see keeps its size, as long as the differences do not add up: otherwise the noise would redraw breaks,
+    // which are then measured again, and so on.
+    const sizes: Built['breaks'] = new Map()
+    let kept = 0
+    const steady = (key: string, height: number, fill: number): { height: number; fill: number } => {
+      const old = this.shownBreaks.get(key)
+      const keep = !!old && Math.abs(old.height - height) < 0.3 && Math.abs(old.fill - fill) < 0.3 && Math.abs(kept + old.height - height) < 0.5
+      if (keep) kept += old.height - height
+      const size = keep ? old : { height, fill }
+      sizes.set(key, size)
+      return size
+    }
     for (const b of plan.breaks) {
       if (b.kind === 'sectionEnd' && b.pageBefore === null && Math.abs(b.height) < 0.01) continue
       if (b.kind === 'sectionStart' && b.pageAfter === null) continue
@@ -736,7 +655,7 @@ class Paginator {
         const key = `v|${b.height.toFixed(1)}`
         sigParts.push(key)
         const h = b.height
-        decos.push(Decoration.widget(b.pos, () => { const d = document.createElement('div'); d.className = 'q-pbw q-vspace'; d.contentEditable = 'false'; d.dataset.h = String(h); d.style.height = `${h}px`; return d }, { side: -1, key: hash(key), ignoreSelection: true, marks: [] }))
+        decos.push(() => Decoration.widget(b.pos, view => { const d = document.createElement('div'); d.className = 'q-pbw q-vspace'; d.contentEditable = 'false'; d.dataset.h = String(h); d.style.height = `${h}px`; return trackWidget(view, d) }, { side: -1, key: hash(key), ignoreSelection: true, marks: [] }))
         continue
       }
       const before = wp(b.pageBefore !== null ? plan.pages[b.pageBefore] : null)
@@ -746,29 +665,30 @@ class Paginator {
       const isLastEnd = b.kind === 'sectionEnd' && b.section === lastSection
       const nextSec = sectionAttrs[b.section + 1]
       const sectionLabel = b.kind === 'sectionEnd' && nextSec ? `Section Break (${({ nextPage: 'Next Page', continuous: 'Continuous', evenPage: 'Even Page', oddPage: 'Odd Page' } as Record<string, string>)[nextSec.breakType] ?? 'Next Page'})` : null
+      const name = `${b.kind}|${b.section}|${b.pageBefore}|${b.pageAfter}`
       const placements: { brk: PlannedBreak; primary: boolean; net: number }[] = b.kind === 'cell' && b.cells
-        ? b.cells.map(c => ({ brk: { ...b, pos: c.pos, fill: c.fill, height: c.height }, primary: c.primary, net: c.primary ? b.height : 0 }))
-        : [{ brk: b, primary: true, net: 0 }]
+        ? b.cells.map((c, i) => ({ brk: { ...b, pos: c.pos, ...steady(`${name}|${i}`, c.height, c.fill) }, primary: c.primary, net: c.primary ? Math.round(b.height * 10) / 10 : 0 }))
+        : [{ brk: { ...b, ...steady(name, b.height, b.fill) }, primary: true, net: 0 }]
       for (const pl of placements) {
         const brk = pl.brk
         const spec: WidgetSpec = { brk, before, after, blanks, trailing, gap: PAGE_GAP, pageColor, watermark, endnotesFirst: isLastEnd || (before?.endnotes.length ?? 0) > 0, columns: 1, showMarks: opts.showMarks, sectionLabel, blankSpacer: !pl.primary }
         let tag: 'div' | 'span' | 'tr' = 'div'
+        const blk = b.kind === 'line' || b.kind === 'row' || b.kind === 'cell' ? blockOf(brk.pos) : null
+        let parent = blk?.node ?? null
         const inList = isListPos(brk.pos)
-        const $pos = doc.resolve(Math.floor(brk.pos))
         if (b.kind === 'line') tag = inList ? 'div' : 'span'
         else if (b.kind === 'row') {
           tag = 'tr'
-          const table = $pos.parent
-          if (table.type.name !== 'table') tag = 'div'
-          else { try { spec.columns = TableMap.get(table).width } catch { spec.columns = 1 } }
+          if (parent?.type.name !== 'table') tag = 'div'
+          else { try { spec.columns = TableMap.get(parent).width } catch { spec.columns = 1 } }
         } else if (b.kind === 'cell') {
-          tag = $pos.parent.type.name === 'paragraph' ? 'span' : 'div'
+          parent = doc.resolve(brk.pos).parent
+          tag = parent.type.name === 'paragraph' ? 'span' : 'div'
           spec.cell = { net: pl.net }
         }
         if (tag === 'span') {
-          const para = $pos.parent
-          if (para.type.name === 'paragraph') {
-            const eff = effectiveAt(this.view.state, $pos.before())
+          if (parent?.type.name === 'paragraph') {
+            const eff = effectiveOf(parent)
             // Inline-block variant keeps the line before the break justified; it cannot carry a negative net
             // height (multi-column pages pulling stacked columns back), so those use the block variant.
             if (eff?.para.align === 'justify' && brk.height > 0 && !(blockShiftAt(brk.pos).x || blockShiftAt(brk.pos).y)) spec.inline = true
@@ -777,7 +697,6 @@ class Paginator {
         if (b.kind === 'line' || b.kind === 'row') {
           const sh = blockShiftAt(brk.pos)
           if (Math.abs(sh.x) > 0.01 || Math.abs(sh.y) > 0.01) spec.counter = { x: -Math.round(sh.x), y: -Math.round(sh.y) }
-          const blk = blockOf(brk.pos)
           if (blk && deferred.get(blk.pos)?.some(d => d.pos === brk.pos)) spec.deferPull = Math.round(brk.fill)
           // Earlier pulls in the same block are only applied after it, so later widgets carry them too.
           const earlier = blk ? deferredFill(blk.pos, brk.pos) - (spec.deferPull ?? 0) : 0
@@ -785,12 +704,12 @@ class Paginator {
         }
         const key = [b.kind, Math.round(brk.height * 10), Math.round(brk.fill * 10), b.pageBefore, b.pageAfter, b.blankPages.join(','), b.gapAfter, Math.round((b.vOffset ?? 0) * 10),
           pageKey(before, 'before'), pageKey(after, 'after'), trailing.map(t => pageKey(t, 'before') + pageKey(t, 'after')).join(';'), b.trailingOffset ?? '',
-          before?.ctx.numPages, b.repeatHeader ? JSON.stringify(b.repeatHeader) : '', pageColor, JSON.stringify(watermark), isLastEnd ? JSON.stringify(endnotes.map(n => n.content)) : '', opts.showMarks && sectionLabel ? sectionLabel : '', tag, spec.columns,
+          this.styleRev, b.repeatHeader ? this.repeatKey(b.repeatHeader, blk?.pos ?? 0) : '', pageColor, JSON.stringify(watermark), opts.showMarks && sectionLabel ? sectionLabel : '', tag, spec.columns,
           spec.inline ? 'i' : '', spec.counter ? `${spec.counter.x},${spec.counter.y}` : '', pl.primary ? 'p' : 's', pl.net, spec.deferPull ?? ''].join('|')
         sigParts.push(key)
-        if (inList) { lists.addBreak($pos.nodeAfter!, brk.pos, String(hash(key)), () => buildWidget(spec, tag)); continue }
+        if (inList) { lists.addBreak(blk!.node, brk.pos, String(hash(key)), () => trackWidget(this.view, buildWidget(spec, tag))); continue }
         const side = b.kind === 'sectionEnd' ? 1 : -1
-        decos.push(Decoration.widget(brk.pos, () => buildWidget(spec, tag), { side, key: hash(key), ignoreSelection: true, marks: [], stopEvent: () => false }))
+        decos.push(() => Decoration.widget(brk.pos, view => trackWidget(view, buildWidget(spec, tag)), { side, key: hash(key), ignoreSelection: true, marks: [], stopEvent: () => false }))
       }
     }
 
@@ -809,7 +728,7 @@ class Paginator {
         const cols = sec.columns
         const secSegs = segs.filter(x => x.section === si)
         let offset = secPos + 1
-        section.forEach(block => {
+        section.forEach((block, _o, bi) => {
           const bpos = offset
           const bend = bpos + block.nodeSize
           offset = bend
@@ -820,8 +739,8 @@ class Paginator {
           const dw = cols[0].width - seg.width
           if (Math.abs(dw) > 0.5) styles.push(block.type.name === 'paragraph' ? `--q-col-dr:${round(dw)}px` : `margin-right:${round(dw)}px`)
           if (styles.length) {
-            decos.push(Decoration.node(bpos, bend, { style: styles.join(';'), ...(seg.shiftX || seg.shiftY ? { 'data-shift': '1' } : {}) }))
-            sigParts.push(`s${bpos}:${styles.join(';')}`)
+            decos.push(() => Decoration.node(bpos, bend, { style: styles.join(';'), ...(seg.shiftX || seg.shiftY ? { 'data-shift': '1' } : {}) }))
+            sigParts.push(`s${bi}:${styles.join(';')}`)
           }
           // Regions starting inside the block.
           const isList = block.type.name === 'toc'
@@ -834,18 +753,18 @@ class Paginator {
             const style = `position:relative;left:${dx}px;top:${dy}px`
             if (isList) lists.addShift(block, r.startPos, to, style)
             else if (block.type.name === 'paragraph') {
-              if (to > r.startPos) decos.push(Decoration.inline(r.startPos, to, { style, 'data-shift': '1' }))
+              if (to > r.startPos) decos.push(() => Decoration.inline(r.startPos, to, { style, 'data-shift': '1' }))
             } else if (block.type.name === 'table') {
               let rp = bpos + 1
-              block.forEach(row => { if (rp >= r.startPos && rp < to) decos.push(Decoration.node(rp, rp + row.nodeSize, { style, 'data-shift': '1' })); rp += row.nodeSize })
+              block.forEach(row => { const at = rp; if (at >= r.startPos && at < to) decos.push(() => Decoration.node(at, at + row.nodeSize, { style, 'data-shift': '1' })); rp += row.nodeSize })
             }
-            sigParts.push(`i${r.startPos}-${to}:${style}`)
+            sigParts.push(`i${bi}+${r.startPos - bpos}-${i + 1 < inner.length ? to - bpos : 'end'}:${style}`)
           }
           const pull = deferredFill(bpos, bend)
           if (pull) {
             const key = `pull|${pull}`
-            sigParts.push(`${key}@${bend}`)
-            decos.push(Decoration.widget(bend, () => { const d = document.createElement('div'); d.className = 'q-pbw q-pull'; d.contentEditable = 'false'; d.dataset.h = String(pull); d.style.marginTop = `${pull}px`; d.style.height = '0'; return d }, { side: -1, key: hash(key), ignoreSelection: true, marks: [] }))
+            sigParts.push(`${key}@${bi}`)
+            decos.push(() => Decoration.widget(bend, view => { const d = document.createElement('div'); d.className = 'q-pbw q-pull'; d.contentEditable = 'false'; d.dataset.h = String(pull); d.style.marginTop = `${pull}px`; d.style.height = '0'; return trackWidget(view, d) }, { side: -1, key: hash(key), ignoreSelection: true, marks: [] }))
           }
         })
         // Column separators: one line per column gap on each page, as tall as the tallest column.
@@ -880,37 +799,39 @@ class Paginator {
       if (overlay.length) {
         const key = `o${si}|${overlay.map(o => `${o.kind}${round(o.x)},${round(o.y)},${round(o.h)},${o.text ?? ''}`).join(';')}`
         sigParts.push(key)
-        decos.push(Decoration.widget(secPos + 1, () => buildOverlay(overlay), { side: -2, key: hash(key), ignoreSelection: true, marks: [] }))
+        decos.push(() => Decoration.widget(secPos + 1, view => trackWidget(view, buildOverlay(overlay)), { side: -2, key: hash(key), ignoreSelection: true, marks: [] }))
       }
     })
 
     // Positioned (absolutely anchored) floating objects: target placement in section coordinates.
     const placements = new Map<number, ObjectPlacement>()
-    doc.descendants((n, pos) => {
-      if ((n.type.name === 'image' || n.type.name === 'shape') && n.attrs.position && n.attrs.wrap !== 'inline' && n.attrs.wrap !== 'topBottom') {
-        const place = this.placeObject(n, pos, plan, sections, sectionAttrs)
-        if (place) { placements.set(pos, place); sigParts.push(`p${pos}:${round(place.top)},${round(place.left)}`) }
-        return false
+    let ordinal = 0
+    forEachBlock(doc, (block, at) => {
+      for (const { off, node: n } of blockFacts(block).positioned) {
+        const place = this.placeObject(n, at + off, plan, sections, sectionAttrs)
+        if (place) { placements.set(at + off, place); sigParts.push(`p${ordinal}:${round(place.top)},${round(place.left)},${place.clip ?? ''}`) }
+        ordinal++
       }
-      return true
     })
 
     // Live field results and TOC page numbers.
     const pagesArr = plan.pages
     const pageOf = (pos: number) => { const i = pageIndexOfPos(pagesArr, pos); return i === null ? null : pagesArr[i] }
     let tocTargets: Map<string, number> | null = null
-    doc.descendants((n, pos) => {
-      if (n.type.name === 'field') {
+    ordinal = 0
+    forEachBlock(doc, (block, at) => {
+      const facts = blockFacts(block)
+      for (const { off, node: n } of facts.fields) {
+        const pos = at + off
         const t = String(n.attrs.fieldType).toUpperCase()
-        if (t === 'PAGE' || t === 'NUMPAGES' || t === 'SECTIONPAGES') {
-          const p = pageOf(pos)
-          const fieldContext = { page: p?.number ?? 1, numPages, sectionPages: p ? sectionPages.get(p.section) ?? 1 : 1, pageLabel: p ? pageLabel(p) : '1' }
-          decos.push(Decoration.node(pos, pos + 1, {}, { fieldContext }))
-          sigParts.push(`f${pos}:${JSON.stringify(fieldContext)}`)
-        }
-        return false
+        if (t !== 'PAGE' && t !== 'NUMPAGES' && t !== 'SECTIONPAGES') continue
+        const p = pageOf(pos)
+        const fieldContext = { page: p?.number ?? 1, numPages, sectionPages: p ? sectionPages.get(p.section) ?? 1 : 1, pageLabel: p ? pageLabel(p) : '1' }
+        decos.push(() => Decoration.node(pos, pos + 1, {}, { fieldContext }))
+        sigParts.push(`f${ordinal++}:${JSON.stringify(fieldContext)}`)
       }
-      if (n.type.name === 'toc') {
+      for (const { off, node: n } of facts.tocs) {
+        const pos = at + off
         if (!tocTargets) {
           tocTargets = new Map()
           const m = tocTargets
@@ -923,14 +844,19 @@ class Paginator {
           const p = tp !== undefined ? pageOf(tp) : null
           if (p) tocPages[e.target] = pageLabel(p)
         }
-        decos.push(Decoration.node(pos, pos + n.nodeSize, {}, { tocPages, listLayout: lists.get(pos) }))
-        sigParts.push(`t${pos}:${JSON.stringify(tocPages)}`)
-        return false
+        const listLayout = lists.get(pos)
+        decos.push(() => Decoration.node(pos, pos + n.nodeSize, {}, { tocPages, listLayout }))
+        sigParts.push(`t${ordinal++}:${JSON.stringify(tocPages)}`)
       }
-      return !n.isLeaf
     })
-    const state: PaginationState = { plan, decorations: DecorationSet.create(doc, decos), pages: plan.pages, geometry: sections.map(sec => sec.geometry), segments: segs, placements }
-    return { state, sig: sigParts.join('\n') }
+    const state = (): PaginationState => ({ plan, decorations: buildDecorationTree(doc, decos.map(make => make())), pages: plan.pages, geometry: sections.map(sec => sec.geometry), segments: segs, placements })
+    return { state, pages: plan.pages, breaks: sizes, sig: sigParts.join('\n') }
+  }
+
+  /** Repeated table header rows as a key: which rows of the table, and their content (they are shown as a copy). */
+  private repeatKey(r: NonNullable<PlannedBreak['repeatHeader']>, blockPos: number): string {
+    const doc = this.view.state.doc
+    return `${r.height.toFixed(1)}:${r.rowPositions.map(p => { const n = doc.nodeAt(p); return `${p - blockPos}=${n ? nodeId(n) : 0}` }).join()}`
   }
 
   /** Where an anchored object goes (section-local visual coordinates of its top-left corner). */
@@ -972,23 +898,46 @@ class Paginator {
   // ---------------- post-render fixups ----------------
   private alignWidgets(): void {
     if (this.destroyed || this.view.isDestroyed) return
-    const s = this.scale()
-    const widgets = this.view.dom.querySelectorAll<HTMLElement>('.q-pbw-inner')
-    const secLeft = new Map<Element, number>()
-    for (const inner of Array.from(widgets)) {
-      const sec = inner.closest('section')
-      const host = inner.parentElement
-      if (!sec || !host) continue
-      let sl = secLeft.get(sec)
-      if (sl === undefined) { sl = sec.getBoundingClientRect().left; secLeft.set(sec, sl) }
-      const want = (sl - host.getBoundingClientRect().left) / s
-      const cur = parseFloat(inner.style.left || 'NaN')
-      if (!(Math.abs(cur - want) < 0.5)) inner.style.left = `${want}px`
-      const rep = inner.querySelector<HTMLElement>('.q-repeat-header[data-pending]')
-      if (rep) this.fillRepeatHeader(rep, sl, s)
+    const fresh = takeFreshWidgets(this.view)
+    const all = this.alignAll
+    this.alignAll = false
+    // After an edit only new widgets and those in changed blocks (indents, column widths) can be out of place.
+    const todo = all ? [...shownWidgets(this.view)] : fresh
+    const isFresh = new Set(fresh)
+    for (const w of shownWidgets(this.view)) {
+      if (w.parentElement?.tagName === 'SECTION') continue
+      const node = (topBlock(w) as { pmViewDesc?: { node?: PMNode } } | null)?.pmViewDesc?.node
+      const token = node ? blockFormattingToken(node) : w
+      if (this.aligned.get(w) !== token) { this.aligned.set(w, token); if (!all && !isFresh.has(w)) todo.push(w) }
     }
-    finishStaticContent(this.view.dom, s)
-    this.placeObjects(s)
+    const positioned = hasPositioned(this.view.state.doc)
+    if (!todo.length && !positioned) return
+    const s = this.scale()
+    const secLeft = new Map<Element, number>()
+    const moves: { inner: HTMLElement; left: number }[] = []
+    for (const w of todo) {
+      for (const inner of Array.from(w.querySelectorAll<HTMLElement>('.q-pbw-inner'))) {
+        const sec = inner.closest('section')
+        const host = inner.parentElement
+        if (!sec || !host) continue
+        let sl = secLeft.get(sec)
+        if (sl === undefined) { sl = sec.getBoundingClientRect().left; secLeft.set(sec, sl) }
+        const want = (sl - host.getBoundingClientRect().left) / s
+        const cur = parseFloat(inner.style.left || 'NaN')
+        if (!(Math.abs(cur - want) < 0.5)) moves.push({ inner, left: want })
+      }
+    }
+    for (const m of moves) m.inner.style.left = `${m.left}px`
+    const headers = todo.flatMap(w => {
+      const rep = w.querySelector<HTMLElement>('.q-repeat-header[data-pending]'), sec = rep?.closest('section')
+      // The widget sits in the table whose first rows it repeats.
+      const table = rep?.closest('table')
+      return rep && sec && table ? [{ rep, table, box: table.getBoundingClientRect(), left: secLeft.get(sec) ?? sec.getBoundingClientRect().left }] : []
+    })
+    for (const h of headers) this.fillRepeatHeader(h.rep, h.table, h.box, h.left, s)
+    for (const w of todo) finishStaticContent(w, s)
+    if (all || fresh.length) this.far.update()
+    if (positioned || all) this.placeObjects(s)
   }
 
   /** Move anchored objects to their planned page position (absolute) or float them there (wrapping). */
@@ -1037,13 +986,9 @@ class Paginator {
     if (moved) requestRelayout()
   }
 
-  private fillRepeatHeader(rep: HTMLElement, sectionLeft: number, s: number): void {
-    const tablePos = Number(rep.dataset.tablePos)
+  private fillRepeatHeader(rep: HTMLElement, table: HTMLTableElement, box: DOMRect, sectionLeft: number, s: number): void {
     let rows: number[] = []
     try { rows = JSON.parse(rep.dataset.rows ?? '[]') } catch { /* none */ }
-    const wrapper = this.view.nodeDOM(tablePos) as HTMLElement | null
-    const table = wrapper?.querySelector('table')
-    if (!table) return
     delete rep.dataset.pending
     const clone = document.createElement('table')
     clone.className = table.className
@@ -1051,18 +996,63 @@ class Paginator {
     const cg = table.querySelector('colgroup')
     if (cg) clone.appendChild(cg.cloneNode(true))
     const body = document.createElement('tbody')
-    for (const rp of rows) { const tr = this.view.nodeDOM(rp) as HTMLElement | null; if (tr) body.appendChild(tr.cloneNode(true)) }
+    for (const tr of Array.from(table.tBodies[0]?.children ?? []).filter(r => !r.classList.contains('q-pbw')).slice(0, rows.length)) body.appendChild(tr.cloneNode(true))
     clone.appendChild(body)
     rep.appendChild(clone)
-    const tr = table.getBoundingClientRect()
     clone.style.marginLeft = '0'
     clone.style.position = 'absolute'
-    clone.style.left = `${(tr.left - sectionLeft) / s}px`
-    clone.style.width = `${tr.width / s}px`
+    clone.style.left = `${(box.left - sectionLeft) / s}px`
+    clone.style.width = `${box.width / s}px`
   }
 }
 
 const round = (n: number) => Math.round(n * 100) / 100
+
+interface SectionEl { node: PMNode; pos: number; el: HTMLElement; blocks: SectionBlock[] }
+/** A page plan; `sig` tells whether it looks different from the one shown, `state` creates its decorations. */
+interface Built { sig: string; pages: PlannedPage[]; breaks: Map<string, { height: number; fill: number }>; state(): PaginationState }
+
+// Content (headers, footers, notes) by value: equal JSON has the same number, computed once per object.
+const contentIds = new WeakMap<object, number>()
+const contentByJson = new Map<string, number>()
+let contentSeq = 0
+function contentKey(content: object | null | undefined): number {
+  if (!content) return 0
+  let id = contentIds.get(content)
+  if (id === undefined) {
+    const json = JSON.stringify(content)
+    id = contentByJson.get(json)
+    if (id === undefined) {
+      if (contentByJson.size > 5000) contentByJson.clear()
+      contentByJson.set(json, id = ++contentSeq)
+    }
+    contentIds.set(content, id)
+  }
+  return id
+}
+const pageTotals = new WeakMap<object, boolean>()
+/** Does the content show the number of pages (NUMPAGES / SECTIONPAGES)? */
+function showsPageTotals(content: object | null | undefined): boolean {
+  if (!content) return false
+  let yes = pageTotals.get(content)
+  if (yes === undefined) { yes = /(NUM|SECTION)PAGES/i.test(JSON.stringify(content)); pageTotals.set(content, yes) }
+  return yes
+}
+const nodeIds = new WeakMap<PMNode, number>()
+let nodeSeq = 0
+function nodeId(n: PMNode): number { let id = nodeIds.get(n); if (!id) nodeIds.set(n, id = ++nodeSeq); return id }
+
+const positionedIn = new WeakMap<PMNode, boolean>()
+/** Does the document have objects anchored to a page position? */
+function hasPositioned(doc: PMNode): boolean {
+  let yes = false
+  doc.forEach(section => {
+    let own = positionedIn.get(section)
+    if (own === undefined) { own = false; section.forEach(block => { if (blockFacts(block).positioned.length) own = true }); positionedIn.set(section, own) }
+    if (own) yes = true
+  })
+  return yes
+}
 
 function buildOverlay(items: { kind: 'num' | 'sep'; x: number; y: number; h: number; text?: string }[]): HTMLElement {
   const layer = document.createElement('div')
@@ -1090,23 +1080,4 @@ function hash(s: string): string {
   return `${(h1 >>> 0).toString(36)}${(h2 >>> 0).toString(36)}${s.length}`
 }
 
-/** Character offset in `text` where its `index`-th line fragment starts (binary search on client rects). */
-function lineStartOffset(text: Text, index: number, lineTop: number): number {
-  if (index <= 0) return 0
-  const range = document.createRange()
-  let lo = 0, hi = text.length - 1, ans = text.length - 1
-  while (lo <= hi) {
-    const mid = (lo + hi) >> 1
-    range.setStart(text, mid); range.setEnd(text, Math.min(text.length, mid + 1))
-    const r = range.getClientRects()[0] ?? range.getBoundingClientRect()
-    if (r.top >= lineTop - 1 && r.height > 0) { ans = mid; hi = mid - 1 } else lo = mid + 1
-  }
-  return ans
-}
-
 export { noteLabel }
-
-/** Document position of a widget element (live, so widgets kept across mapped decorations stay correct). */
-function widgetPos(view: EditorView, w: HTMLElement): number {
-  try { return view.posAtDOM(w, 0) } catch { return Number(w.dataset.pos) || 0 }
-}

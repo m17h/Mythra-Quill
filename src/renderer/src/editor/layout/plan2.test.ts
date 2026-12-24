@@ -171,6 +171,20 @@ describe('planPages: table rows split across pages', () => {
     expect(first.pageBefore).toBe(0)
     expect(first.repeatHeader?.rowPositions).toEqual([1])
   })
+  it('moves the row after one that only overflows by its padding to the next page', () => {
+    // Row 0 "fits" (only its bottom padding crosses the page end), so the table continues mid-page.
+    const row = (top: number, bottom: number, pos: number, line: [number, number]) => ({ top, bottom, pos, header: false, cells: () => [{ lines: [{ top: line[0], bottom: line[1], pos: pos + 2 }], bottom }] })
+    const rows = [row(0, 868, 2, [840, 860]), row(868, 898, 20, [873, 893]), row(898, 928, 40, [903, 923])]
+    const p = plan([section([{ pos: 1, kind: 'table', top: 0, bottom: 928, marginTop: 0, marginBottom: 0, rows: () => rows }])])
+    expect(p.pages).toHaveLength(2)
+    expect(inner(p).map(b => [b.kind, b.pos])).toEqual([['row', 20]])
+  })
+  it('lets one-line cells taller than the page overflow', () => {
+    const cells = [{ lines: [{ top: 5, bottom: 1500, pos: 5 }], bottom: 1505 }]
+    const rows = [{ top: 0, bottom: 1510, pos: 2, header: false, cells: () => cells }, { top: 1510, bottom: 1530, pos: 30, header: false, cells: () => [{ lines: [{ top: 1512, bottom: 1528, pos: 32 }], bottom: 1530 }] }]
+    const p = plan([section([{ pos: 1, kind: 'table', top: 0, bottom: 1530, marginTop: 0, marginBottom: 0, rows: () => rows }])])
+    expect(inner(p).map(b => b.pos)).toEqual([30])
+  })
   it('keeps cantSplit rows together', () => {
     const t = tallRow(30)
     const filler: PlanBlock = { pos: 0, kind: 'other', top: 0, bottom: 500, marginTop: 0, marginBottom: 0 }

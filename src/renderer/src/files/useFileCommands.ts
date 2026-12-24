@@ -36,7 +36,12 @@ export function useFileCommands(): void {
       const message = (error instanceof Error ? error.message : String(error)).replace(/^Error invoking remote method '[^']*': (?:\w*Error: )?/, '')
       console.error('Mythra Quill file operation:', message); void api.app.showError(message).catch(() => {})
     }
-    const syncTitle = () => { const s = useDoc.getState(); api.app.setTitle({ path: s.filePath, dirty: s.dirty, title: documentTitle(s) }) }
+    let shownTitle = ''
+    // Runs for every transaction: only tell the main process when the title bar changes.
+    const syncTitle = () => {
+      const s = useDoc.getState(), title = { path: s.filePath, dirty: s.dirty, title: documentTitle(s) }, key = JSON.stringify(title)
+      if (key !== shownTitle) { shownTitle = key; api.app.setTitle(title) }
+    }
 
     // ----- save -----
     /** Things to settle before writing `format`; null means don't save. Nothing about the document changes until the file is written. */

@@ -63,6 +63,11 @@ export async function preparePrint(): Promise<() => void> {
     const key = `${w}x${h}`
     if (!sizes.has(key)) { sizes.set(key, sizes.size); rules.push(`@page q-size-${sizes.get(key)} { size: ${PT(w * 0.75)} ${PT(h * 0.75)}; margin: 0; }`) }
     rules.push(`html.q-printing .q-canvas section.q-section[data-index="${i}"] { page: q-size-${sizes.get(key)}; }`)
+    // Fractions of a pixel add up over many pages and would print as a blank sheet after the section: end it
+    // just before its last sheet does. Not with columns, whose content is drawn away from its place in the flow.
+    const gap = parseFloat(getComputedStyle(sec).getPropertyValue('--q-gap')) || 24, total = sec.offsetHeight
+    const pages = Math.round(total / (h + gap)), sheets = pages * (h + gap), off = Math.min(Math.abs(sheets - total), Math.abs(sheets - gap - total)) // the last section has no gap below
+    if (pages > 0 && off < 1 + pages * 0.1 && !sec.querySelector('[data-shift]')) rules.push(`@media print { html.q-printing .q-canvas section.q-section[data-index="${i}"] { height: ${pages * h - 1}px !important; min-height: 0 !important; overflow: clip; } }`)
     if (i === 0) rules.unshift(`@page { size: ${PT(w * 0.75)} ${PT(h * 0.75)}; margin: 0; }`)
   })
   style.textContent = rules.join('\n')

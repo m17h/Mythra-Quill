@@ -1,7 +1,7 @@
 import type { WebContents } from 'electron'
 import { mkdirSync } from 'node:fs'
 import { randomBytes } from 'node:crypto'
-import { startup, type Options, type Query, type SDKMessage, type SDKUserMessage, type WarmQuery } from '@anthropic-ai/claude-agent-sdk'
+import type { Options, Query, SDKMessage, SDKUserMessage, WarmQuery } from '@anthropic-ai/claude-agent-sdk'
 import { QUICK_SYSTEM, quickPrompt, quickRequestSchema, type QuickErrorKind, type QuickEvent } from '../../core/quick'
 import type { ClaudeSettings } from '../../core/api/protocol'
 import { cliOptions, resolveCli, sessionDirectory } from './runtime'
@@ -38,7 +38,7 @@ type Started = { query: Promise<WarmQuery>; stop: AbortController }
 const controllers = new WeakMap<Promise<WarmQuery>, AbortController>()
 function start(settings: ClaudeSettings): Started {
   const stop = new AbortController()
-  const query = (async () => startup({ options: options(settings, stop), initializeTimeoutMs: 30_000 }))()
+  const query = (async () => { const { startup } = await import('@anthropic-ai/claude-agent-sdk'); return startup({ options: options(settings, stop), initializeTimeoutMs: 30_000 }) })() // loaded on first use, not at launch
   controllers.set(query, stop)
   return { query, stop }
 }

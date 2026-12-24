@@ -51,6 +51,8 @@ export interface PlanBlock {
   hasColumnBreak?: boolean
   /** A column break ends the paragraph: the next block starts a new column. */
   columnBreakAfter?: boolean
+  /** Space a page break before this block adds besides its own height: the margins on both sides stop collapsing. */
+  breakGap?: () => number
 }
 
 /** Column box relative to the left edge of the text area (px). */
@@ -340,12 +342,18 @@ export function planPages(input: PlanInput): PagePlan {
       s.notes = []; s.col = 0; s.base = 0; s.colEnd = []; s.colEndM = []; s.owner = true; s.pageBlocks = []; s.placed.clear()
     }
 
+    const blockAt = (pos: number): number => {
+      let lo = 0, hi = blocks.length - 1
+      while (lo < hi) { const mid = (lo + hi) >> 1; if (blocks[mid].pos < pos) lo = mid + 1; else hi = mid }
+      return lo
+    }
     /** End the page at flow y `widgetY` (natural position of the widget) and start the next one. */
     const pageBreak = (kind: PlannedBreak['kind'], pos: number, widgetY: number, repeat: PlannedBreak['repeatHeader'] = null, skip = 0): void => {
       closeRegion()
       const before = curPage()
       finishPage(true)
-      const fill = s.V + before.contentHeight - before.notesHeight - (widgetY + s.K)
+      const extra = kind === 'block' && blocks[blockAt(pos)]?.breakGap?.() || 0
+      const fill = s.V + before.contentHeight - before.notesHeight - (widgetY + extra + s.K)
       const kOld = s.K
       const vNext = s.V + before.contentHeight + before.bottomZone + gap
       page = newPage(pos, 0)
@@ -355,7 +363,7 @@ export function planPages(input: PlanInput): PagePlan {
       s.pageTop = widgetY + skip - (repeat?.height ?? 0)
       s.colTop = s.pageTop; s.colTop0 = s.pageTop
       s.K = s.V - s.pageTop
-      breaks.push({ kind, pos, section: si, pageBefore: before.index, pageAfter: page.index, fill, blankPages: [], repeatHeader: repeat, height: s.K - kOld, gapAfter: 0, ...(skip ? { skip } : {}) })
+      breaks.push({ kind, pos, section: si, pageBefore: before.index, pageAfter: page.index, fill, blankPages: [], repeatHeader: repeat, height: s.K - extra - kOld, gapAfter: 0, ...(skip ? { skip } : {}) })
       s.pageStartBreak = breaks.length - 1
       s.pageSegStart = segments.length
       openSegment(pos)
@@ -602,6 +610,8 @@ export function planPages(input: PlanInput): PagePlan {
       }
 
       const cnt = rows.length - s.rowStart
+      // A table can also continue mid-page (after the tail of a split row), so "rowStart > 0" alone is not the top.
+      const continuedAtTop = s.rowStart > 0 && fresh() && rows[s.rowStart].top <= s.colTop + (multi ? 0 : repeatFor(s.rowStart)?.height ?? 0) + EPS
       let k = 0
       while (k < cnt && fits(rows[s.rowStart + k].bottom, notesUpTo(b, s.rowStart ? s.colTop : -Infinity, rows[s.rowStart + k].bottom))) k++
       if (k >= cnt) { addNotes(notesUpTo(b, s.rowStart ? s.colTop : -Infinity, b.bottom), bi); done(); return 'ok' }
@@ -615,7 +625,7 @@ export function planPages(input: PlanInput): PagePlan {
       if (splittable) {
         const cells = row.cells!()
         const startIdx = cells.map(() => 0)
-        const atTop = fresh() && (k === 0 ? (s.rowStart > 0 || top) : headerOnly && top)
+        const atTop = k === 0 ? (s.rowStart > 0 ? continuedAtTop : top) : headerOnly && top
         const notesBefore = s.notes.length
         if (k > 0) addNotes(notesUpTo(b, s.rowStart ? s.colTop : -Infinity, rows[ri - 1].bottom), bi)
         const res = splitRow(b, row, cells, startIdx, local(row.top), repeatFor(ri), atTop, row.top)
@@ -625,7 +635,7 @@ export function planPages(input: PlanInput): PagePlan {
         s.notes.length = notesBefore // 'none': fall through to the row break
         if (headerOnly) k = 0
       }
-      const atTop = s.rowStart > 0 ? fresh() : top
+      const atTop = s.rowStart > 0 ? continuedAtTop : top
       if (k === 0 && atTop) k = 1
       if (k === 0) {
         if (s.rowStart > 0) {
@@ -672,6 +682,7 @@ export function planPages(input: PlanInput): PagePlan {
         if (!atTop) return 'none'
         cells.forEach((c, ci) => { if ((startIdx[ci] ?? 0) < c.lines.length) ks[ci] = (startIdx[ci] ?? 0) + 1 })
       }
+      if (cells.every((c, ci) => ks[ci] >= c.lines.length)) return 'fits' // one-line cells taller than the page: overflow
       if (limit !== undefined) return 'fail'
       // Emit the cell break.
       closeRegion()

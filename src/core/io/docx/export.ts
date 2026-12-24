@@ -82,7 +82,8 @@ export async function exportDocx(doc: PMNode, options: DocxOptions = {}): Promis
     const match = /^data:([^;,]+)(?:;[^,]*)?;base64,([\s\S]+)$/.exec(src); if (!match) return null
     const known = mediaFiles.get(src); if (known) return known
     const mime = match[1], ext = ({ 'image/jpeg': 'jpeg', 'image/png': 'png', 'image/gif': 'gif', 'image/svg+xml': 'svg', 'image/webp': 'webp', 'image/bmp': 'bmp', 'image/tiff': 'tiff', 'image/emf': 'emf', 'image/wmf': 'wmf' } as Props)[mime] ?? 'bin', file = `image${++imageId}.${ext}`
-    zip.file('word/media/' + file, match[2], { base64: true }); types.set('/word/media/' + file, mime)
+    zip.file('word/media/' + file, match[2], { base64: true, ...(/^(jpeg|png|gif|webp)$/.test(ext) ? { compression: 'STORE' as const } : {}) }); // already compressed: deflating again only takes time
+    types.set('/word/media/' + file, mime)
     const out = { file, mime }; mediaFiles.set(src, out); return out
   }
   let sdtId = 910000000, textWidth = 468
