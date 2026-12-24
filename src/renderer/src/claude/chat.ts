@@ -1,6 +1,7 @@
 import { create } from 'zustand'
 import type { ClaudeEvent, HistoryMessage } from '@core/api/protocol'
 import { ensureClaudeExecutor } from './executor'
+import { useReviewMode } from './reviewMode'
 export interface ToolCard { id: string; tool: string; args: Record<string, unknown>; result?: Record<string, unknown>; error?: string; done: boolean }
 export interface ChatMessage extends HistoryMessage { thinking?: string; tools?: ToolCard[] }
 interface ChatState { messages: ChatMessage[]; busy: boolean; sessionId: string; error: string; cost: number; inputTokens: number; outputTokens: number; append(message: ChatMessage): void; reset(messages?: ChatMessage[]): void }
@@ -25,9 +26,9 @@ export function ensureChatBridge(): void {
   started = true
   window.api.claude.onEvent((event: ClaudeEvent) => {
     switch (event.type) {
-      case 'busy': useChat.setState({ busy: event.busy }); break
+      case 'busy': useChat.setState({ busy: event.busy }); if (!event.busy) useReviewMode.setState({ turn: false }); break
       case 'session': useChat.setState({ sessionId: event.id }); break
-      case 'error': useChat.setState({ error: event.message, busy: false }); break
+      case 'error': useChat.setState({ error: event.message, busy: false }); useReviewMode.setState({ turn: false }); break
       case 'text': updateAssistant(m => ({ ...m, text: m.text + event.text })); break
       case 'assistant': updateAssistant(m => ({ ...m, text: m.text ? m.text + '\n\n' + event.text : event.text })); break
       case 'thinking': updateAssistant(m => ({ ...m, thinking: (m.thinking ?? '') + event.text })); break

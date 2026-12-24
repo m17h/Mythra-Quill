@@ -256,11 +256,14 @@ const nodes: Record<string, NodeSpec> = {
   },
   page_break: {
     group: 'block', atom: true, selectable: true,
+    /** revision: BlockRevision for a tracked insertion/deletion. */
+    attrs: { revision: { default: null } },
     parseDOM: [{ tag: 'div.q-page-break' }, { tag: 'hr.q-page-break' }],
     toDOM: () => ['div', { class: 'q-page-break', style: 'break-after:page' }]
   },
   horizontal_rule: {
     group: 'block', atom: true, selectable: true,
+    attrs: { revision: { default: null } },
     parseDOM: [{ tag: 'hr' }],
     toDOM: () => ['hr']
   },

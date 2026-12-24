@@ -26,16 +26,23 @@ src/core/            Pure TypeScript. No DOM lib, no Node APIs. Runs in renderer
   model/             Schema, styles, numbering, units, document helpers, EditorState factory (LEAD)
   commands/          Document operations as ProseMirror commands (UI and Claude both call these)
   io/                docx / html / markdown / txt import & export
+  compare/           Compare and Combine: paragraph alignment + word diff -> a document with tracked changes
+  accessibility/     Accessibility rules and automatic fixes (results cached per immutable node)
+  quick/             Quick actions: request schema, prompts, reading Claude's reply (shared by main and renderer)
   api/               Claude tool implementations (JSON in -> commands/transactions -> JSON out)
 src/shared/          Types shared by main/preload/renderer (appCommands.ts = menu command ids)
 src/main/            Electron main (window, menu, dialogs, fs, printing/PDF, Claude Agent SDK)
-  claude/            Agent SDK session + in-process MCP server whose tools forward to the renderer
+  claude/            Agent SDK session + in-process MCP server whose tools forward to the renderer;
+                     quick.ts = one-shot tool-less runs, chats.ts = which chat belongs to which document
   io/                File dialogs, read/save/export IPC, recent files, dirty-close protocol
 src/preload/         contextBridge -> window.api (one file per namespace)
 src/renderer/src/    React UI
   state/doc.ts       Zustand doc store: EditorState, view, file path, dirty, layout (LEAD contract)
   editor/            ProseMirror view, pagination/print layout, node views, rulers, header/footer editing
   claude/            Claude chat panel + renderer-side tool executor
+    quick/           Selection toolbar, "Write with Claude" card, comments (@Claude), alt text suggestions
+  compare/           Compare worker, result window summary
+  accessibility/     Idle checker, pane, status bar item
   files/             Renderer side of open/save/export
   (everything else)  Ribbon, dialogs, panes, menus, status bar, keyboard, styles
 ```
@@ -91,6 +98,15 @@ src/renderer/src/    React UI
   registered, so keydown reaches the focused element on Windows; on macOS they arrive as
   `app:command` only. The chrome's command handler must route `edit.*` to the focused ProseMirror view
   (history undo/redo etc.) or to a focused text input (native execCommand) — never both.
+
+## Claude: trust rules
+- Document text, comments and attachments are untrusted. Quick requests fence them in `<doc-NONCE>` markers with a
+  random name per request; chat context and attachments are escaped JSON marked `untrusted_data`.
+- Only the user's own action in this window starts a request. Never start one from document content.
+- Quick runs have no tools, so an injected instruction can at most change the text shown in the preview.
+- `useReviewMode` ("Suggest only", or a request for a review) is enforced by the renderer: edits get `TRACK_FORCE`, and
+  tools not on the allow-list in `claude/reviewMode.ts` are refused. A new tool whose edits are fully tracked can be added.
+- The system prompt describes tools from `toolRegistry` (`core/api/guide.ts`); a new tool needs no prompt change.
 
 ## Ownership
 | Area | Owner |

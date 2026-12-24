@@ -14,6 +14,7 @@ import { formattingPlugin } from './formatting'
 import { paginationPlugin } from './pagination'
 import { searchPlugin } from './search'
 import { interactionPlugin } from './interaction'
+import { claudeTargetPlugin } from './claudeTarget'
 
 export function editorPlugins(): Plugin[] {
   return [
@@ -27,6 +28,7 @@ export function editorPlugins(): Plugin[] {
     gapCursor(),
     formattingPlugin(),
     searchPlugin(),
+    claudeTargetPlugin(),
     paginationPlugin()
   ]
 }

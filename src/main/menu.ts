@@ -20,7 +20,8 @@ const labels: Partial<Record<AppCommand, string>> = {
   'review.wordCount': 'Word Count…', 'review.spelling': 'Spelling and Grammar', 'review.trackChanges': 'Track Changes', 'review.acceptChange': 'Accept Change', 'review.rejectChange': 'Reject Change',
   'review.acceptAll': 'Accept All Changes', 'review.rejectAll': 'Reject All Changes', 'review.nextChange': 'Next Change', 'review.previousChange': 'Previous Change', 'review.nextComment': 'Next Comment', 'review.previousComment': 'Previous Comment',
   'references.updateToc': 'Update Table of Contents', 'references.updateFields': 'Update Fields',
-  'claude.newChat': 'New Claude Chat', 'claude.focus': 'Ask Claude', 'app.settings': 'Settings…'
+  'claude.newChat': 'New Claude Chat', 'claude.focus': 'Ask Claude', 'app.settings': 'Settings…',
+  'claude.write': 'Write with Claude…', 'claude.improve': 'Improve Writing', 'claude.proofread': 'Fix Spelling and Grammar', 'review.compare': 'Compare Documents…', 'review.combine': 'Combine Documents…', 'review.accessibility': 'Check Accessibility'
 }
 const accelerators: Partial<Record<AppCommand, string>> = {
   'file.new': 'CmdOrCtrl+N', 'file.open': 'CmdOrCtrl+O', 'file.save': 'CmdOrCtrl+S', 'file.saveAs': 'CmdOrCtrl+Shift+S', 'file.print': 'CmdOrCtrl+P', 'file.close': 'CmdOrCtrl+W',
@@ -32,7 +33,8 @@ const accelerators: Partial<Record<AppCommand, string>> = {
   'format.growFont': 'CmdOrCtrl+]', 'format.shrinkFont': 'CmdOrCtrl+[',
   'insert.pageBreak': 'CmdOrCtrl+Return', 'insert.link': 'CmdOrCtrl+K', 'insert.comment': 'CmdOrCtrl+Alt+M', 'insert.footnote': 'CmdOrCtrl+Alt+F', 'insert.endnote': 'CmdOrCtrl+Alt+D',
   'view.zoomIn': 'CmdOrCtrl+Plus', 'view.zoomOut': 'CmdOrCtrl+-', 'view.zoomReset': 'CmdOrCtrl+0', 'view.toggleFormattingMarks': 'CmdOrCtrl+Shift+8', 'view.toggleClaude': 'CmdOrCtrl+Shift+L',
-  'review.trackChanges': 'CmdOrCtrl+Shift+E', 'review.spelling': 'F7', 'review.wordCount': 'CmdOrCtrl+Shift+G', 'app.settings': 'CmdOrCtrl+,'
+  'review.trackChanges': 'CmdOrCtrl+Shift+E', 'review.spelling': 'F7', 'review.wordCount': 'CmdOrCtrl+Shift+G', 'app.settings': 'CmdOrCtrl+,',
+  'claude.write': 'CmdOrCtrl+Shift+J'
 }
 const STANDARD_EDIT: AppCommand[] = ['edit.undo', 'edit.redo', 'edit.cut', 'edit.copy', 'edit.paste', 'edit.selectAll', 'edit.delete']
 /** No edit roles: menu clicks and platform-consumed accelerators have one route.
@@ -65,8 +67,8 @@ export function installMenu(createWindow: () => BrowserWindow): void {
     { label: 'View', submenu: [...items('view.printLayout', 'view.webLayout', 'view.readMode', '-', 'view.toggleRuler', 'view.toggleNavigation', 'view.toggleComments', 'view.toggleFormattingMarks', 'view.toggleClaude', '-', 'view.zoomIn', 'view.zoomOut', 'view.zoomReset'), sep, { role: 'togglefullscreen' }, ...(app.isPackaged ? [] : [{ role: 'toggleDevTools' as const }])] },
     { label: 'Insert', submenu: items('insert.pageBreak', 'insert.sectionBreak', '-', 'insert.table', 'insert.image', 'insert.shape', 'insert.chart', '-', 'insert.link', 'insert.bookmark', 'insert.comment', '-', 'insert.header', 'insert.footer', 'insert.pageNumber', '-', 'insert.footnote', 'insert.endnote', 'insert.caption', 'insert.toc', '-', 'insert.dateTime', 'insert.field', 'insert.symbol', 'insert.equation', 'insert.horizontalRule') },
     { label: 'Format', submenu: [...items('format.font', 'format.paragraph', 'format.styles', '-', 'format.bold', 'format.italic', 'format.underline', 'format.strike', 'format.superscript', 'format.subscript', 'format.changeCase', 'format.growFont', 'format.shrinkFont', 'format.clear', '-', 'format.bullets', 'format.numbering', 'format.increaseIndent', 'format.decreaseIndent', '-', 'format.alignLeft', 'format.alignCenter', 'format.alignRight', 'format.justify', '-', 'format.borders', 'format.columns'), sep, { label: 'Layout', submenu: items('layout.margins', 'layout.orientation', 'layout.size') }] },
-    { label: 'Review', submenu: items('review.spelling', 'review.wordCount', '-', 'review.trackChanges', 'review.acceptChange', 'review.rejectChange', 'review.acceptAll', 'review.rejectAll', 'review.previousChange', 'review.nextChange', '-', 'insert.comment', 'review.previousComment', 'review.nextComment', '-', 'references.updateToc', 'references.updateFields') },
-    { label: 'Claude', submenu: items('claude.focus', 'claude.newChat', 'view.toggleClaude') },
+    { label: 'Review', submenu: items('review.spelling', 'review.wordCount', '-', 'review.trackChanges', 'review.acceptChange', 'review.rejectChange', 'review.acceptAll', 'review.rejectAll', 'review.previousChange', 'review.nextChange', '-', 'insert.comment', 'review.previousComment', 'review.nextComment', '-', 'review.compare', 'review.combine', 'review.accessibility', '-', 'references.updateToc', 'references.updateFields') },
+    { label: 'Claude', submenu: items('claude.write', 'claude.improve', 'claude.proofread', '-', 'claude.focus', 'claude.newChat', 'view.toggleClaude') },
     { label: 'Window', submenu: [{ role: 'minimize' }, { role: 'zoom' }, ...(mac ? [sep, { role: 'front' as const }] : []), { label: 'New Window', click: () => createWindow() }] },
     { label: 'Help', submenu: [{ label: 'Word Processing Help', click: () => { void shell.openExternal('https://support.microsoft.com/word') } }, ...(mac ? [] : [sep, checkUpdates]), { label: 'About Mythra Quill', click: () => app.showAboutPanel() }] }
   )

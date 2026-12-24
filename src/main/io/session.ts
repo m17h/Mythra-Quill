@@ -14,6 +14,8 @@ const extensions = new Set(['.docx', '.txt', '.md', '.markdown', '.html', '.htm'
 const filters = [{ name: 'Documents', extensions: ['docx', 'txt', 'md', 'markdown', 'html', 'htm'] }, { name: 'Word Document', extensions: ['docx'] }, { name: 'All Files', extensions: ['*'] }]
 const recentPath = () => join(app.getPath('userData'), 'recent-files.json')
 export const getRecentFiles = () => [...recentFiles]
+/** Saved files open in windows other than `except`. */
+export const openDocumentPaths = (except?: number): string[] => [...new Set([...sessions].flatMap(([id, s]) => id !== except && s.path ? [s.path] : []))]
 export const supportedFile = (path: string) => extensions.has(extname(path).toLowerCase())
 
 function owner(event: IpcMainInvokeEvent | IpcMainEvent): BrowserWindow {

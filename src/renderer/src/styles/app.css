@@ -565,3 +565,33 @@ button.sb-item:hover { background: rgba(255, 255, 255, 0.18); }
 .balloon.active .balloon-link { border-top-color: var(--accent); }
 @media (max-width: 900px) { .comment-balloons { width: 200px; } }
 @media (max-width: 640px) { .comment-balloons { display: none; } }
+
+/* Compare and Combine */
+.compare-swap { display: flex; justify-content: center; margin: -2px 0 2px; }
+.compare-swap .btn { display: inline-flex; align-items: center; gap: 5px; }
+.compare-options { display: grid; grid-template-columns: 1fr 1fr; gap: 5px 12px; }
+.compare-level { margin-top: 9px; padding-top: 8px; border-top: 1px solid var(--border); }
+.compare-summary { margin: 0 0 10px; padding: 10px 12px; border: 1px solid var(--border); border-radius: var(--radius); background: var(--surface-2); font-size: 12px; }
+.compare-summary dl { display: grid; grid-template-columns: auto 1fr; gap: 1px 8px; margin: 5px 0; }
+.compare-summary dt { color: var(--text-muted); }
+.compare-summary dd { margin: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.compare-summary ul { margin: 5px 0; padding-left: 16px; }
+.compare-summary p { margin: 5px 0; }
+.compare-summary .btn { display: inline-flex; align-items: center; gap: 4px; }
+
+/* Accessibility Checker */
+.a11y-group h3 { display: flex; align-items: center; gap: 6px; margin: 12px 0 4px; font-size: 12.5px; }
+.a11y-group h3 small, .a11y-rule-head small { margin-left: auto; min-width: 18px; padding: 0 5px; border-radius: 9px; background: var(--surface-3); color: var(--text-muted); font-size: 11px; font-weight: 400; line-height: 18px; text-align: center; }
+.a11y-error { color: var(--danger); } .a11y-warning { color: #a15c00; } .a11y-tip { color: var(--accent); } .a11y-good { color: var(--ins); }
+[data-theme='dark'] .a11y-warning { color: #f0b060; } [data-theme='dark'] .a11y-tip { color: var(--accent-strong); }
+.a11y-rule { margin: 0 0 4px; border: 1px solid var(--border); border-radius: var(--radius); }
+.a11y-rule-head { display: flex; align-items: center; gap: 5px; width: 100%; padding: 6px 8px; border: 0; background: none; color: inherit; font: 600 12px var(--ui-font); text-align: left; cursor: pointer; }
+.a11y-rule-head:hover { background: var(--hover); }
+.a11y-rule > .btn { margin: 0 8px 8px 26px; }
+.a11y-why { margin: 0 8px 8px 26px; font-size: 12px; color: var(--text-muted); }
+.a11y-rule ul { list-style: none; margin: 0; padding: 0; }
+.a11y-rule li { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 8px; padding: 5px 8px 5px 26px; border-top: 1px solid var(--border); font-size: 12px; }
+.a11y-detail { flex: 1 1 120px; min-width: 0; padding: 2px 0; border: 0; background: none; color: inherit; font: inherit; text-align: left; overflow-wrap: anywhere; }
+button.a11y-detail { cursor: pointer; } button.a11y-detail:hover { text-decoration: underline; }
+.sb-a11y { display: inline-flex; align-items: center; gap: 5px; }
+@media (max-width: 1000px) { .sb-a11y span { display: none; } }

@@ -6,12 +6,14 @@ import { tag, esc, w, xml, wrap, orderedXml } from './xml'
 import { drawing, shapeXml, SHAPE_URI } from './drawing'
 import { chartXml, chartWorkbook } from './charts'
 import { latexToOmml } from './math'
+import { mapSections, toWordMarks } from './paragraphMarks'
 import { revisionAttrs, writePara, writeRun, writeBorders, rgb, type Props } from './properties'
 const REL = 'http://schemas.openxmlformats.org/officeDocument/2006/relationships/'
 const CT = 'application/vnd.openxmlformats-officedocument.wordprocessingml.'
 interface Relationship { id: string; type: string; target: string; external?: boolean }
 export async function exportDocx(doc: PMNode): Promise<Uint8Array> {
   doc.check()
+  doc = mapSections(doc, toWordMarks)
   const zip = new JSZip(), attrs = docAttrs(doc), types = new Map<string, string>(), relationships = new Map<string, Relationship[]>(), nums = new Map(attrs.numbering.map((n, i) => [n.id, i + 1]))
   const comments = new Map(attrs.comments.map((c, i) => [c.id, i])), noteLists: Record<string, { id: number; content: PMNode[] }[]> = { footnote: [], endnote: [] }
   let imageId = 0, bookmarkId = 0, shapeId = 0, headerId = 0, chartId = 0, drawingId = 0
@@ -45,7 +47,7 @@ export async function exportDocx(doc: PMNode): Promise<Uint8Array> {
     for (const m of marks) if (m.type.name === 'format_change') extra += tag('w:rPrChange', revisionAttrs(m.attrs), tag('w:rPr', {}, markProps((m.attrs.before ?? []).filter((m: Props) => m.type !== 'format_change').map((m: Props) => schema.markFromJSON(m)))))
     return extra + writeRun(p)
   }
-  function field(instruction: string, result: string, props = ''): string { return run(tag('w:fldChar', { 'w:fldCharType': 'begin' })) + run(tag('w:instrText', { 'xml:space': 'preserve' }, esc(' ' + instruction + ' '))) + run(tag('w:fldChar', { 'w:fldCharType': 'separate' })) + textRun(result, props) + run(tag('w:fldChar', { 'w:fldCharType': 'end' })) }
+  function field(instruction: string, result: string, props = '', deleted = false): string { return run(tag('w:fldChar', { 'w:fldCharType': 'begin' })) + run(tag(deleted ? 'w:delInstrText' : 'w:instrText', { 'xml:space': 'preserve' }, esc(' ' + instruction + ' '))) + run(tag('w:fldChar', { 'w:fldCharType': 'separate' })) + textRun(result, props, deleted) + run(tag('w:fldChar', { 'w:fldCharType': 'end' })) }
   function image(n: PMNode, part: string): string {
     const a = n.attrs, match = /^data:([^;,]+);base64,([\s\S]+)$/.exec(a.src)
     if (!match) return textRun(a.alt || '[Image]') // Never fetch external URLs during export.
@@ -61,13 +63,13 @@ export async function exportDocx(doc: PMNode): Promise<Uint8Array> {
       case 'text': out = textRun(n.text!, props, deleted); break
       case 'tab': out = run(tag('w:tab'), props); break
       case 'hard_break': out = run(tag('w:br', { 'w:type': a.type === 'column' ? 'column' : 'textWrapping' }), props); break
-      case 'field': out = field(a.instruction || a.fieldType, a.result ?? '', props); break
+      case 'field': out = field(a.instruction || a.fieldType, a.result ?? '', props, deleted); break
       case 'bookmark': {
         if (a.kind === 'end') { const id = bookmarkRanges.get(part + ':' + a.name); if (id != null) { out = tag('w:bookmarkEnd', { 'w:id': id }); bookmarkRanges.delete(part + ':' + a.name) } }
         else { const id = bookmarkId++; out = tag('w:bookmarkStart', { 'w:id': id, 'w:name': a.name }); if (a.kind === 'start') bookmarkRanges.set(part + ':' + a.name, id); else out += tag('w:bookmarkEnd', { 'w:id': id }) }
         break
       }
-      case 'footnote': { const kind = a.kind === 'endnote' ? 'endnote' : 'footnote', list = noteLists[kind], id = list.length + 1; list.push({ id, content: blocksFromJSON(a.content) }); out = run(tag(`w:${kind}Reference`, { 'w:id': id }), w('rStyle', 'FootnoteReference')); break }
+      case 'footnote': { const kind = a.kind === 'endnote' ? 'endnote' : 'footnote', list = noteLists[kind], id = list.length + 1; list.push({ id, content: toWordMarks(blocksFromJSON(a.content)) }); out = run(tag(`w:${kind}Reference`, { 'w:id': id }), w('rStyle', 'FootnoteReference')); break }
       case 'image': out = image(n, part); break
       case 'equation': out = latexToOmml(a.latex, a.display); break
       case 'shape': out = run(drawing(a, ++drawingId, 'Shape', SHAPE_URI, shapeXml(a))); break
@@ -115,8 +117,8 @@ export async function exportDocx(doc: PMNode): Promise<Uint8Array> {
     const a = n.attrs
     if (n.type.name === 'paragraph') { let content = prefix; n.forEach(c => { content += inline(c, part) }); if (a.id) { const id = bookmarkId++; content = tag('w:bookmarkStart', { 'w:id': id, 'w:name': anchorName(a.id) }) + content + tag('w:bookmarkEnd', { 'w:id': id }) } return tag('w:p', {}, tag('w:pPr', {}, writePara(a, nums) + sect) + content) }
     if (n.type.name === 'table') return table(n, part)
-    if (n.type.name === 'page_break') return tag('w:p', {}, run(tag('w:br', { 'w:type': 'page' })))
-    if (n.type.name === 'horizontal_rule') return tag('w:p', {}, tag('w:pPr', {}, writeBorders('pBdr', { bottom: { style: 'single', width: .5, color: '#000000' } })))
+    if (n.type.name === 'page_break') { const br = run(tag('w:br', { 'w:type': 'page' })), rev = a.revision; return tag('w:p', {}, rev ? tag('w:pPr', {}, writePara({ markRevision: rev }, nums)) + tag(rev.type === 'delete' ? 'w:del' : 'w:ins', revisionAttrs(rev), br) : br) }
+    if (n.type.name === 'horizontal_rule') return tag('w:p', {}, tag('w:pPr', {}, (a.revision ? writePara({ markRevision: a.revision }, nums) : '') + writeBorders('pBdr', { bottom: { style: 'single', width: .5, color: '#000000' } })))
     if (n.type.name === 'toc') {
       const entries = a.entries as Props[], instruction = `TOC \\o "1-${a.levels}"${a.hyperlinks ? ' \\h' : ''}${a.showPageNumbers ? '' : ' \\n "1-9"'} \\z \\u`
       const begin = run(tag('w:fldChar', { 'w:fldCharType': 'begin' })) + run(tag('w:instrText', { 'xml:space': 'preserve' }, esc(' ' + instruction + ' '))) + run(tag('w:fldChar', { 'w:fldCharType': 'separate' }))
@@ -136,7 +138,7 @@ export async function exportDocx(doc: PMNode): Promise<Uint8Array> {
     const firstSection = sectionIndex++ === 0
     let out = ''
     for (const [kind, key] of [['header', 'headers'], ['footer', 'footers']]) for (const [variant, json] of Object.entries({ ...(firstSection && kind === 'header' && attrs.settings.watermark ? { default: [] } : {}), ...(a[key] ?? {}) })) {
-      const filename = `${kind}${++headerId}.xml`, part = 'word/' + filename, content = blocksFromJSON(json as Props[]).map(n => block(n, part)).join('') + (kind === 'header' && variant === 'default' ? watermark() : '')
+      const filename = `${kind}${++headerId}.xml`, part = 'word/' + filename, content = toWordMarks(blocksFromJSON(json as Props[])).map(n => block(n, part)).join('') + (kind === 'header' && variant === 'default' ? watermark() : '')
       addPart(part, wrap(kind === 'header' ? 'hdr' : 'ftr', content), CT + kind + '+xml'); out += tag(`w:${kind}Reference`, { 'w:type': variant, 'r:id': rel('word/document.xml', kind, filename) })
     }
     out += w('type', a.breakType) + tag('w:pgSz', { 'w:w': Math.round(a.pageWidth * 20), 'w:h': Math.round(a.pageHeight * 20), 'w:orient': a.orientation }) + tag('w:pgMar', Object.fromEntries(Object.entries(a.margins ?? {}).map(([k, v]) => ['w:' + k, Math.round(Number(v) * 20)])))

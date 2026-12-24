@@ -48,6 +48,8 @@ const LineNumbersDialog = dialog(layoutDialogs, m => m.LineNumbersDialog)
 const SortDialog = dialog(() => import('./SortDialog'), m => m.SortDialog)
 const PasteSpecialDialog = dialog(() => import('./PasteSpecialDialog'), m => m.PasteSpecialDialog)
 const PictureLayoutDialog = dialog(() => import('./PictureDialogs'), m => m.PictureLayoutDialog)
+const AltTextDialog = dialog(() => import('./AltTextDialog'), m => m.AltTextDialog)
+const CompareDialog = dialog(() => import('./CompareDialog'), m => m.CompareDialog)
 const CrossReferenceDialog = dialog(() => import('./CrossReferenceDialog'), m => m.CrossReferenceDialog)
 
 function MessageDialog({ d }: { d: Extract<DialogState, { type: 'message' }> }): JSX.Element {
@@ -107,6 +109,8 @@ function DialogBody({ d }: { d: DialogState }): JSX.Element | null {
     case 'shape': return <ShapeDialog />
     case 'toc': return <TocDialog />
     case 'watermark': return <WatermarkDialog />
+    case 'altText': return <AltTextDialog pos={d.pos} />
+    case 'compare': return <CompareDialog mode={d.mode} />
     case 'message': return <MessageDialog d={d} />
     case 'prompt': return <PromptDialog d={d} />
     default: return null

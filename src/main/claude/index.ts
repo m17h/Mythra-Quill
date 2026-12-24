@@ -1,8 +1,10 @@
 import { app, ipcMain, safeStorage, shell, type IpcMainInvokeEvent, type IpcMainEvent } from 'electron'
 import { mkdirSync } from 'node:fs'
 import { z } from 'zod'
-import { getSessionMessages, listSessions } from '@anthropic-ai/claude-agent-sdk'
-import type { ClaudeStatus, HistoryMessage, SessionSummary } from '../../core/api/protocol'
+import { deleteSession, getSessionMessages, listSessions } from '@anthropic-ai/claude-agent-sdk'
+import { ATTACHMENT_LIMITS, type ClaudeStatus, type HistoryMessage, type SessionSummary } from '../../core/api/protocol'
+import { chatRecord, chatText, chatTitle, forgetChat, noteChat } from './chats'
+import { cancelQuick, closeQuick, prewarmQuick, runQuick } from './quick'
 import { ClaudeSession } from './session'
 import { getApiKey, getSettings, updateSettings } from './settings'
 import { findCli, openLoginTerminal, probeLogin, sessionDirectory } from './runtime'
@@ -15,15 +17,22 @@ function watchOwner(event: IpcMainInvokeEvent): void {
   const id = event.sender.id
   if (linked.has(id)) return
   linked.add(id)
-  event.sender.once('destroyed', () => { sessions.get(id)?.close(); sessions.delete(id); linked.delete(id) })
-  event.sender.on('did-start-navigation', (_e, _url, inPlace, mainFrame) => { if (mainFrame && !inPlace) { sessions.get(id)?.close(); sessions.delete(id) } })
+  event.sender.once('destroyed', () => { cancelQuick(id); sessions.get(id)?.close(); sessions.delete(id); linked.delete(id) })
+  event.sender.on('did-start-navigation', (_e, _url, inPlace, mainFrame) => { if (mainFrame && !inPlace) { cancelQuick(id); sessions.get(id)?.close(); sessions.delete(id) } })
 }
 const trusted = assertTrustedSender
 async function history(): Promise<SessionSummary[]> {
   mkdirSync(sessionDirectory(), { recursive: true })
-  return (await listSessions({ dir: sessionDirectory(), limit: 100, includeWorktrees: false })).map(s => ({ id: s.sessionId, title: s.summary.replace(/<quill_live_context[\s\S]*?<\/quill_live_context>\s*/, '').slice(0, 120) || 'Document chat', updatedAt: s.lastModified }))
+  return (await listSessions({ dir: sessionDirectory(), limit: 100, includeWorktrees: false })).map(s => { const known = chatRecord(s.sessionId); return { id: s.sessionId, title: known?.title || chatTitle(s.summary), updatedAt: s.lastModified, ...(known ? { document: { path: known.path, name: known.name } } : {}) } })
 }
 async function validateSession(id: string): Promise<void> { if (!(await history()).some(s => s.id === id)) throw new Error('Session not found in Mythra Quill history.') }
+
+const documentSchema = z.strictObject({ path: z.string().max(4096).nullable(), name: z.string().max(300) })
+const attachmentsSchema = z.array(z.discriminatedUnion('kind', [
+  z.strictObject({ kind: z.literal('text'), name: z.string().max(300), text: z.string().max(ATTACHMENT_LIMITS.text) }),
+  z.strictObject({ kind: z.literal('image'), name: z.string().max(300), mediaType: z.enum(['image/png', 'image/jpeg', 'image/gif', 'image/webp']), data: z.string().max(ATTACHMENT_LIMITS.image).regex(/^[A-Za-z0-9+/]+={0,2}$/) }),
+  z.strictObject({ kind: z.literal('pdf'), name: z.string().max(300), data: z.string().max(ATTACHMENT_LIMITS.image).regex(/^[A-Za-z0-9+/]+={0,2}$/) })
+])).max(ATTACHMENT_LIMITS.count).refine(files => files.reduce((sum, f) => sum + (f.kind === 'text' ? f.text.length : f.data.length), 0) <= ATTACHMENT_LIMITS.total, 'The attached files are too large.')
 
 /** Per-WebContents sessions: no global BrowserWindow, no cross-window tool replies. */
 export function registerClaudeIpc(): void {
@@ -37,6 +46,7 @@ export function registerClaudeIpc(): void {
   ipcMain.handle('claude:update-settings', (event, raw: unknown) => {
     trusted(event); const result = updateSettings(raw)
     for (const session of sessions.values()) session.close()
+    closeQuick()
     return result
   })
   ipcMain.handle('claude:status', async event => {
@@ -66,14 +76,14 @@ export function registerClaudeIpc(): void {
       if (m.parent_tool_use_id || (m.type !== 'user' && m.type !== 'assistant')) return []
       const content = (m.message as { content?: unknown })?.content
       const text = typeof content === 'string' ? content : Array.isArray(content) ? content.filter(b => b.type === 'text').map(b => b.text).join('\n') : ''
-      const clean = text.replace(/<quill_live_context[\s\S]*?<\/quill_live_context>\s*/, '')
-      return clean ? [{ id: m.uuid, role: m.type, text: clean } satisfies HistoryMessage] : []
+      const { text: clean, attachments } = chatText(text)
+      return clean ? [{ id: m.uuid, role: m.type, text: clean, ...(attachments.length ? { attachments } : {}) } satisfies HistoryMessage] : []
     })
   })
   ipcMain.handle('claude:new', event => { trusted(event); sessions.get(event.sender.id)?.close(); sessions.delete(event.sender.id) })
   ipcMain.handle('claude:send', async (event, raw: unknown) => {
     trusted(event)
-    const turn = z.object({ text: z.string().trim().min(1).max(50000), context: z.record(z.string(), z.unknown()) }).parse(raw)
+    const turn = z.object({ text: z.string().trim().min(1).max(50000), context: z.record(z.string(), z.unknown()), attachments: attachmentsSchema.optional(), document: documentSchema.optional() }).parse(raw)
     if (JSON.stringify(turn.context).length > 20000) throw new Error('Live context too large.')
     const settings = getSettings()
     const id = event.sender.id
@@ -82,13 +92,29 @@ export function registerClaudeIpc(): void {
       watchOwner(event)
       session = new ClaudeSession(event.sender, settings, session?.id || undefined); sessions.set(id, session)
     }
+    if (turn.document) session.chat = { title: turn.text.replace(/\s+/g, ' ').slice(0, 120), ...turn.document }
     session.send(turn)
+    if (session.id && session.chat) noteChat(session.id, session.chat)
   })
+  ipcMain.handle('claude:delete-chat', async (event, raw: unknown) => {
+    trusted(event); const id = z.uuid().parse(raw); await validateSession(id)
+    if ([...sessions.values()].some(s => s.owner.id !== event.sender.id && s.id === id && !s.closed)) throw new Error('This chat is open in another window.')
+    const own = sessions.get(event.sender.id); if (own?.id === id) { own.close(); sessions.delete(event.sender.id) }
+    await deleteSession(id, { dir: sessionDirectory() }); forgetChat(id)
+  })
+  /** The document of a chat got a name or a new one (Save As). */
+  ipcMain.handle('claude:chat-document', (event, raw: unknown) => {
+    trusted(event); const document = documentSchema.parse(raw), session = sessions.get(event.sender.id)
+    if (session?.chat) { session.chat = { ...session.chat, ...document }; if (session.id) noteChat(session.id, session.chat) }
+  })
+  ipcMain.handle('claude:quick-prewarm', event => { trusted(event); try { prewarmQuick() } catch { /* the request itself reports what is wrong */ } })
+  ipcMain.handle('claude:quick-start', (event, raw: unknown) => { trusted(event); watchOwner(event); return runQuick(event.sender, raw) })
+  ipcMain.handle('claude:quick-cancel', (event, raw: unknown) => { trusted(event); cancelQuick(event.sender.id, z.uuid().parse(raw)) })
   ipcMain.handle('claude:interrupt', async event => { trusted(event); await sessions.get(event.sender.id)?.interrupt() })
   ipcMain.on('claude:tool-response', (event, raw: unknown) => {
     try { trusted(event) } catch { return }
     const parsed = z.object({ requestId: z.string().uuid(), result: z.record(z.string(), z.unknown()).optional(), error: z.string().optional() }).safeParse(raw)
     if (parsed.success) sessions.get(event.sender.id)?.receive(parsed.data)
   })
-  app.on('before-quit', () => { for (const s of sessions.values()) s.close() })
+  app.on('before-quit', () => { closeQuick(true); for (const s of sessions.values()) s.close() })
 }

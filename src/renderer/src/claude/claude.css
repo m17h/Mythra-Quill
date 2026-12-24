@@ -16,3 +16,31 @@
 
 /* The composer's rounded border (.claude-composer:focus-within) is its focus indicator; no second outline on the textarea. */
 .claude-panel .claude-composer textarea:focus, .claude-panel .claude-composer textarea:focus-visible { outline: none; box-shadow: none; }
+
+/* Attachments, review mode, list of changes, chat rows */
+.claude-dropping::after { content: 'Drop files to attach them'; position: absolute; inset: 8px; z-index: 5; display: grid; place-items: center; border: 2px dashed var(--claude-accent); border-radius: 8px; background: color-mix(in srgb, var(--claude-bg) 88%, transparent); font-size: 14px; pointer-events: none; }
+.claude-files { display: flex; flex-wrap: wrap; gap: 5px; margin-bottom: 7px; }
+.claude-file { display: inline-flex; align-items: center; gap: 5px; max-width: 100%; margin: 0 5px 5px 0; padding: 2px 7px; border: 1px solid var(--claude-line); border-radius: 5px; font-size: 11px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.claude-files .claude-file { margin: 0; }
+.claude-file button { display: grid; padding: 2px; }
+.claude-file-error { flex-wrap: wrap; white-space: normal; color: var(--danger, #923a2b); }
+.claude-file-error em { font-style: normal; }
+.claude-panel .claude-tool-btn { display: inline-flex; align-items: center; gap: 4px; padding: 4px 6px; font-size: 11px; color: var(--claude-muted); }
+.claude-panel .claude-review.on { background: color-mix(in srgb, var(--claude-accent) 14%, transparent); color: var(--claude-accent); }
+.claude-composer-bottom > span { margin-left: auto; padding-right: 6px; }
+.claude-changes { margin-top: 10px; padding: 8px 10px; border: 1px solid var(--claude-line); border-radius: 6px; font-size: 11.5px; }
+.claude-changes ul { list-style: none; margin: 4px 0 0; padding: 0; }
+.claude-changes li button { display: flex; align-items: baseline; gap: 5px; width: 100%; padding: 3px 2px; text-align: left; }
+.claude-changes li button svg { flex: none; align-self: center; color: var(--claude-accent); }
+.claude-changes li button span { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--claude-muted); }
+.claude-change-gone { display: block; padding: 3px 2px 3px 18px; }
+.claude-panel .claude-change-actions button, .claude-panel .claude-again, .claude-panel .claude-resume { display: inline-flex; align-items: center; gap: 5px; padding: 4px 2px; font-size: 11px; color: var(--claude-accent); }
+.claude-change-actions { display: flex; gap: 12px; }
+.claude-panel .claude-again { margin-top: 6px; color: var(--claude-muted); }
+.claude-panel .claude-resume { max-width: 100%; margin-top: 14px; text-align: left; }
+.claude-history h4 { margin: 10px 0 0; font-size: 11px; color: var(--claude-muted); }
+.claude-history-row { display: flex; align-items: center; border-bottom: 1px solid var(--claude-line); }
+.claude-history-row > button:first-child { flex: 1; min-width: 0; display: flex; gap: 7px; justify-content: space-between; padding: 9px 0; border-radius: 0; text-align: left; }
+.claude-history-row > button:last-child { display: grid; padding: 6px; color: var(--claude-muted); }
+.claude-history-row span { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.claude-history-row small { flex: none; max-width: 45%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 10px; color: var(--claude-muted); }

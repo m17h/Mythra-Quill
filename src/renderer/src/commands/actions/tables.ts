@@ -106,8 +106,7 @@ export function tableCommands(): CommandDef[] {
     docCmd('picture.fill', 'Shape Fill', arg => (s, d) => { const o = selectedObject(s); return o && o.node.type.name === 'shape' ? setObjectAttrs(o.pos, { fill: typeof arg === 'string' ? arg : 'transparent' })(s, d) : false }),
     { id: 'picture.altText', label: 'Alt Text…', doc: true, run: () => {
       const o = selectedObject()
-      if (!o) return
-      useUi.getState().openDialog({ type: 'prompt', title: 'Alt Text', label: 'Describe this object for people who use screen readers:', value: String(o.node.attrs.alt ?? o.node.attrs.title ?? ''), onOk: v => { exec(setObjectAttrs(o.pos, o.node.type.name === 'image' ? { alt: v } : { title: v })) } })
+      if (o) useUi.getState().openDialog({ type: 'altText', pos: o.pos })
     }, enabled: () => !readOnly() && selectedObject() !== null },
     docCmd('picture.reset', 'Reset Picture', () => (s, d) => { const o = selectedObject(s); return o && o.node.type.name === 'image' ? setObjectAttrs(o.pos, { rotation: 0, crop: null, border: null, wrap: 'inline' })(s, d) : false }),
     dialogCmd('picture.editChart', 'Edit Data…', () => ({ type: 'chart', pos: selectedObject()?.pos }), { enabled: () => selectedObject()?.node.type.name === 'chart' })

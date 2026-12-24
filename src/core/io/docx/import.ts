@@ -9,6 +9,7 @@ import { parse, all, child, kids, val, txt, on, pathTo, type X } from './xml'
 import { readGeometry } from './drawing'
 import { readChart, hydrateChartCaches } from './charts'
 import { ommlToLatex } from './math'
+import { fromWordMarks, mapSections } from './paragraphMarks'
 import { readRevision, readPara, readRun, readStyles, readBorders, styleId, type Props } from './properties'
 const node = (name: string, attrs: Props = {}, content: PMNode[] = [], marks: Mark[] = []) => schema.nodes[name].create(attrs, content, marks)
 const para = () => node('paragraph')
@@ -141,13 +142,13 @@ export async function importDocx(bytes: Uint8Array): Promise<PMNode> {
       const annotations = [...marks, ...[...activeComments].filter(id => !marks.some(m => m.type.name === 'comment' && m.attrs.id === id)).map(id => schema.marks.comment.create({ id }))]
       if (e.name === 'r') { const ms = [...annotations, ...marksFor(child(e, 'rPr'))]; for (const c of e.children) if (c.name !== 'rPr') walk(c, ms); return }
       if (e.name === 't' || e.name === 'delText') { const s = txt(e); if (s) emit(schema.text(s, annotations)); return }
-      if (e.name === 'instrText') { if (field) field.instruction += txt(e); return }
+      if (e.name === 'instrText' || e.name === 'delInstrText') { if (field) field.instruction += txt(e); return }
       if (e.name === 'fldChar') { if (e.attrs.fldCharType === 'begin') { if (field) field.depth++; else field = { instruction: '', result: [], separate: false, depth: 0 } } else if (e.attrs.fldCharType === 'separate' && field && !field.depth) field.separate = true; else if (e.attrs.fldCharType === 'end' && field) { if (field.depth) field.depth--; else { const f = field; field = null; finish(f.instruction, f.result, annotations) } } return }
       if (e.name === 'fldSimple') { finish(e.attrs.instr ?? '', inlines(e, part, annotations), annotations); return }
       if (e.name === 'hyperlink') { const href = e.attrs.anchor ? '#' + e.attrs.anchor : r.get(e.attrs.id)?.target ?? ''; for (const c of e.children) walk(c, [...annotations, schema.marks.link.create({ href, title: e.attrs.tooltip ?? null })]); return }
       if (e.name === 'ins' || e.name === 'del') { for (const c of e.children) walk(c, [...annotations, schema.marks[e.name === 'ins' ? 'insertion' : 'deletion'].create({ id: e.attrs.id, author: e.attrs.author ?? '', date: e.attrs.date ?? '' })]); return }
       if (e.name === 'tab') { emit(node('tab', {}, [], annotations)); return }
-      if (e.name === 'br' || e.name === 'cr') { emit(e.attrs.type === 'page' ? node('field', { fieldType: '__PAGE_BREAK' }) : node('hard_break', { type: e.attrs.type === 'column' ? 'column' : 'line' }, [], annotations)); return }
+      if (e.name === 'br' || e.name === 'cr') { emit(e.attrs.type === 'page' ? node('field', { fieldType: '__PAGE_BREAK' }, [], annotations) : node('hard_break', { type: e.attrs.type === 'column' ? 'column' : 'line' }, [], annotations)); return }
       if (e.name === 'noBreakHyphen' || e.name === 'softHyphen') { emit(schema.text(e.name === 'noBreakHyphen' ? '\u2011' : '\u00ad', annotations)); return }
       if (e.name === 'sym') { const code = parseInt(e.attrs.char, 16); if (Number.isFinite(code)) emit(schema.text(String.fromCodePoint(code), [...annotations, schema.marks.font_family.create({ name: e.attrs.font ?? 'Symbol' })])); return }
       if (e.name === 'bookmarkStart' || e.name === 'bookmarkEnd') {
@@ -155,7 +156,7 @@ export async function importDocx(bytes: Uint8Array): Promise<PMNode> {
         if (info && info.name !== '_GoBack' && !info.name?.startsWith('_quill_') && !(e.name === 'bookmarkEnd' && info.point)) emit(node('bookmark', { name: info.name, kind: info.point ? 'point' : e.name === 'bookmarkStart' ? 'start' : 'end' }, [], annotations))
         return
       }
-      if (e.name === 'footnoteReference' || e.name === 'endnoteReference') { const kind = e.name === 'footnoteReference' ? 'footnote' : 'endnote', key = kind + e.attrs.id; if (noteBusy.has(key)) return; noteBusy.add(key); const path = partFor(kind + 's'), body = all(parts.get(path), kind).find(n => n.attrs.id === e.attrs.id); const content = body ? blocks(body, path) : [para()]; noteBusy.delete(key); emit(node('footnote', { id: e.attrs.id, kind, content: content.map(n => n.toJSON()) }, [], annotations)); return }
+      if (e.name === 'footnoteReference' || e.name === 'endnoteReference') { const kind = e.name === 'footnoteReference' ? 'footnote' : 'endnote', key = kind + e.attrs.id; if (noteBusy.has(key)) return; noteBusy.add(key); const path = partFor(kind + 's'), body = all(parts.get(path), kind).find(n => n.attrs.id === e.attrs.id); const content = body ? fromWordMarks(blocks(body, path)) : [para()]; noteBusy.delete(key); emit(node('footnote', { id: e.attrs.id, kind, content: content.map(n => n.toJSON()) }, [], annotations)); return }
       if (e.name === 'drawing' || e.name === 'pict') {
         if (all(e, 'textpath').length) return
         const blip = all(e, 'blip')[0] ?? all(e, 'imagedata')[0], ref = r.get(blip?.attrs.embed ?? blip?.attrs.id), extent = all(e, 'extent')[0], info = all(e, 'docPr')[0], anchor = all(e, 'anchor')[0], shape = ['shape', 'rect', 'roundrect', 'oval', 'line'].flatMap(name => all(e, name))[0]
@@ -202,11 +203,11 @@ export async function importDocx(bytes: Uint8Array): Promise<PMNode> {
     const out: PMNode[] = []
     for (const c of e.children) {
       if (c.name === 'p') { const a = readPara(child(c, 'pPr')), inline = inlines(c, part, inherited); let run: PMNode[] = []; const flush = () => { out.push(node('paragraph', a, run)); run = [] }
-        if (!inline.length && a.borders?.bottom && Object.keys(a.borders).length === 1 && Object.keys(a).every(k => k === 'borders')) { out.push(node('horizontal_rule')); continue }
+        if (!inline.length && a.borders?.bottom && Object.keys(a.borders).length === 1 && Object.keys(a).every(k => k === 'borders' || k === 'markRevision')) { out.push(node('horizontal_rule', { revision: a.markRevision ?? null })); continue }
         const anchor = kids(c, 'bookmarkStart').find(b => b.attrs.name?.startsWith('_quill_'))
         if (anchor) a.id = anchor.attrs.name
         for (const n of inline) {
-          if (n.type.name === 'field' && n.attrs.fieldType === '__PAGE_BREAK') { if (run.length) flush(); out.push(node('page_break')) }
+          if (n.type.name === 'field' && n.attrs.fieldType === '__PAGE_BREAK') { if (run.length) flush(); const rev = n.marks.find(m => m.type.name === 'insertion' || m.type.name === 'deletion'); out.push(node('page_break', { revision: rev ? { type: rev.type.name === 'insertion' ? 'insert' : 'delete', id: rev.attrs.id, author: rev.attrs.author, date: rev.attrs.date } : null })) }
           else if (n.type.name === 'field' && n.attrs.fieldType === 'TOC') {
             if (run.length) flush()
             out.push(node('toc', { levels: Number(/"1-(\d)"/.exec(n.attrs.instruction)?.[1] ?? 3), title: '', entries: tocCache.get(n) ?? [], hyperlinks: /\\h\b/.test(n.attrs.instruction), showPageNumbers: !/\\n\b/.test(n.attrs.instruction), leader: a.tabs?.find((t: Props) => t.align === 'right')?.leader ?? 'dot' }))
@@ -228,7 +229,7 @@ export async function importDocx(bytes: Uint8Array): Promise<PMNode> {
     const ln = child(pr, 'lnNumType'); if (ln) a.lineNumbers = { countBy: Number(ln.attrs.countBy ?? 1), start: Number(ln.attrs.start ?? 0), distance: Number(ln.attrs.distance ?? 0) / 20, restart: ln.attrs.restart ?? 'newPage' }
     a.breakType = val(pr, 'type') ?? 'nextPage'; a.titlePage = on(child(pr, 'titlePg')); a.vAlign = val(pr, 'vAlign') ?? 'top'
     if (num) { a.pageNumberStart = num.start != null ? Number(num.start) : null; a.pageNumberFormat = num.fmt ?? 'decimal' }
-    for (const [kind, key] of [['header', 'headers'], ['footer', 'footers']]) for (const ref of kids(pr, kind + 'Reference')) { const path = rels.get(ref.attrs.id)?.target, body = path ? all(parts.get(path), kind === 'header' ? 'hdr' : 'ftr')[0] : undefined; if (body && path) a[key][ref.attrs.type ?? 'default'] = blocks(body, path).map(n => n.toJSON()) }
+    for (const [kind, key] of [['header', 'headers'], ['footer', 'footers']]) for (const ref of kids(pr, kind + 'Reference')) { const path = rels.get(ref.attrs.id)?.target, body = path ? all(parts.get(path), kind === 'header' ? 'hdr' : 'ftr')[0] : undefined; if (body && path) a[key][ref.attrs.type ?? 'default'] = fromWordMarks(blocks(body, path)).map(n => n.toJSON()) }
     return a
   }
   const sections: PMNode[] = []; let pending: PMNode[] = []
@@ -245,7 +246,7 @@ export async function importDocx(bytes: Uint8Array): Promise<PMNode> {
     s.forEach(n => { const previous = content.at(-1); if (n.type.name === 'toc' && previous?.type.name === 'paragraph' && previous.attrs.styleId === 'TOCHeading') { content.pop(); content.push(node('toc', { ...n.attrs, title: previous.textContent })) } else content.push(n) })
     return node('section', s.attrs, content)
   })
-  const withIds = withBlockIds(node('doc', attrs, folded)), anchors = new Map<string, string>()
+  const withIds = withBlockIds(mapSections(node('doc', attrs, folded), fromWordMarks)), anchors = new Map<string, string>()
   withIds.descendants(n => { if (n.type.name === 'paragraph') { n.forEach(c => { if (c.type.name === 'bookmark') anchors.set(c.attrs.name, n.attrs.id) }); return false } return true })
   const tr = EditorState.create({ doc: withIds }).tr
   withIds.descendants((n, pos) => { if (n.type.name === 'toc') { const entries = (n.attrs.entries as Props[]).map(e => ({ ...e, target: anchors.get(e.target) ?? e.target })); tr.setNodeAttribute(pos, 'entries', entries) } })

@@ -62,6 +62,16 @@ describe('renderer tool execution boundary', () => {
     await onRequest({ ...request('insert_paragraphs', { paragraphs: [{ text: 'expired' }] }), deadline: 1 })
     expect(responses[0].error).toContain('expired'); expect(current.state.doc.textContent).toBe('hello')
   })
+  it('in review mode records every edit as a tracked change and refuses what cannot be one', async () => {
+    const { useReviewMode } = await import('./reviewMode'), { listChanges } = await import('@core/commands/trackChanges')
+    useReviewMode.setState({ on: true })
+    await onRequest(request('insert_paragraphs', { paragraphs: [{ text: 'Claude' }] }, 'one'))
+    expect(responses[0].error).toBeUndefined(); expect(listChanges(current.state.doc).some(c => c.author === 'Claude')).toBe(true)
+    const before = current.state.doc
+    await onRequest(request('page_setup', { action: 'set', orientation: 'landscape' }, 'two')); expect(responses[1].error).toContain('Review mode'); expect(current.state.doc).toBe(before)
+    await onRequest(request('read_blocks', {}, 'three')); expect(responses[2].error).toBeUndefined()
+    useReviewMode.setState({ on: false })
+  })
   it('keeps live context bounded and supplies cursor block ids', () => {
     current.state = createEditorState(documentFromText('x'.repeat(100000)))
     const context = executor.liveContext()

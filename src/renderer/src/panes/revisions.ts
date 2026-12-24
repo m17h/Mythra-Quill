@@ -99,11 +99,12 @@ export function paragraphFormatDescription(before: Record<string, unknown>, afte
 
 /** One line for a revision as Word shows it in the Revisions pane. */
 export function describeChange(doc: PMNode, c: Change, unit: Unit): string {
+  if (c.story) return `${c.kind === 'insertion' ? 'Inserted' : c.kind === 'deletion' ? 'Deleted' : c.description} (${c.story})`
   switch (c.kind) {
     case 'insertion': return 'Inserted'
     case 'deletion': return 'Deleted'
-    case 'paragraph_insert': return 'Inserted paragraph'
-    case 'paragraph_delete': return 'Deleted paragraph'
+    case 'paragraph_insert': return c.description || 'Inserted paragraph'
+    case 'paragraph_delete': return c.description || 'Deleted paragraph'
     case 'row_insert': return 'Inserted row'
     case 'row_delete': return 'Deleted row'
     case 'format': return wordRunDescription(c.description ?? '')

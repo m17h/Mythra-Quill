@@ -33,4 +33,18 @@ How this stays within Anthropic's terms
 
 Claude only gets Mythra Quill's document tools by default; web access and local tools are opt-in settings.
 
+Besides the panel, Claude helps where you write:
+
+- **On a selection or an empty line** (selection toolbar, right-click, Review > Write with Claude, Ctrl/Cmd+Shift+J):
+  the selected text, a little of the text around it, and the title are sent when you choose an action; for a draft
+  also the headings. You see the result and its changes before anything is replaced.
+- **In comments:** only when you press Ask Claude or post a comment that mentions @Claude yourself. Text inside a
+  document or its existing comments never starts a request. Changes arrive as tracked changes.
+- **Alt text:** Suggest with Claude sends that one picture and the text around it.
+- These run in short, separate Claude Code sessions with no tools, and nothing of them is saved.
+- Panel chats are saved locally by Claude Code. Mythra Quill keeps a list of which chat belongs to which document in
+  its own data folder; delete a chat from Chat history.
+
+Compare, Combine and the Accessibility Checker (Review tab) work on this computer without Claude.
+
 See `docs/ARCHITECTURE.md` for the codebase layout.

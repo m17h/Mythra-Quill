@@ -14,6 +14,7 @@ import { useEditorView } from '@renderer/editor/viewState'
 import { useUi } from '@renderer/state/ui'
 import { run } from '@renderer/commands/registry'
 import { stepZoom } from '@renderer/commands/actions/view'
+import { AccessibilityStatus } from '@renderer/accessibility/StatusItem'
 
 /** Zoom slider mapping like Word: 10%–100% on the left half, 100%–500% on the right half. */
 export function sliderToZoom(v: number): number { return v <= 50 ? 0.1 + (v / 50) * 0.9 : 1 + ((v - 50) / 50) * 4 }
@@ -78,6 +79,7 @@ export function StatusBar(): JSX.Element {
     <button type="button" className="sb-item sb-icon" title="Spelling and grammar check" aria-label="Proofing" onClick={() => run('review.spelling')}><SpellCheck2 size={13} /></button>
     <span className="sb-item sb-static" title="Language">{LANGS[language] ?? language}</span>
     <button type="button" className={`sb-item ${trackChanges ? 'sb-on' : ''}`} title="Track Changes — click to toggle" onClick={() => run('review.trackChanges')}>Track Changes: {trackChanges ? 'On' : 'Off'}</button>
+    <AccessibilityStatus />
     {painter && <span className="sb-item sb-static">Format Painter</span>}
     <span className="sb-toast" aria-live="polite">{toastMsg ?? ''}</span>
     <span className="sb-spacer" />

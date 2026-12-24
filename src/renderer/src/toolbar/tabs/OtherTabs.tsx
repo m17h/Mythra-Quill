@@ -17,6 +17,7 @@ import { AdaptiveGroup as RGroup } from '../AdaptiveRibbon'
 import * as menus from '../menus'
 import { STYLE_SETS } from '@renderer/commands/actions/layout'
 import { ClaudeLogo } from '@renderer/claude/ClaudeLogo'
+import { AccessibilityGroup, ClaudeWritingGroup, CompareGroup } from './ReviewToolGroups'
 import { useSettings } from '@renderer/state/settings'
 import { formatLength, parseLength } from '@renderer/util/units'
 import { useEditorView } from '@renderer/editor/viewState'
@@ -150,6 +151,8 @@ export function ReviewTab(): JSX.Element {
       <RButton icon={SpellCheck2} label="Spelling & Grammar" command="review.spelling" large />
       <RButton icon={Calculator} label="Word Count" command="review.wordCount" large />
     </RGroup>
+    <AccessibilityGroup />
+    <ClaudeWritingGroup />
     <RGroup label="Comments" icon={MessagesSquare} priority={-1} compact>
       <RButton icon={MessageSquarePlus} label="New Comment" command="insert.comment" large />
       <RSplit icon={MessageSquareX} label="Delete" command="review.deleteComment" large items={menus.deleteCommentMenu} />
@@ -175,6 +178,7 @@ export function ReviewTab(): JSX.Element {
         <RButton icon={ChevronRight} label="Next" command="review.nextChange" showLabel />
       </RStack>
     </RGroup>
+    <CompareGroup />
   </>
 }
 

@@ -16,6 +16,7 @@ import { exec } from '@renderer/commands/focus'
 import { readOnly, selectRange } from '@renderer/commands/actions/common'
 import { CommentBody, Composer } from './RightPanes'
 import { commentThreads, threadAt } from './commentThreads'
+import { AskClaudeButton, ClaudeThreadStatus, commentPosted } from '@renderer/claude/quick/comments'
 
 export interface BalloonInput { id: string; anchor: number; height: number }
 /**
@@ -137,12 +138,14 @@ export function CommentBalloons(): JSX.Element | null {
         <CommentBody c={t.def} threadId={t.def.id} />
         {isActive && t.replies.map(r => <div key={r.id} className="comment-reply"><CommentBody c={r} threadId={t.def.id} /></div>)}
         {!isActive && t.replies.length > 0 && <div className="muted small">{t.replies.length} {t.replies.length === 1 ? 'reply' : 'replies'}</div>}
+        <ClaudeThreadStatus id={t.def.id} />
         {isActive && !ro && <div className="comment-actions" onClick={e => e.stopPropagation()}>
           {replyTo === t.def.id
-            ? <Composer placeholder="Reply" autoFocus onPost={text => { exec(core.replyToComment(t.def.id, text, authorName()), false); setReplyTo(null) }} onCancel={() => setReplyTo(null)} />
+            ? <Composer placeholder="Reply, or mention @Claude" autoFocus onPost={text => { exec(core.replyToComment(t.def.id, text, authorName()), false); commentPosted(t.def.id, text); setReplyTo(null) }} onCancel={() => setReplyTo(null)} />
             : <>
               <button type="button" className="btn small-btn" onClick={() => setReplyTo(t.def.id)}><Reply size={12} /> Reply</button>
               <button type="button" className="btn small-btn" onClick={() => exec(core.resolveComment(t.def.id, !t.def.resolved), false)}>{t.def.resolved ? <><RotateCcw size={12} /> Reopen</> : <><Check size={12} /> Resolve</>}</button>
+              {!t.def.resolved && <AskClaudeButton id={t.def.id} />}
               <button type="button" className="btn small-btn" aria-label="Delete thread" title="Delete" onClick={() => { exec(core.deleteComment(t.def.id), false); useUi.getState().set({ activeComment: null }) }}><Trash2 size={12} /></button>
             </>}
         </div>}

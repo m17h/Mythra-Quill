@@ -12,8 +12,12 @@ import { importMarkdown } from '../io/markdown'
 import { isToolName, toolRegistry, isReadTool, type ToolName, type TextAnchor } from './schemas'
 import { boundedResult, resolveAnchor, validateNode } from './addressing'
 import { assertAttrs, contentNode, formatMark, styleId } from './definitions'
+import { ACCESSIBILITY_RULES, applyAccessibilityFixes, checkAccessibility } from '../accessibility'
+import { compareDocuments } from '../compare'
 
 export interface ToolContext {
+  /** Documents compare_document can use: 'saved' and those attached to the chat. */
+  documents?: Record<string, PMNode>
   getState(): EditorState
   dispatch(tr: Transaction): void
   replaceDocument(doc: PMNode): void
@@ -141,6 +145,17 @@ function read(ctx: ToolContext, name: ToolName, raw: unknown): ToolResult {
       return { blocks: commands.effectiveHeaderFooter(doc, index, a.kind, a.variant), linkedToPrevious: all[index].attrs[a.kind][a.variant] === undefined }
     }
     case 'comments': { const a = toolRegistry.comments.schema.parse(raw); return paginated(commands.listComments(doc).map(c => ({ ...c, target: anchorForRange(state, c.from, c.to) })), a.offset, a.limit) }
+    case 'accessibility': {
+      const a = toolRegistry.accessibility.schema.parse(raw), issues = checkAccessibility(doc).filter(i => !a.rule || i.rule === a.rule)
+      return paginated(issues.map(i => ({ id: i.id, rule: i.rule, severity: ACCESSIBILITY_RULES[i.rule].severity, title: ACCESSIBILITY_RULES[i.rule].title, detail: i.detail, automaticFix: i.fix ?? null, target: anchorForRange(state, i.from, i.to) })), a.offset, a.limit)
+    }
+    case 'compare_document': {
+      const a = toolRegistry.compare_document.schema.parse(raw), other = ctx.documents?.[a.with]
+      if (!other) throw new Error(a.with === 'saved' ? 'This document has no saved version to compare with.' : `No attached document named "${a.with}". Available: ${Object.keys(ctx.documents ?? {}).join(', ') || 'none'}.`)
+      const { doc: result, summary } = compareDocuments(other, doc, { author: 'Comparison', formatting: a.formatting })
+      const near = (pos: number) => { const $p = result.resolve(pos); for (let d = $p.depth; d > 0; d--) if ($p.node(d).type.name === 'paragraph') return paragraphText($p.node(d)).slice(0, 120); return '' }
+      return { summary, ...paginated(commands.listChanges(result).map(c => ({ kind: c.kind, text: c.text.slice(0, 500), description: c.description, ...(c.story ? { where: c.story } : { paragraph: near(c.from) }) })), a.offset, a.limit) }
+    }
     case 'track_changes': { const a = toolRegistry.track_changes.schema.parse(raw); const r = a.target ? resolveAnchor(doc, a.target) : {}; return paginated(commands.filterChanges(commands.listChanges(doc), { ...r, id: a.id, author: a.author }).map(c => ({ ...c, target: anchorForRange(state, c.from, c.to) })), a.offset, a.limit) }
     case 'notes': { const a = toolRegistry.notes.schema.parse(raw); return paginated(commands.listNotes(doc).map(n => ({ ...n, pos: undefined, target: anchorForRange(state, n.pos, n.pos + 1), blocks: doc.nodeAt(n.pos)!.attrs.content })), a.offset, a.limit) }
     case 'table_operation': {
@@ -159,6 +174,19 @@ function read(ctx: ToolContext, name: ToolName, raw: unknown): ToolResult {
 
 function mutate(op: Operation, name: ToolName, raw: unknown): ToolResult {
   switch (name) {
+    case 'propose_edit': {
+      const a = toolRegistry.propose_edit.schema.parse(raw), r = resolveAnchor(op.doc, a.target)
+      const edits = commands.rewritePassage(op.tr, r.from, r.to, a.text)
+      op.tr.setMeta(commands.TRACK_FORCE, true)
+      return { id: a.target.block, edits, tracked: true }
+    }
+    case 'accessibility': {
+      const a = toolRegistry.accessibility.schema.parse(raw)
+      if (!a.ids && !a.rule) throw new Error('fix requires ids or rule from an accessibility check.')
+      const issues = checkAccessibility(op.doc).filter(i => i.fix && (a.ids ? a.ids.includes(i.id) : i.rule === a.rule))
+      if (!issues.length) throw new Error('No matching issue has an automatic fix. Check again for current ids.')
+      return { fixed: applyAccessibilityFixes(op.tr, issues), remaining: checkAccessibility(op.doc).length }
+    }
     case 'insert_paragraphs': {
       const a = toolRegistry.insert_paragraphs.schema.parse(raw)
       const nodes = a.paragraphs.map(p => contentNode(op.doc, { type: 'paragraph', ...p }))

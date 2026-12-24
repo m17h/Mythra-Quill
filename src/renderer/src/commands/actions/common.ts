@@ -45,7 +45,7 @@ export function selectRange(from: number, to = from, focus = true): void {
   const max = state.doc.content.size
   const a = Math.max(0, Math.min(from, max)), b = Math.max(0, Math.min(to, max))
   let sel: Selection
-  try { sel = TextSelection.create(state.doc, a, b) } catch { sel = TextSelection.near(state.doc.resolve(a)) }
+  try { const $a = state.doc.resolve(a), $b = state.doc.resolve(b); sel = $a.parent.inlineContent && $b.parent.inlineContent ? TextSelection.create(state.doc, a, b) : TextSelection.between($a, $b) } catch { sel = TextSelection.near(state.doc.resolve(a)) }
   dispatch(state.tr.setSelection(sel).scrollIntoView())
   if (focus) view?.focus()
 }
