@@ -62,6 +62,8 @@ export function renderChart(el: HTMLElement, attrs: ChartAttrs & { wrap?: string
 }
 
 export interface WrapDetails {
+  /** Degrees; only used for objects in line with text. */
+  rotation?: number | null
   /** ObjectPosition (absolute anchor) or null. */
   position?: { h?: { align?: string | null; offset?: number; relative?: string }; behindText?: boolean; z?: number; wrapPolygon?: { points: { kind: string; x: number; y: number }[] } } | null
   distance?: { top: number; right: number; bottom: number; left: number } | null
@@ -96,7 +98,12 @@ export function applyWrap(el: HTMLElement, wrap: string | undefined | null, alig
   el.style.shapeOutside = ''; el.style.shapeMargin = ''; el.style.shapeImageThreshold = ''; el.style.margin = ''
   delete el.dataset.positioned
   el.style.position = ''; el.style.left = ''; el.style.top = ''; el.style.zIndex = ''
-  if (!wrap || wrap === 'inline') return
+  if (!wrap || wrap === 'inline') {
+    // As in Word, a turned object in line with text takes the room of its turned box.
+    const w = Number(details.width) || 0, h = Number(details.height) || 0, t = (Number(details.rotation) || 0) * Math.PI / 180, sin = Math.abs(Math.sin(t)), cos = Math.abs(Math.cos(t)), dx = (w * cos + h * sin - w) / 2, dy = (w * sin + h * cos - h) / 2
+    if (Math.abs(sin) > 0.001 && w && h) el.style.margin = `${dy.toFixed(2)}pt ${dx.toFixed(2)}pt`
+    return
+  }
   if (wrap === 'topBottom') { el.classList.add(`q-block-${align === 'center' ? 'center' : align === 'right' ? 'right' : 'left'}`); return }
   const pos = details.position
   const hAlign = pos?.h?.align ?? align

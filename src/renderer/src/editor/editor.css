@@ -237,6 +237,9 @@ section.q-section { display: flow-root; position: relative; z-index: 0; box-sizi
   html.q-printing .q-editor { caret-color: transparent; }
   html.q-printing .q-editor ::selection { background: transparent; }
   html.q-printing section.q-section { box-shadow: none !important; margin: 0 !important; -webkit-print-color-adjust: exact; print-color-adjust: exact; }
+  /* An object that runs past the paper's edge would make Chromium shrink every page to fit it. */
+  html.q-printing section.q-section { overflow: clip; }
+  html.q-printing .q-crop { display: none !important; }
   html.q-printing .q-gap, html.q-printing .q-hf-overlay, html.q-printing .q-ruler, html.q-printing .q-ruler-row, html.q-printing .selectedCell::after, html.q-printing .column-resize-handle, html.q-printing .q-handle, html.q-printing .q-object-frame, html.q-printing .ProseMirror-gapcursor { display: none !important; }
   html.q-printing { --q-gap: 0px; }
   html.q-printing .q-search, html.q-printing .q-search-active { background: none !important; outline: none !important; }

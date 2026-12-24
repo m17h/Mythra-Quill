@@ -26,8 +26,11 @@ export function effectList(e: ObjectEffects | null | undefined): string {
 /** Space Word reserves around an object for its line, shadow and glow (wp:effectExtent). */
 export function effectExtent(a: Props): Props {
   const e = a.effects as ObjectEffects | null, line = (a.border?.width ?? (a.kind ? a.strokeWidth : 0) ?? 0) / 2, g = Math.max(line, e?.glow?.radius ?? 0), s = e?.shadow
-  const side = (d: number) => emu(Math.max(g, s ? Math.max(0, d + s.blur) : 0))
-  return { l: side(-(s?.x ?? 0)), t: side(-(s?.y ?? 0)), r: side(s?.x ?? 0), b: side(s?.y ?? 0) }
+  // An inline object that is turned takes the room of its turned box.
+  const w = Number(a.width) || 0, h = Number(a.height) || 0, t = (Number(a.rotation) || 0) * Math.PI / 180, inline = !a.position && (!a.wrap || a.wrap === 'inline'), sin = inline ? Math.abs(Math.sin(t)) : 0, cos = inline ? Math.abs(Math.cos(t)) : 1
+  const turnX = Math.max(0, (w * cos + h * sin - w) / 2), turnY = Math.max(0, (w * sin + h * cos - h) / 2)
+  const side = (d: number, turn: number) => emu(turn + Math.max(g, s ? Math.max(0, d + s.blur) : 0))
+  return { l: side(-(s?.x ?? 0), turnX), t: side(-(s?.y ?? 0), turnY), r: side(s?.x ?? 0, turnX), b: side(s?.y ?? 0, turnY) }
 }
 export function readEffects(pr: X | undefined, color: ColorReader): ObjectEffects {
   const list = child(pr, 'effectLst'), out: ObjectEffects = {}

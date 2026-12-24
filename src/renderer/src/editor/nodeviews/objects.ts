@@ -166,7 +166,7 @@ export class ImageView extends ObjectView {
   render(patch?: Record<string, unknown>): void {
     const a = patch ? { ...this.node.attrs, ...patch } : this.node.attrs
     renderPicture(this.pic, a, this.img)
-    if (!patch) applyWrap(this.dom, a.wrap, a.align, { position: a.position, distance: a.distance, src: a.crop || a.rotation ? undefined : a.src, width: a.width, height: a.height })
+    if (!patch) applyWrap(this.dom, a.wrap, a.align, { position: a.position, distance: a.distance, src: a.crop || a.rotation ? undefined : a.src, width: a.width, height: a.height, rotation: a.rotation })
   }
   deselectNode(): void { if (this.crop) finishCrop(true); super.deselectNode() }
   destroy(): void { if (this.crop) finishCrop(false); super.destroy() }
@@ -245,7 +245,7 @@ export class ShapeView extends ObjectView {
     const a = patch ? { ...this.node.attrs, ...patch } : this.node.attrs
     if (this.editor) return
     renderShape(this.inner, a)
-    if (!patch) applyWrap(this.dom, a.wrap, a.align, { position: a.position, distance: a.distance, kind: a.kind, width: a.width, height: a.height })
+    if (!patch) applyWrap(this.dom, a.wrap, a.align, { position: a.position, distance: a.distance, kind: a.kind, width: a.width, height: a.height, rotation: a.rotation })
   }
   update(node: PMNode): boolean { if (this.editor && node.type === this.node.type && node.attrs !== this.node.attrs) this.endEdit(false); return super.update(node) }
   deselectNode(): void { this.endEdit(true); super.deselectNode() }

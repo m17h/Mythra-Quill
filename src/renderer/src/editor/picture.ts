@@ -22,7 +22,7 @@ export function colorFilter(e: ObjectEffects | null | undefined): string {
   let out = ''
   const sat = e.saturation ?? 100, b = ((e.brightness ?? 100) - 100) / 100, c = ((e.contrast ?? 100) - 100) / 100, duo = e.sepia ? SEPIA : e.recolor
   if (sat !== 100 && sat !== 0) out += `<feColorMatrix type="saturate" values="${f(sat / 100)}"/>`
-  if (b || c) { const slope = c >= 0 ? 1 / Math.max(0.01, 1 - c) : 1 + c, i = 0.5 - 0.5 * slope + b * Math.max(1, slope); const fn = `type="linear" slope="${f(slope)}" intercept="${f(i)}"`; out += `<feComponentTransfer><feFuncR ${fn}/><feFuncG ${fn}/><feFuncB ${fn}/></feComponentTransfer>` }
+  if (b || c) { const slope = c >= 0 ? 1 / Math.max(0.01, 1 - c) : 1 + c, i = 0.5 - 0.5 * slope + b * (1 + slope) / 2 /* as Word draws a:lum */; const fn = `type="linear" slope="${f(slope)}" intercept="${f(i)}"`; out += `<feComponentTransfer><feFuncR ${fn}/><feFuncG ${fn}/><feFuncB ${fn}/></feComponentTransfer>` }
   if (duo || e.grayscale || sat === 0) out += '<feColorMatrix type="matrix" values="0.2126 0.7152 0.0722 0 0 0.2126 0.7152 0.0722 0 0 0.2126 0.7152 0.0722 0 0 0 0 0 1 0"/>'
   if (duo && hexOk(duo.dark) && hexOk(duo.light)) { const ch = (h: string, i: number) => f(parseInt(h.slice(1 + i * 2, 3 + i * 2), 16) / 255); out += `<feComponentTransfer>${['R', 'G', 'B'].map((n, i) => `<feFunc${n} type="table" tableValues="${ch(duo.dark, i)} ${ch(duo.light, i)}"/>`).join('')}</feComponentTransfer>` }
   return out
