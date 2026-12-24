@@ -1,12 +1,27 @@
 /** Table units: colwidth is CSS pixels; all other dimensions are points. */
+import * as tables from 'prosemirror-tables'
 import { CellSelection, TableMap, setCellAttr } from 'prosemirror-tables'
 import type { Command, EditorState } from 'prosemirror-state'
 import { NodeSelection } from 'prosemirror-state'
 import { schema } from '../model/schema'
-import { newId, paragraphText } from '../model/document'
+import { docAttrs, newId, paragraphText } from '../model/document'
 import { ancestorOfType, selectedParagraphs } from './query'
 import { createTable } from './insert'
-export { addRowBefore, addRowAfter, addColumnBefore, addColumnAfter, deleteRow, deleteColumn, deleteTable, mergeCells, splitCell } from 'prosemirror-tables'
+import { TRACK_SKIP_STEPS } from './trackChanges'
+export { addRowBefore, addRowAfter, addColumnBefore, addColumnAfter, deleteRow, deleteTable } from 'prosemirror-tables'
+/** Merged cells have no revision record, and tracking only part of a merge would leave a broken table, so it is never tracked. */
+const untracked = (command: Command): Command => (state, dispatch) => command(state, dispatch && (tr => dispatch(tr.setMeta(TRACK_SKIP_STEPS, tr.steps.map((_, i) => i)))))
+export const mergeCells = untracked(tables.mergeCells), splitCell = untracked(tables.splitCell)
+/** While changes are tracked, the columns' text is marked as deleted and the cells stay; cells merged across other columns are left alone. */
+export const deleteColumn: Command = (state, dispatch) => {
+  if (!tables.isInTable(state) || !docAttrs(state.doc).settings.trackChanges) return tables.deleteColumn(state, dispatch)
+  const { map, left, right, tableStart, table } = tables.selectedRect(state)
+  if (left === 0 && right === map.width) return tables.deleteTable(state, dispatch)
+  const cells = map.cellsInRect({ left, right, top: 0, bottom: map.height }).filter(pos => { const r = map.findCell(pos); return r.left >= left && r.right <= right }).sort((a, b) => b - a)
+  if (!cells.length) return false
+  if (dispatch) { const tr = state.tr; for (const pos of cells) tr.delete(tableStart + pos, tableStart + pos + table.nodeAt(pos)!.nodeSize); dispatch(tr) }
+  return true
+}
 
 export const isInTable = (state: EditorState): boolean => Boolean(ancestorOfType(state, 'table'))
 export const setCellAttrs = (patch: Record<string, unknown>): Command => (state, dispatch) => {

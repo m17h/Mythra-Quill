@@ -39,21 +39,21 @@ export function useFileCommands(): void {
     const syncTitle = () => { const s = useDoc.getState(); api.app.setTitle({ path: s.filePath, dirty: s.dirty, title: documentTitle(s) }) }
 
     // ----- save -----
-    /** Things to settle before writing `format`; false means don't save. */
-    const agree = async (format: string): Promise<boolean> => {
-      if (!FORMAT_NAMES[format]) return true
-      if (fileInfo().protection) {
-        if (await askMessage('Password Protection', `${FORMAT_NAMES[format]} files can't have a password. Save this one without it?`, ['Save Without Password', 'Cancel']) !== 'Save Without Password') return false
-        setFileInfo({ protection: null })
+    /** Things to settle before writing `format`; null means don't save. Nothing about the document changes until the file is written. */
+    const agree = async (format: string): Promise<{ dropPassword: boolean } | null> => {
+      const dropPassword = Boolean(FORMAT_NAMES[format] && fileInfo().protection)
+      if (!FORMAT_NAMES[format]) return { dropPassword }
+      if (dropPassword) {
+        if (await askMessage('Password Protection', `${FORMAT_NAMES[format]} files can't have a password. Save this one without it?`, ['Save Without Password', 'Cancel']) !== 'Save Without Password') return null
       }
       const lost = fileInfo().accepted.includes(format) ? [] : lostIn(useDoc.getState().state.doc, format)
       if (lost.length) {
         const answer = await askMessage('Some Formatting Will Change', `${FORMAT_NAMES[format]} can't keep everything in this document: ${lost.join('; ')}. A Word document keeps all of it.`, ['Save as Word Document', `Save as .${format}`, 'Cancel'])
-        if (answer === 'Save as Word Document') { followUp = { saveAs: true, format: 'docx' }; return false }
-        if (answer !== `Save as .${format}`) return false
+        if (answer === 'Save as Word Document') { followUp = { saveAs: true, format: 'docx' }; return null }
+        if (answer !== `Save as .${format}`) return null
       }
       setFileInfo({ accepted: [...fileInfo().accepted, format] })
-      return true
+      return { dropPassword }
     }
     let followUp: SaveRequest | null = null
     const writeOnce = async ({ saveAs = false, format, auto = false, suggested }: SaveRequest, overwrite = false): Promise<boolean> => {
@@ -63,20 +63,21 @@ export function useFileCommands(): void {
       if (!path) { if (auto) return false; path = await api.files.saveAsDialog(suggested ?? initial.filePath ?? initial.untitledName, format) ?? undefined }
       if (!path || !same()) return false
       const type = extensionOf(path) as SaveFormat
-      if (!await agree(type)) { const next = followUp; followUp = null; return next ? writeOnce(next) : false }
+      const agreed = await agree(type)
+      if (!agreed) { const next = followUp; followUp = null; return next ? writeOnce(next) : false }
       if (!same()) return false
       const before = useDoc.getState(), metadata = before.state.doc.attrs.metadata ?? {}
       before.dispatch(before.state.tr.setDocAttribute('metadata', { ...metadata, modified: new Date().toISOString(), lastModifiedBy: metadata.author || metadata.lastModifiedBy || 'Mythra Quill', revision: (Number(metadata.revision) || 0) + 1 }).setMeta('addToHistory', false).setMeta('quill:origin', 'system'))
       const snapshot = useDoc.getState(), version = snapshot.version
       const bytes = await formatBytes(snapshot.state.doc, type) as Uint8Array
-      const info = fileInfo(), result = await api.files.save(bytes, path, { protection: info.protection, expected: overwrite || path !== initial.filePath ? null : info.stamp, auto })
+      const info = fileInfo(), result = await api.files.save(bytes, path, { protection: agreed.dropPassword ? null : info.protection, expected: overwrite || path !== initial.filePath ? null : info.stamp, auto })
       if (disposed) return false
       if (result.status === 'changed') return same() ? resolveConflict(path, auto) : false
       if (!same()) return false
       const current = useDoc.getState()
       if (current.version === version) current.markSaved(result.path)
       else useDoc.setState({ filePath: result.path, dirty: true })
-      setFileInfo({ stamp: result.stamp, autosavePaused: false, leftOut: [] })
+      setFileInfo({ stamp: result.stamp, autosavePaused: false, leftOut: [], ...(agreed.dropPassword && fileInfo().protection === info.protection ? { protection: null } : {}) })
       syncTitle(); return !useDoc.getState().dirty
     }
     /** Another program saved the file meanwhile. Nothing is overwritten without the user saying so. */

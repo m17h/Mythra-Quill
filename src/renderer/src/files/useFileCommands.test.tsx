@@ -69,5 +69,10 @@ describe('renderer file commands', () => {
     api.files.save.mockResolvedValueOnce({ status: 'changed' }); stateChange('two'); window.dispatchEvent(new Event('blur')); await wait(() => expect(dialog()?.title).toMatch(/Changed/)); dialog().onResult('Cancel'); await wait(() => expect(fileInfo().autosavePaused).toBe(true))
     stateChange('three'); window.dispatchEvent(new Event('blur')); await new Promise(r => setTimeout(r, 30)); expect(api.files.save).toHaveBeenCalledTimes(2)
   })
+  it('keeps the password when a save without one is agreed to but never finishes', async () => {
+    setFileInfo({ protection: 'token' }); api.files.saveAsDialog.mockResolvedValue('/documents/new.rtf'); api.files.save.mockRejectedValueOnce(new Error('disk full')); emit('file.saveAs', 'rtf'); await wait(() => expect(dialog()?.title).toMatch(/Password/)); dialog().onResult('Save Without Password')
+    await wait(() => expect(api.app.showError).toHaveBeenCalled()); expect(api.files.save.mock.calls[0][2].protection).toBeNull(); expect(fileInfo().protection).toBe('token')
+    emit('file.saveAs', 'rtf'); await wait(() => expect(dialog()?.title).toMatch(/Password/)); dialog().onResult('Save Without Password'); await wait(() => expect(store.current.markSaved).toHaveBeenCalled()); expect(fileInfo().protection).toBeNull()
+  })
   it('asks before a protected document loses its password in another format', async () => { setFileInfo({ protection: 'token' }); api.files.saveAsDialog.mockResolvedValue('/documents/new.rtf'); emit('file.saveAs', 'rtf'); await wait(() => expect(dialog()?.title).toMatch(/Password/)); dialog().onResult('Cancel'); emit('file.new'); await wait(() => expect(api.app.newWindow).toHaveBeenCalled()); expect(api.files.save).not.toHaveBeenCalled(); expect(fileInfo().protection).toBe('token') })
 })

@@ -8,6 +8,7 @@ import { Fragment, Slice, type ResolvedPos } from 'prosemirror-model'
 import { schema } from '@core/model/schema'
 import { textWithTabs, newId } from '@core/model/document'
 import { insertImage } from '@core/commands'
+import { cleanSlice } from '@core/io/cleanContent'
 import { readPicture } from '@renderer/pictures/readPicture'
 import { toast } from '@renderer/state/ui'
 
@@ -91,6 +92,7 @@ export function interactionPlugin(): Plugin {
         const attrs = $context.parent.type.name === 'paragraph' ? { ...$context.parent.attrs, id: null } : {}
         return new Slice(Fragment.from(lines.map(l => schema.nodes.paragraph.create({ ...attrs, id: newId('p') }, inline(l)))), 1, 1)
       },
+      transformPasted: cleanSlice,
       transformPastedHTML(html) {
         // Drop Word's conditional comments / XML islands which confuse parsing.
         return html.replace(/<!--\[if[\s\S]*?<!\[endif\]-->/gi, '').replace(/<xml>[\s\S]*?<\/xml>/gi, '').replace(/<o:p>\s*<\/o:p>/gi, '')

@@ -86,6 +86,7 @@ export class VersionStore {
       await mkdir(this.folder(path), { recursive: true })
       const id = randomUUID(); await atomicWrite(this.file(path, id), bytes)
       index.versions.push({ id, at: now, kind, size: bytes.length, format, protected: true, key, packed: false })
+      this.lastProtected.delete(this.folder(path))
       await this.trim(path, index, now); await this.writeIndex(path, index); return true
     })
   }

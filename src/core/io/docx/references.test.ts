@@ -4,7 +4,8 @@ import type { Node as PMNode } from 'prosemirror-model'
 import type { EditorState } from 'prosemirror-state'
 import { at, run, setup } from '../../commands/testHelpers'
 import * as c from '../../commands'
-import { docAttrs } from '../../model/document'
+import { createDocument, docAttrs } from '../../model/document'
+import { schema } from '../../model/schema'
 import { importDocx } from './import'
 import { exportDocx } from './package.test-utils'
 import { wrap } from './xml'
@@ -75,4 +76,14 @@ describe('references in DOCX', () => {
     const xml = (await part(s.doc, 'word/document.xml'))!; expect(xml).toContain('=2*3 \\# "0.00"')
     expect(nodes(await importDocx(await exportDocx(s.doc)), 'field')[0].attrs).toMatchObject({ fieldType: 'FORMULA', instruction: '=2*3 \\# "0.00"', format: '0.00', result: '6.00' })
   })
+})
+it('writes deleted citations and index entries as deleted, and one watermark however often it is saved', async () => {
+  const del = schema.marks.deletion.create({ id: '9', author: 'Ann', date: '2026-01-02T03:04:00Z' }), f = (fieldType: string, instruction: string, result: string) => schema.nodes.field.create({ fieldType, instruction, result }, null, [del])
+  let doc = createDocument([schema.nodes.paragraph.create({}, [schema.text('a'), f('CITATION', 'CITATION Ada1', '(Ada)'), f('XE', 'XE "a"', '')])])
+  doc = doc.type.create({ ...doc.attrs, settings: { ...doc.attrs.settings, watermark: { text: 'DRAFT', color: '#bfbfbf', layout: 'diagonal', opacity: .5, font: 'Calibri' } } }, doc.content)
+  const xml = await (await JSZip.loadAsync(await exportDocx(doc))).file('word/document.xml')!.async('string'), gone = (xml.match(/<w:del .*?<\/w:del>/gs) ?? []).join('')
+  expect(gone).toContain('w:delInstrText'); expect(gone).toContain('w:delText'); expect(gone).not.toMatch(/<w:(t|instrText)[ >]/)
+  const headers: string[] = []
+  for (let i = 0; i < 3; i++) { doc = await importDocx(await exportDocx(doc)); headers.push(String(doc.firstChild!.attrs.headers.default?.length)); expect(doc.attrs.settings.watermark.text).toBe('DRAFT') }
+  expect(headers).toEqual(['1', '1', '1']); let kinds = ''; doc.descendants(n => { if (n.type.name === 'field') kinds += n.attrs.fieldType + n.marks.length }); expect(kinds).toBe('CITATION1XE1')
 })

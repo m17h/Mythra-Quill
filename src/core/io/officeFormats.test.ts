@@ -114,3 +114,24 @@ describe('plain text encodings', () => {
     expect(decodeText(new Uint8Array([0x63, 0xe9]))).toBe('cé')
   })
 })
+describe('details that must survive', () => {
+  const p = (...c: Node[]) => schema.nodes.paragraph.create({}, c), t = (s: string, ...marks: any[]) => schema.text(s, marks), del = schema.marks.deletion.create({ id: '9', author: 'Ann', date: '2026-01-02T03:04:00Z' })
+  const field = (fieldType: string, instruction: string, result: string, marks: any[] = []) => schema.nodes.field.create({ fieldType, instruction, result }, null, marks)
+  const texts = (d: Node) => { const out: string[] = []; d.descendants(n => { if (n.type.name === 'paragraph') { let s = ''; n.descendants(x => { s += x.text ?? '' }); out.push(s) } return n.type.name !== 'paragraph' }); return out }
+  it('ODT keeps spaces around deleted text and index entries', async () => {
+    const doc = createDocument([p(t('one '), t('gone', del), t(' two')), p(field('XE', 'XE "a"', ''), t(' lead'))]), back = await importOdt(await exportOdt(doc))
+    expect(texts(back)).toEqual(texts(doc))
+  })
+  it('RTF keeps a deleted index entry deleted, a formula a formula, and a note as it is', () => {
+    const note = (d: Node): string => { let s = ''; d.descendants(n => { if (n.type.name === 'footnote') s = JSON.stringify(n.attrs.content) }); return s }
+    let doc = createDocument([p(t('a'), field('XE', 'XE "a"', '', [del]), field('FORMULA', '=SUM(ABOVE)', '3')), p(t('n'), schema.nodes.footnote.create({ content: [p(t('Note')).toJSON()] }))])
+    for (let i = 0; i < 3; i++) doc = importRtf(exportRtf(doc) as Uint8Array)
+    const fields: any[] = []; doc.descendants(n => { if (n.type.name === 'field') fields.push([n.attrs.fieldType, n.marks.map(m => m.type.name).join()]) })
+    expect(fields).toEqual([['XE', 'deletion'], ['FORMULA', '']]); expect(note(doc)).toContain('"text":"Note"')
+  })
+  it('ODT opens a small file that asks for millions of cells', async () => {
+    const zip = await JSZip.loadAsync(await exportOdt(createDocument([p(t('x'))]))), xml = await zip.file('content.xml')!.async('string')
+    zip.file('content.xml', xml.replace('</office:text>', '<table:table><table:table-row table:number-rows-repeated="1000"><table:table-cell table:number-columns-repeated="64"><text:p>a</text:p></table:table-cell></table:table-row>'.repeat(1) + '<table:table-row table:number-rows-repeated="1000"><table:table-cell table:number-columns-repeated="64"/><table:table-cell table:number-columns-repeated="64"/><table:table-cell table:number-columns-repeated="64"/><table:table-cell table:number-columns-repeated="64"/><table:table-cell table:number-columns-repeated="64"/></table:table-row>'.repeat(12) + '</table:table></office:text>'))
+    let cells = 0; (await importOdt(await zip.generateAsync({ type: 'uint8array' }))).descendants(n => { if (n.type.name === 'table_cell') cells++ }); expect(cells).toBeLessThan(300_000)
+  }, 30000)
+})

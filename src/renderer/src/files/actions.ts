@@ -45,6 +45,8 @@ export async function readVersion(path: string, id: string): Promise<{ doc: PMNo
   return file && { doc: await importOpened(file), bytes: file.bytes, format: file.format }
 }
 export function restoreVersion(doc: PMNode, at: number): void {
+  const before = useDoc.getState().state.doc
   exec(core.replaceDocument(doc))
+  if (useDoc.getState().state.doc === before) return // a protected document says why itself
   toast(`Version from ${new Date(at).toLocaleString([], { dateStyle: 'medium', timeStyle: 'short' })} restored. Undo brings the other one back.`, 7000)
 }

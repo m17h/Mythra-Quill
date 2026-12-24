@@ -1,7 +1,7 @@
 import { createHash } from 'node:crypto'
 import { describe, expect, it } from 'vitest'
 import { sha512 } from './sha512'
-import { undo } from 'prosemirror-history'
+import { redo, undo } from 'prosemirror-history'
 import type { Command, EditorState } from 'prosemirror-state'
 import { createDocument, docAttrs } from '../model/document'
 import { createEditorState } from '../model/state'
@@ -77,4 +77,16 @@ describe('passwords', () => {
     expect(await verifyPassword('é pass', own)).toBe(true)
     expect(await hashPassword('')).toEqual({})
   }, 60_000)
+})
+describe('undo and protection', () => {
+  it('can undo adding a locked control', () => {
+    const before = at(setup('Name'), 2), s = apply(before, c.insertInline(c.createControl('text', { title: 'Fixed', locked: true })))
+    expect(s.doc.eq(before.doc)).toBe(false); expect(blocked(s, undo)).toBeNull(); expect(apply(s, undo).doc.eq(before.doc)).toBe(true)
+  })
+  it('does not bring protection back by undoing another setting', () => {
+    let s = protect(setup('Text'), 'trackedChanges')
+    s = apply(s, c.setSettings({ pageColor: '#ffeecc' })); s = apply(s, stopProtection); s = apply(s, setMarkedFinal(true)); s = apply(s, setMarkedFinal(false))
+    s = apply(s, undo); expect(docAttrs(s.doc).settings.pageColor ?? null).toBeNull(); expect(activeRestriction(s)).toBeNull()
+    s = apply(s, redo); expect(docAttrs(s.doc).settings.pageColor).toBe('#ffeecc'); expect(activeRestriction(s)).toBeNull()
+  })
 })

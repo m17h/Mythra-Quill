@@ -208,9 +208,9 @@ class RtfWriter {
     if (id && this.anchors.has(id)) s += this.bookmark(id, 'start') + this.bookmark(id, 'end')
     s += this.inline(p, run)
     const r = p.attrs.markRevision as BlockRevision | null
-    if (!r) return s + end + ' '
+    if (!r) return end ? s + end + ' ' : s
     const author = this.author(r.author), date = dttm(r.date)
-    return `${s}{${r.type === 'delete' ? `\\deleted\\revauthdel${author}\\revdttmdel${date}` : `\\revised\\revauth${author}\\revdttm${date}`}${end} }`
+    return `${s}{${r.type === 'delete' ? `\\deleted\\revauthdel${author}\\revdttmdel${date}` : `\\revised\\revauth${author}\\revdttm${date}`}${end ? end + ' ' : ''}}`
   }
   private bookmark(name: string, kind: 'start' | 'end'): string { return `{\\*\\bkmk${kind} ${rtfText(anchorName(name))}}` }
   private toc(n: PMNode, depth: number): string {

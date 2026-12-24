@@ -315,11 +315,14 @@ class OdtReader {
     if (breakAfter) { if (out.length === 1 && !only.childCount && !numId) return [schema.nodes.page_break.create()]; out.push(schema.nodes.page_break.create()) }
     return out
   }
+  /** Repeated rows of repeated cells multiply, so a tiny file can ask for millions. Text documents hardly use them. */
+  private repeats = 20_000
+  private repeat(cells: number): boolean { this.repeats -= cells; return this.repeats >= 0 }
   private table(x: X): PMNode {
     const style = child(this.style('table', x.attrs['style-name']), 'table-properties')?.attrs ?? {}, widths: number[] = [], rows: { x: X; header: boolean }[] = []
     const collect = (e: X, header: boolean) => { for (const c of e.children) {
-      if (c.name === 'table-column') { const p = child(this.style('table-column', c.attrs['style-name']), 'table-column-properties')?.attrs, w = length(p?.['column-width']) ?? 0; for (let i = 0; i < Math.min(64, Number(c.attrs['number-columns-repeated'] ?? 1)); i++) widths.push(w) }
-      else if (c.name === 'table-row') for (let i = 0; i < Math.min(1000, Number(c.attrs['number-rows-repeated'] ?? 1)); i++) rows.push({ x: c, header })
+      if (c.name === 'table-column') { const p = child(this.style('table-column', c.attrs['style-name']), 'table-column-properties')?.attrs, w = length(p?.['column-width']) ?? 0; for (let i = 0; i < Math.min(64, Number(c.attrs['number-columns-repeated'] ?? 1)) && widths.length < 1000; i++) widths.push(w) }
+      else if (c.name === 'table-row') for (let i = 0, cost = c.children.reduce((n, k) => n + Math.min(64, Number(k.attrs['number-columns-repeated'] ?? 1)), 0); i < Math.min(1000, Number(c.attrs['number-rows-repeated'] ?? 1)) && (!i || this.repeat(cost)); i++) rows.push({ x: c, header })
       else if (['table-columns', 'table-header-columns', 'table-column-group', 'table-rows', 'table-row-group'].includes(c.name)) collect(c, header)
       else if (c.name === 'table-header-rows') collect(c, true)
     } }
@@ -333,7 +336,7 @@ class OdtReader {
         const repeat = Math.min(64, Number(c.attrs['number-columns-repeated'] ?? 1))
         if (c.name === 'covered-table-cell') { col += repeat; continue }
         if (c.name !== 'table-cell') continue
-        for (let i = 0; i < repeat; i++) {
+        for (let i = 0; i < repeat && (!i || this.repeat(1)); i++) {
           const span = Math.max(1, Number(c.attrs['number-columns-spanned'] ?? 1)), p = child(this.style('table-cell', c.attrs['style-name']), 'table-cell-properties')?.attrs ?? {}, pad = (s: string) => length(p['padding-' + s] ?? p.padding), content = this.blocks(c)
           const padding = ['top', 'right', 'bottom', 'left'].some(s => pad(s) !== undefined) ? Object.fromEntries(['top', 'right', 'bottom', 'left'].map(s => [s, pad(s) ?? 0])) : null
           cells.push(schema.nodes.table_cell.create({ colspan: span, rowspan: Math.max(1, Number(c.attrs['number-rows-spanned'] ?? 1)), colwidth: known || full ? Array.from({ length: span }, (_, k) => px[col + k] ?? 96) : null, background: color(p['background-color']) ?? null, vAlign: ({ middle: 'center', bottom: 'bottom' } as Props)[p['vertical-align'] ?? ''] ?? 'top', borders: borders(p) ?? null, padding, textDirection: p['writing-mode']?.startsWith('tb') ? 'tbRl' : null }, content.length ? content : [para()]))

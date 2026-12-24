@@ -6,6 +6,7 @@ import { formatForPath } from '@core/io/paths'
 import { documentTitle, useDoc } from '@renderer/state/doc'
 import { authorName } from '@renderer/state/settings'
 import { importOpened } from '@renderer/files/openFile'
+import { fileInfo } from '@renderer/files/fileInfo'
 import { startCompare, type CompareResultInfo } from '@renderer/compare/client'
 import type { CompareSource } from '@renderer/compare/run'
 import { Field, Modal, closeDialog } from './Modal'
@@ -37,14 +38,15 @@ export function CompareDialog({ mode }: { mode: 'compare' | 'combine' }): JSX.El
     set(path === filePath ? dirty ? SAVED : CURRENT : path)
   }
   const label = (v: string): string => v === CURRENT ? title : v === SAVED ? `${title} (last saved)` : nameOf(v)
-  const load = async (v: string): Promise<CompareSource | null> => {
-    if (v === CURRENT) return { json: useDoc.getState().state.doc.toJSON() }
+  /** `protection`: the password the source was opened with, so the result is protected too. */
+  const load = async (v: string): Promise<{ source: CompareSource; protection: string | null } | null> => {
+    if (v === CURRENT) return { source: { json: useDoc.getState().state.doc.toJSON() }, protection: fileInfo().protection }
     const path = v === SAVED ? filePath! : v, format = formatForPath(path)
     if (!format) throw new Error(`${nameOf(path)} is not a type of file Mythra Quill can open.`)
     const file = await window.api.files.open(path, passwords.current.get(path))
     if (file.status === 'unsupported') throw new Error(file.message)
     if (file.status === 'password') { passwords.current.delete(path); setLocked({ path, password: '', wrong: file.wrong }); return null }
-    return file.format === 'docx' ? { bytes: file.bytes } : { json: (await importOpened(file)).toJSON() }
+    return { source: file.format === 'docx' ? { bytes: file.bytes } : { json: (await importOpened(file)).toJSON() }, protection: file.protection }
   }
   const start = async (): Promise<void> => {
     if (locked?.password) passwords.current.set(locked.path, locked.password)
@@ -52,12 +54,12 @@ export function CompareDialog({ mode }: { mode: 'compare' | 'combine' }): JSX.El
     try {
       const first = await load(original), second = first && await load(revised)
       if (!live.current || !first || !second) return
-      const sources = { original: first, revised: second }
+      const sources = { original: first.source, revised: second.source }
       const run = job.current = startCompare({ ...sources, options: { ...options, author: options.author.trim() || authorName() }, combine })
       const { bytes, summary } = await run.done
       if (!live.current) return
       const info: CompareResultInfo = { kind: mode, original: label(original), revised: label(revised), summary: { ...summary, notes: summary.notes.slice(0, 20) } }
-      await window.api.app.openResult(bytes, JSON.stringify(info))
+      await window.api.app.openResult(bytes, JSON.stringify(info), second.protection ?? first.protection)
       closeDialog()
     } catch (err) { if (live.current) setError((err instanceof Error ? err.message : String(err)).replace(/^Error invoking remote method '[^']*': (?:\w*Error: )?/, '')) }
     finally { job.current = null; if (live.current) setBusy(false) }

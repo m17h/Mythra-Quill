@@ -11,7 +11,7 @@ export function parseHyperlink(code: string): Hyperlink {
   const fragment = anchor ? anchor[1] ?? anchor[2] ?? '' : ''
   return { href: url + (fragment ? '#' + fragment : ''), title }
 }
-export const fieldTypeOf = (code: string): string => code.trim().split(/[\s\\]/)[0]?.toUpperCase() || 'OTHER'
+export const fieldTypeOf = (code: string): string => /^\s*=/.test(code) ? 'FORMULA' : code.trim().split(/[\s\\]/)[0]?.toUpperCase() || 'OTHER'
 /** Can `nodes` be stored as the cached text of an atomic field without losing anything? */
 export const plainResult = (nodes: readonly PMNode[]): boolean => nodes.every(n => n.isText || ['tab', 'hard_break', 'bookmark', 'field'].includes(n.type.name))
 export const resultText = (nodes: readonly PMNode[]): string => nodes.map(n => n.type.name === 'tab' ? '\t' : n.type.name === 'hard_break' ? '\n' : n.text ?? n.attrs.result ?? '').join('')

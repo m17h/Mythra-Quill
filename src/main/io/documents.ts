@@ -29,12 +29,16 @@ export class ProtectionStore {
 export class Documents {
   /** What this app last read or wrote per file, so a save knows whether the file on disk is already in the history. */
   private readonly known = new Map<string, FileStamp>()
+  /** Passwords for files this app made itself for one window: it opens them without asking. */
+  private readonly offered = new Map<string, Protection>()
   constructor(readonly versions: VersionStore, readonly protections: ProtectionStore) {}
 
+  offer(path: string, protection: Protection): void { this.offered.set(path, protection) }
+  withdraw(path: string): void { this.offered.delete(path) }
   async open(owner: number, path: string, password?: string): Promise<OpenResult> {
     let bytes: Uint8Array
     try { bytes = new Uint8Array(await readFile(path)) } catch (e) { throw explain(e, path, 'open') }
-    const result = await this.unlock(owner, path, bytes, password)
+    const offered = password === undefined ? this.offered.get(path) : undefined, result = await this.unlock(owner, path, bytes, password, offered && this.protections.add(owner, offered))
     if (result.status === 'ok') result.stamp = await stampOf(path, bytes)
     return result
   }
@@ -57,7 +61,7 @@ export class Documents {
     const protection = this.protections.get(owner, options.protection), format = extensionOf(path)
     if (protection && format !== 'docx' && format !== 'dotx') throw new Error('Only Word documents can keep a password. Save as a Word Document (.docx), or remove the password first.')
     if (options.expected && !await unchanged(path, options.expected).catch(e => { throw explain(e, path, 'save') })) return { status: 'changed' }
-    await this.keepCurrent(path, protection)
+    await this.keepCurrent(path, protection, options.expected === null)
     const data = protection ? await protection.encrypt(bytes) : bytes
     try { await atomicWrite(path, data) } catch (e) { throw explain(e, path, 'save') }
     const stamp = await stampOf(path, data)
@@ -66,14 +70,20 @@ export class Documents {
     else if (Date.now() - await this.versions.latest(path) >= VERSION_INTERVAL) await this.keep(path, bytes, 'auto', protection)
     return { status: 'saved', path, stamp }
   }
-  /** Before a file is replaced, make sure what it holds now is in its history. */
-  private async keepCurrent(path: string, protection: Protection | null): Promise<void> {
+  /** Before a file is replaced, make sure what it holds now is in its history. `other`: the contents may not be this document's own (Overwrite, Save As over a file). */
+  private async keepCurrent(path: string, protection: Protection | null, other: boolean): Promise<void> {
     try {
       const known = this.known.get(path)
-      if (known && await unchanged(path, known)) { if (protection) await this.versions.protect(path, protection); return }
+      // AutoSave writes that are too recent for the history belong to this document, so its own next save may replace them.
+      if (!other && known && await unchanged(path, known)) { if (protection) await this.versions.protect(path, protection); return }
       const current = new Uint8Array(await readFile(path)), kind: VersionKind = await this.versions.latest(path) ? 'before' : 'original', format = extensionOf(path)
       if (!current.length) return
-      if (containerKind(current) === 'encrypted') await this.versions.addEncrypted(path, current, kind, format)
+      if (containerKind(current) === 'encrypted') {
+        const plain = protection && await protection.decrypt(current).catch(() => null)
+        if (plain) await this.versions.add(path, plain, kind, format, protection)
+        else await this.versions.addEncrypted(path, current, kind, format)
+        if (protection) await this.versions.protect(path, protection)
+      }
       else await this.versions.add(path, current, kind, format, protection)
     } catch (e) { if ((e as NodeJS.ErrnoException).code !== 'ENOENT') console.warn('Version history:', (e as Error).message) }
   }

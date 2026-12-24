@@ -70,6 +70,17 @@ describe('saving and version history', () => {
     expect(await docs.save(1, path, await docx('mine 2'), { expected: first.stamp })).toEqual({ status: 'changed' }); expect(contentKey(await readFile(path))).toBe(contentKey(await docx('someone else')))
     await docs.save(1, path, await docx('mine 2')); const kinds = (await store.list(path)).map(v => v.kind); expect(kinds).toContain('before'); expect(kinds).toHaveLength(3)
   })
+  it('keeps what another window saved while editing before it is overwritten', async () => {
+    const path = join(root, 'w.docx'), first = await docs.save(1, path, await docx('shared')); if (first.status !== 'saved') throw new Error()
+    await docs.save(2, path, await docx('other window'), { auto: true, expected: first.stamp }); expect(await docs.save(1, path, await docx('this window'), { expected: first.stamp })).toEqual({ status: 'changed' })
+    await docs.save(1, path, await docx('this window'), { expected: null }); const keys = await Promise.all((await store.list(path)).map(async v => contentKey((await store.read(path, v.id)).bytes)))
+    for (const text of ['shared', 'other window', 'this window']) expect(keys).toContain(contentKey(await docx(text)))
+  })
+  it('opens a file made for a window with its password once offered, and stops when withdrawn', async () => {
+    const path = join(root, 'result.docx'), protection = new Protection('pw'); await writeFile(path, await protection.encrypt(await docx('Compared'))); docs.offer(path, protection)
+    const open = await docs.open(5, path); expect(open).toMatchObject({ status: 'ok' }); if (open.status === 'ok') expect(protections.get(5, open.protection)).toBe(protection)
+    docs.withdraw(path); expect(await docs.open(5, path)).toMatchObject({ status: 'password' })
+  })
   it('accepts a file that was only touched, or deleted', async () => { const path = join(root, 'd.docx'), first = await docs.save(1, path, await docx('x')); if (first.status !== 'saved') throw new Error(); await utimes(path, new Date(), new Date(Date.now() + 5000)); expect((await docs.save(1, path, await docx('y'), { expected: first.stamp })).status).toBe('saved'); await rm(path); expect((await docs.save(1, path, await docx('z'), { expected: first.stamp })).status).toBe('saved') })
   it('keeps the file as it was before the first change here, and stores equal contents once', async () => {
     const path = join(root, 'e.docx'), original = await docx('original'); await writeFile(path, original); await docs.save(1, path, await docx('new')); const again = node('new'); await docs.save(1, path, await exportDocx(again.type.create({ ...again.attrs, metadata: { ...again.attrs.metadata, revision: 9 } }, again.content)))

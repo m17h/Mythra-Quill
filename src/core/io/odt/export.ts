@@ -283,7 +283,9 @@ class OdtWriter {
     for (let i = 0; i < nodes.length; i++) {
       const link = nodes[i].marks.find(m => m.type.name === 'link'), revision = revisionOf(nodes[i])
       let j = i; while (j + 1 < nodes.length && same(nodes[j + 1].marks.find(m => m.type.name === 'link'), link) && same(revisionOf(nodes[j + 1]), revision)) j++
-      let s = nodes.slice(i, j + 1).map(n => this.node(n, base, state)).join('')
+      // Deleted text is stored elsewhere, so it does not count for the spaces around it.
+      const own = revision?.type.name === 'deletion' ? { blank: true } : state
+      let s = nodes.slice(i, j + 1).map(n => this.node(n, base, own)).join('')
       if (link && s) { const href = String(link.attrs.href); s = tag('text:a', { 'xlink:type': 'simple', 'xlink:href': href, 'office:title': link.attrs.title || undefined }, s) }
       if (revision && s) {
         const id = `ct${this.changes.size + 1}`, insert = revision.type.name === 'insertion', info = tag('office:change-info', {}, tag('dc:creator', {}, esc(revision.attrs.author)) + tag('dc:date', {}, esc((revision.attrs.date || '1970-01-01T00:00:00Z').replace(/Z$/, ''))))
@@ -319,10 +321,11 @@ class OdtWriter {
     if (n.isText) return textXml(n.text!, state)
     if (n.type.name === 'bookmark') return tag(a.kind === 'point' ? 'text:bookmark' : `text:bookmark-${a.kind}`, { 'text:name': a.name })
     if (n.type.name === 'hard_break') { state.blank = true; return '<text:line-break/>' }
+    if (n.type.name === 'content_control') return textXml(controlText(a), state)
+    if (n.type.name === 'field' && a.fieldType === 'XE') return this.field(a)
     state.blank = false
     switch (n.type.name) {
       case 'tab': return '<text:tab/>'
-      case 'content_control': return textXml(controlText(a), state)
       case 'field': return this.field(a)
       case 'footnote': { const kind = a.kind === 'endnote' ? 'endnote' : 'footnote', number = ++this.notes[kind]; return tag('text:note', { 'text:id': `${kind}${number}`, 'text:note-class': kind }, tag('text:note-citation', {}, String(number)) + tag('text:note-body', {}, this.blocks(blocksFromJSON(a.content)) || '<text:p/>')) }
       case 'image': return this.image(a)

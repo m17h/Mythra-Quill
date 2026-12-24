@@ -107,7 +107,11 @@ export async function exportDocx(doc: PMNode, options: DocxOptions = {}): Promis
       case 'text': out = textRun(n.text!, props, deleted); break
       case 'tab': out = run(tag('w:tab'), props); break
       case 'hard_break': out = run(tag('w:br', { 'w:type': a.type === 'column' ? 'column' : 'textWrapping' }), props); break
-      case 'field': if (a.fieldType === 'CITATION') { out = citationXml(refs(part), a as { instruction: string; result: string; format: string | null }, props, notesStyle); break } if (a.fieldType === 'XE') { out = markerFieldXml(refs(part), a.instruction); break }
+      case 'field': if (a.fieldType === 'CITATION' || a.fieldType === 'XE') {
+          out = a.fieldType === 'XE' ? markerFieldXml(refs(part), a.instruction) : citationXml(refs(part), a as { instruction: string; result: string; format: string | null }, props, notesStyle)
+          if (deleted) out = out.replace(/(<\/?w:)(instrText|t)(?=[ >])/g, (_m, open: string, name: string) => open + (name === 't' ? 'delText' : 'delInstrText'))
+          break
+        }
         out = field(a.instruction || a.fieldType, a.result ?? '', props, deleted); break
       case 'bookmark': {
         if (a.kind === 'end') { const id = bookmarkRanges.get(part + ':' + a.name); if (id != null) { out = tag('w:bookmarkEnd', { 'w:id': id }); bookmarkRanges.delete(part + ':' + a.name) } }
@@ -177,14 +181,16 @@ export async function exportDocx(doc: PMNode, options: DocxOptions = {}): Promis
   function watermark(): string {
     const wm = attrs.settings.watermark; if (!wm?.text) return ''
     const shape = tag('v:shapetype', { id: '_x0000_t136', coordsize: '21600,21600', 'o:spt': 136, adj: 10800, path: 'm@7,l@8,m@5,21600l@6,21600e' }, tag('v:path', { textpathok: 't' }) + tag('v:textpath', { on: 't', fitshape: 't' })) + tag('v:shape', { id: 'PowerPlusWaterMarkObjectQuill', type: '#_x0000_t136', style: `position:absolute;width:468pt;height:117pt;rotation:${wm.layout === 'diagonal' ? 315 : 0};z-index:-251654144;mso-position-horizontal:center;mso-position-horizontal-relative:margin;mso-position-vertical:center;mso-position-vertical-relative:margin`, fillcolor: wm.color, stroked: 'f', 'o:allowincell': 'f' }, tag('v:fill', { opacity: wm.opacity }) + tag('v:textpath', { style: `font-family:${wm.font};font-size:1pt`, string: wm.text }) + tag('o:lock', { 'v:ext': 'edit', text: 't', shapetype: 't' }))
-    return tag('w:p', {}, run(tag('w:pict', {}, shape)))
+    return run(tag('w:pict', {}, shape))
   }
+  /** In the header's own last paragraph, so saving again and again adds none. */
+  const withWatermark = (header: string): string => { const mark = watermark(); return !mark ? header : header.endsWith('</w:p>') ? header.slice(0, -6) + mark + '</w:p>' : header + tag('w:p', {}, mark) }
   let sectionIndex = 0
   function section(a: Props): string {
     const firstSection = sectionIndex++ === 0
     let out = ''
     for (const [kind, key] of [['header', 'headers'], ['footer', 'footers']]) for (const [variant, json] of Object.entries({ ...(firstSection && kind === 'header' && attrs.settings.watermark ? { default: [] } : {}), ...(a[key] ?? {}) })) {
-      const filename = `${kind}${++headerId}.xml`, part = 'word/' + filename, content = toWordMarks(blocksFromJSON(json as Props[])).map(n => block(n, part)).join('') + (kind === 'header' && variant === 'default' ? watermark() : '')
+      const filename = `${kind}${++headerId}.xml`, part = 'word/' + filename, text = toWordMarks(blocksFromJSON(json as Props[])).map(n => block(n, part)).join(''), content = kind === 'header' && variant === 'default' ? withWatermark(text) : text
       addPart(part, wrap(kind === 'header' ? 'hdr' : 'ftr', content), CT + kind + '+xml'); out += tag(`w:${kind}Reference`, { 'w:type': variant, 'r:id': rel('word/document.xml', kind, filename) })
     }
     out += w('type', a.breakType) + tag('w:pgSz', { 'w:w': Math.round(a.pageWidth * 20), 'w:h': Math.round(a.pageHeight * 20), 'w:orient': a.orientation }) + tag('w:pgMar', Object.fromEntries(Object.entries(a.margins ?? {}).map(([k, v]) => ['w:' + k, Math.round(Number(v) * 20)])))

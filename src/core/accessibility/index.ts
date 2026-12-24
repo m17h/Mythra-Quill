@@ -8,6 +8,7 @@ import { CellSelection, splitCell } from 'prosemirror-tables'
 import type { Mark, Node as PMNode } from 'prosemirror-model'
 import { schema } from '../model/schema'
 import { docAttrs, documentOutline, paragraphText } from '../model/document'
+import { TRACK_SKIP_STEPS } from '../commands/trackChanges'
 import { resolveCharacterStyle, resolveParagraphStyle, resolveTableStyle, type RunProps, type StyleSheet } from '../model/styles'
 
 export type AccessibilityRule = 'altText' | 'chartTitle' | 'tableHeader' | 'mergedCells' | 'contrast' | 'headingOrder' | 'emptyHeading' | 'noHeadings' | 'documentTitle' | 'documentLanguage' | 'blankParagraphs' | 'linkText' | 'floatingObject'
@@ -237,7 +238,7 @@ function splitMerged(tr: Transaction, pos: number): boolean {
     table?.descendants((n, offset) => { if (at < 0 && n.type.name === 'table_cell' && (n.attrs.colspan > 1 || n.attrs.rowspan > 1)) at = pos + 1 + offset; return n.type.name === 'table_row' })
     if (at < 0) break
     let state = EditorState.create({ doc: tr.doc }); state = state.apply(state.tr.setSelection(CellSelection.create(state.doc, at)))
-    if (!splitCell(state, next => { for (const step of next.steps) tr.step(step) })) break
+    if (!splitCell(state, next => { const first = tr.steps.length; for (const step of next.steps) tr.step(step); tr.setMeta(TRACK_SKIP_STEPS, [...(tr.getMeta(TRACK_SKIP_STEPS) as number[] | undefined ?? []), ...next.steps.map((_, i) => first + i)]) })) break
     done = true
   }
   return done

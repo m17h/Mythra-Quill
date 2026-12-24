@@ -1,7 +1,9 @@
 // @vitest-environment jsdom
 import { describe, it, expect } from 'vitest'
 import { importHtml } from './html'
-import { exportHtml } from '@core/io'
+import { exportDocx, exportHtml, exportOdt, exportRtf } from '@core/io'
+import { cleanContent } from '@core/io/cleanContent'
+import { rich } from '@core/io/everything.fixture'
 import { plainText } from '@core/model/document'
 import { createDocument, docAttrs } from '@core/model/document'
 import { schema } from '@core/model/schema'
@@ -24,5 +26,24 @@ describe('renderer HTML adapter', () => {
     const html = new DOMParser().parseFromString(exportHtml(doc), 'text/html'), p = html.querySelector('p')!
     expect(p.style.display).not.toBe('none'); expect(p.style.textDecoration).not.toContain('underline')
     const spans = [...p.querySelectorAll('span')]; expect(spans.some(s => s.style.fontWeight === 'normal')).toBe(true); expect(spans.some(s => s.style.display === 'none' || s.style.textDecoration.includes('underline'))).toBe(false)
+  })
+})
+describe('content from outside', () => {
+  it('replaces malformed object data, so the document can be drawn and saved', async () => {
+    const attr = (v: unknown) => JSON.stringify(v).replace(/&/g, '&amp;').replace(/'/g, '&#39;'), bad = [5, 'x', { text: 5 }, null]
+    const doc = importHtml(`<section data-section='${attr({ pageWidth: 'wide', margins: 3, columns: { count: -4 }, headers: { default: [{ type: 'nope' }] }, pageBorders: 'x', lineNumbers: 7 })}'>
+      <nav class="q-toc" data-toc='${attr({ kind: 9, levels: 'all', entries: [...bad, { text: 'ok', level: 'x', page: {}, runs: bad }], options: 3, title: 4 })}'></nav>
+      <p>a<span class="q-shape" data-shape='${attr({ kind: 'nope', width: 'x', text: 'Kept', options: { adjust: 'x' }, position: 5 })}'></span>
+      <span class="q-chart" data-chart='${attr({ chartType: 4, categories: 'x', series: bad, title: 'Sales' })}'></span>
+      <span class="q-control" data-control='${attr({ controlType: 'evil', items: bad, value: {}, dateFormat: 4 })}'></span>
+      <sup class="q-note" data-note='${attr({ kind: 3, content: [{ type: 'paragraph', content: [{ type: 'chart', attrs: { series: 4 } }] }, { type: 'nope' }] })}'></sup>
+      <span data-format-change='${attr({ before: [...bad, { type: 'bold' }, { type: 'nope' }] })}'>f</span><span data-text-effect='${attr({ shadow: 4, glow: {} })}'>g</span></p></section>`)
+    doc.check(); const text = JSON.stringify(doc.toJSON()); expect(text).toContain('Kept'); expect(text).toContain('Sales'); expect(text).not.toContain('nope'); expect(text).toContain('"before":[{"type":"bold"}]')
+    expect(doc.firstChild!.attrs).toMatchObject({ pageWidth: 612, columns: { count: 1 }, headers: {}, pageBorders: null, lineNumbers: null })
+    await exportDocx(doc); await exportOdt(doc); exportRtf(doc); exportHtml(doc)
+  })
+  it('leaves valid content as it is', () => {
+    const doc = rich(), cleaned = cleanContent(doc.content)
+    doc.forEach((section, _offset, i) => { expect(cleaned.child(i).content.toJSON()).toEqual(section.content.toJSON()); expect({ ...cleaned.child(i).attrs, headers: 0, footers: 0 }).toEqual({ ...section.attrs, headers: 0, footers: 0 }) })
   })
 })

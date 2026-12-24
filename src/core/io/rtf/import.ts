@@ -30,11 +30,11 @@ interface State {
   dest: Dest; char: Char; para: Para; uc: number
   /** Set on the group that opened something; run once when that group closes. Never inherited. */
   end?: () => void
-  capture?: { text: string }
+  capture?: { text: string; char?: Char }
   field?: Field; math?: X; fresh: boolean; assoc: boolean; upr?: Dest; drawing?: boolean
 }
 interface Item { text?: string; node?: PMNode; char: Char; extra: Mark[] }
-interface Field { inst: string; frame: Frame; items: number; serial: number; block: number }
+interface Field { inst: string; /** Look of its code, for a field that shows nothing. */ char?: Char; frame: Frame; items: number; serial: number; block: number }
 interface CellDef { right: number; props: Props }
 interface RowDef { left: number; cells: CellDef[]; next: Props; props: Props; first?: boolean }
 interface Level { content: PMNode[]; cells: PMNode[][]; rows: { def: RowDef; cells: PMNode[][] }[] }
@@ -228,7 +228,7 @@ class RtfReader {
     const s = this.s
     switch (s.dest) {
       case 'body': this.addText(value); break
-      case 'capture': if (s.capture) s.capture.text += value; break
+      case 'capture': if (s.capture) { s.capture.text += value; s.capture.char ??= s.char } break
       case 'leveltext': if (this.levelBytes) this.levelBytes.text += value; break
       case 'stylesheet': if (this.style) this.style.name += value; break
       case 'math': this.mathText(value); break
@@ -315,7 +315,7 @@ class RtfReader {
       case 'atnid': case 'atnauthor': case 'atnref': case 'atndate': { const c = { text: '' }; s.dest = 'capture'; s.capture = c; s.end = () => { const v = c.text.trim(); if (name === 'atnid') this.comment.initials = v; else if (name === 'atnauthor') this.comment.author = v; else if (name === 'atnref') this.comment.ref = v; else this.comment.date = dttm(Number(v)) }; return }
       case 'bkmkstart': case 'bkmkend': { const c = { text: '' }; s.dest = 'capture'; s.capture = c; s.end = () => { const b = c.text.trim(); if (b && b !== '_GoBack') this.addNode(schema.nodes.bookmark.create({ name: b, kind: name === 'bkmkstart' ? 'start' : 'end' })) }; return }
       case 'field': if (s.dest === 'capture') return; this.openField(s); return
-      case 'fldinst': if (s.field) { if (s.dest === 'capture') s.dest = 'skip'; else { const c = { text: '' }, f = s.field; s.dest = 'capture'; s.capture = c; s.end = () => { f.inst += c.text } } } return
+      case 'fldinst': if (s.field) { if (s.dest === 'capture') s.dest = 'skip'; else { const c: { text: string; char?: Char } = { text: '' }, f = s.field; s.dest = 'capture'; s.capture = c; s.end = () => { f.inst += c.text; f.char ??= c.char } } } return
       case 'fldrslt': return
       case 'pict': this.openPict(s); return
       case 'shpgrp': case 'shppict': case 'result': case 'object': case 'fldtype': case 'nonesttables': if (name === 'nonesttables') s.dest = 'skip'; return
@@ -783,7 +783,7 @@ class RtfReader {
     const simple = items.every(i => i.text !== undefined || ['tab', 'hard_break', 'bookmark'].includes(i.node!.type.name))
     if (!simple || ['INCLUDEPICTURE', 'EMBED', 'LINK', 'FORMTEXT'].includes(type)) return
     const result = items.map(i => i.text ?? (i.node!.type.name === 'tab' ? '\t' : i.node!.type.name === 'hard_break' ? '\n' : '')).join('')
-    frame.items.splice(f.items, items.length, { node: fieldNode(code, result), char: items.find(i => i.text)?.char ?? this.s.char, extra: items[0]?.extra ?? NONE })
+    frame.items.splice(f.items, items.length, { node: fieldNode(code, result), char: items.find(i => i.text)?.char ?? f.char ?? this.s.char, extra: items[0]?.extra ?? NONE })
   }
   private toc(frame: Frame, from: number, code: string): void {
     if (frame.items.length) { frame.toc = { from, code }; return } // its last line has not ended yet

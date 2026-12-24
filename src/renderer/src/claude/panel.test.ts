@@ -23,6 +23,9 @@ describe('review mode', () => {
     expect(reviewModeProblem('propose_edit', {})).toBeNull(); expect(reviewModeProblem('comments', { action: 'add' })).toBeNull()
     for (const t of ['track_changes', 'page_setup', 'create_new_document', 'a_new_tool']) expect(reviewModeProblem(t, {}), t).toContain('Review mode')
     expect(reviewModeProblem('apply_operations', { operations: [{ tool: 'propose_edit', args: {} }, { tool: 'page_setup', args: {} }] })).toContain('page_setup')
+    for (const action of ['merge', 'split', 'add_column_after', 'delete_column', 'header_row', 'distribute', 'cell_attrs']) expect(reviewModeProblem('table_operation', { action }), action).toContain(action)
+    for (const action of ['set_cell', 'add_row_after', 'delete_row']) expect(reviewModeProblem('table_operation', { action }), action).toBeNull()
+    expect(reviewModeProblem('format_text', { marks: [{ type: 'link' }] })).toContain('link'); expect(reviewModeProblem('format_text', { marks: [{ type: 'bold' }] })).toBeNull()
   })
 })
 describe('suggested prompts', () => {

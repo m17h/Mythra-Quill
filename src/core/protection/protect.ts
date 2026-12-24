@@ -6,6 +6,7 @@
 import { Plugin, PluginKey, type Command, type EditorState, type Transaction } from 'prosemirror-state'
 import { AddMarkStep, AttrStep, DocAttrStep, RemoveMarkStep, ReplaceStep, type Step } from 'prosemirror-transform'
 import type { Node as PMNode } from 'prosemirror-model'
+import { isHistoryTransaction } from 'prosemirror-history'
 import type { DocProtection, DocSettings } from '../model/schema'
 import { docAttrs } from '../model/document'
 import { controlName } from '../model/controls'
@@ -69,7 +70,8 @@ export function protectionViolation(state: EditorState, tr: Transaction): string
       : restriction === 'forms' ? tr.steps.every((s, i) => fillsControl(s, tr.docs[i]))
         : restriction === 'comments' ? tr.steps.every(isCommentStep) : false
   if (!allowed) return RESTRICTION_MESSAGES[restriction!]
-  const locked = removedLocks(tr)
+  // Undo and redo only go back to what was already allowed, such as before a locked control was added.
+  const locked = isHistoryTransaction(tr) ? [] : removedLocks(tr)
   return locked.length ? `The control "${locked[0]}" is locked and cannot be deleted. Change this in its Properties (Insert > Forms).` : null
 }
 
@@ -91,6 +93,13 @@ export function protectionPlugin(): Plugin<PluginState> {
       const message = protectionViolation(state, tr)
       if (message) listener?.(message)
       return !message
+    },
+    /** Settings are one value in the undo history, so undoing another setting would bring back the protection of that time. */
+    appendTransaction(trs, before, state) {
+      if (!trs.some(tr => tr.docChanged && isHistoryTransaction(tr))) return null
+      const old = settingsOf(before.doc), now = settingsOf(state.doc), kept = ['protection', 'markedFinal', 'readOnlyRecommended'] as const
+      if (old === now || kept.every(k => JSON.stringify(old[k] ?? null) === JSON.stringify(now[k] ?? null))) return null
+      return change(state, Object.fromEntries(kept.map(k => [k, old[k]])))
     }
   })
 }

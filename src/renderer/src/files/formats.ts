@@ -42,12 +42,15 @@ export function lostIn(doc: PMNode, format: string): string[] {
     switch (n.type.name) {
       case 'chart': lost.add('charts become pictures'); break
       case 'content_control': lost.add('form fields become plain text'); break
+      case 'field': if (format === 'odt' && /^(CITATION|MERGEFIELD|IF|NEXT|NEXTIF|SKIPIF|MERGEREC|MERGESEQ|ADDRESSBLOCK|GREETINGLINE|FORMULA)$/.test(n.attrs.fieldType)) lost.add('citations, table formulas and mail merge fields become plain text'); break
       case 'image': case 'shape': if (n.attrs.effects) lost.add('picture and shape effects are removed'); break
     }
     if (n.type.name === 'section' && n.attrs.pageBorders) lost.add('page borders are removed')
     if (n.marks.some(m => m.type.name === 'text_effect')) lost.add('text effects are removed')
     return true
   })
+  if (a.settings.watermark) lost.add('the watermark is removed')
+  if (a.settings.bibliography?.sources.length) lost.add('the list of sources for citations is removed')
   if (a.settings.protection) lost.add('editing restrictions are removed')
   return [...lost]
 }
