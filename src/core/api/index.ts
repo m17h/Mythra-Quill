@@ -142,6 +142,7 @@ function read(ctx: ToolContext, name: ToolName, raw: unknown): ToolResult {
     }
     case 'comments': { const a = toolRegistry.comments.schema.parse(raw); return paginated(commands.listComments(doc).map(c => ({ ...c, target: anchorForRange(state, c.from, c.to) })), a.offset, a.limit) }
     case 'track_changes': { const a = toolRegistry.track_changes.schema.parse(raw); const r = a.target ? resolveAnchor(doc, a.target) : {}; return paginated(commands.filterChanges(commands.listChanges(doc), { ...r, id: a.id, author: a.author }).map(c => ({ ...c, target: anchorForRange(state, c.from, c.to) })), a.offset, a.limit) }
+    case 'inspect_document': return { found: commands.inspectDocument(doc) }
     case 'notes': { const a = toolRegistry.notes.schema.parse(raw); return paginated(commands.listNotes(doc).map(n => ({ ...n, pos: undefined, target: anchorForRange(state, n.pos, n.pos + 1), blocks: doc.nodeAt(n.pos)!.attrs.content })), a.offset, a.limit) }
     case 'table_operation': {
       const a = toolRegistry.table_operation.schema.parse(raw), table = blockById(doc, must(a.table, 'table id required')).node
@@ -295,6 +296,10 @@ function mutate(op: Operation, name: ToolName, raw: unknown): ToolResult {
       }
       return { trackChanges: docAttrs(op.doc).settings.trackChanges, remaining: commands.listChanges(op.doc).length }
     }
+    case 'inspect_document': {
+      const a = toolRegistry.inspect_document.schema.parse(raw); if (!a.items) throw new Error('remove requires items, e.g. ["comments","hidden"].')
+      op.run(commands.removeInspected(a.items)); return { removed: a.items, remaining: commands.inspectDocument(op.doc).filter(r => r.count).map(r => ({ item: r.item, count: r.count })) }
+    }
     case 'notes': {
       const a = toolRegistry.notes.schema.parse(raw); op.select(a.target)
       if (a.action === 'insert') { const before = new Set(commands.listNotes(op.doc).map(n => n.id)); op.run(commands.insertNote(a.kind, a.text)); return { id: commands.listNotes(op.doc).find(n => !before.has(n.id))?.id, block: a.target?.block } }
@@ -404,7 +409,7 @@ export function executeTool(ctx: ToolContext, name: string, raw: unknown): ToolR
     const prepared = a.operations.map(item => {
       if (!isToolName(item.tool)) throw new Error(`Unknown Mythra Quill tool: ${item.tool}`)
       const child = toolRegistry[item.tool].schema.parse(item.args) as Record<string, unknown>
-      if (isReadTool(item.tool, child) || ['apply_operations', 'undo', 'redo', 'select_range', 'create_new_document'].includes(item.tool) || (item.tool === 'track_changes' && ['accept', 'reject'].includes(String(child.action)))) throw new Error(`Tool ${item.tool} is not allowed in apply_operations.`)
+      if (isReadTool(item.tool, child) || ['apply_operations', 'undo', 'redo', 'select_range', 'create_new_document'].includes(item.tool) || item.tool === 'inspect_document' || (item.tool === 'track_changes' && ['accept', 'reject'].includes(String(child.action)))) throw new Error(`Tool ${item.tool} is not allowed in apply_operations.`)
       return { tool: item.tool, args: child }
     })
     result = { results: prepared.map(item => mutate(op, item.tool, item.args)), operations: prepared.length }

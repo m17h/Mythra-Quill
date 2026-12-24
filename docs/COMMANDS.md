@@ -72,6 +72,8 @@ Claude tool changes (strict schemas; normal approval rules still apply):
   Equivalent setup attrs are accepted via `attrs`; unequal columns require one width/space per column.
 - `format_paragraphs`: `suppressLineNumbers` or the equivalent nullable direct attr.
 - `track_changes`: `id`, `author`, `target` range or `all:true`; list includes all revision kinds/descriptions.
+- `inspect_document`: `action:'inspect'|'remove'`, `items` of `comments | changes | properties | headersFooters | hidden | bookmarks`.
+  Removing accepts tracked changes, is one undo step and requires renderer approval (`inspectDocument`, `removeInspected`).
 - `fields_and_toc`: nonempty bookmark targets create ranges; cross-reference `name` is the source name/id,
   `referenceKind`, `reference`, `hyperlink` select the source and output; update uses real layout/metadata.
 - New `sort`: `{kind:'paragraphs'|'table',target?,table?,by?,order?,caseSensitive?,ignoreHeaderRow?,keys?,hasHeader?}`.

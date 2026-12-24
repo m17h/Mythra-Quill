@@ -16,7 +16,7 @@ export const appApi = {
   replaceMisspelling: (word: string): void => ipcRenderer.send('app:replace-misspelling', word),
   addToDictionary: (word: string): void => ipcRenderer.send('app:add-to-dictionary', word),
   spell: { isMisspelled: (word: string): boolean => webFrame.isWordMisspelled(word), suggestions: (word: string): string[] => webFrame.getWordSuggestions(word) },
-  saveRecovery: (bytes: Uint8Array): Promise<void> => ipcRenderer.invoke('app:save-recovery', bytes),
+  saveRecovery: (bytes: Uint8Array, protection?: string | null): Promise<void> => ipcRenderer.invoke('app:save-recovery', bytes, protection),
   onRecovery: (cb: (path: string) => void): (() => void) => listen('app:restore-recovery', cb),
   onCommand: (cb: (command: AppCommand) => void): (() => void) => listen('app:command', cb),
   setTitle: (state: DocumentState): void => ipcRenderer.send('app:document-state', state),

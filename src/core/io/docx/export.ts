@@ -18,7 +18,13 @@ function needsFieldUpdate(doc: PMNode): boolean {
   return stale
 }
 interface Relationship { id: string; type: string; target: string; external?: boolean }
-export async function exportDocx(doc: PMNode): Promise<Uint8Array> {
+export interface DocxOptions {
+  /** Write a Word template (.dotx) instead of a document. */
+  template?: boolean
+  /** PNG versions of pictures Word can't show itself (SVG, WebP), by picture source. */
+  rasters?: ReadonlyMap<string, string>
+}
+export async function exportDocx(doc: PMNode, options: DocxOptions = {}): Promise<Uint8Array> {
   doc.check()
   const zip = new JSZip(), attrs = docAttrs(doc), types = new Map<string, string>(), relationships = new Map<string, Relationship[]>(), nums = new Map(attrs.numbering.map((n, i) => [n.id, i + 1]))
   const comments = new Map(attrs.comments.map((c, i) => [c.id, i])), noteLists: Record<string, { id: number; content: PMNode[] }[]> = { footnote: [], endnote: [] }
@@ -55,12 +61,17 @@ export async function exportDocx(doc: PMNode): Promise<Uint8Array> {
   }
   function field(instruction: string, result: string, props = '', deleted = false): string { return run(tag('w:fldChar', { 'w:fldCharType': 'begin' })) + run(tag(deleted ? 'w:delInstrText' : 'w:instrText', { 'xml:space': 'preserve' }, esc(' ' + instruction + ' '))) + run(tag('w:fldChar', { 'w:fldCharType': 'separate' })) + textRun(result, props, deleted) + run(tag('w:fldChar', { 'w:fldCharType': 'end' })) }
   function image(n: PMNode, part: string): string {
-    const a = n.attrs, match = /^data:([^;,]+);base64,([\s\S]+)$/.exec(a.src)
+    const a = n.attrs, parse = (src: string) => /^data:([^;,]+);base64,([\s\S]+)$/.exec(src), own = parse(a.src), png = options.rasters?.get(a.src), match = png ? parse(png) : own
     if (!match) return textRun(a.alt || '[Image]') // Never fetch external URLs during export.
     const mime = match[1], ext = ({ 'image/jpeg': 'jpeg', 'image/png': 'png', 'image/gif': 'gif', 'image/svg+xml': 'svg', 'image/webp': 'webp', 'image/bmp': 'bmp', 'image/tiff': 'tiff', 'image/emf': 'emf', 'image/wmf': 'wmf' } as Props)[mime] ?? 'bin', id = ++imageId
     const filename = `image${id}.${ext}`; zip.file('word/media/' + filename, match[2], { base64: true }); types.set('/word/media/' + filename, mime)
+    let vector = ''
+    if (png && own?.[1] === 'image/svg+xml') {
+      const svg = `image${id}.svg`; zip.file('word/media/' + svg, own[2], { base64: true }); types.set('/word/media/' + svg, own[1])
+      vector = tag('a:extLst', {}, tag('a:ext', { uri: '{96DAC541-7B7A-43D3-8B79-37D633B846F1}' }, tag('asvg:svgBlip', { 'xmlns:asvg': 'http://schemas.microsoft.com/office/drawing/2016/SVG/main', 'r:embed': rel(part, 'image', 'media/' + svg) })))
+    }
     const rid = rel(part, 'image', 'media/' + filename), cx = Math.max(1, Math.round((a.width ?? 144) * 12700)), cy = Math.max(1, Math.round((a.height ?? 108) * 12700))
-    const pic = tag('pic:pic', {}, tag('pic:nvPicPr', {}, tag('pic:cNvPr', { id: 0, name: filename, descr: a.alt }) + tag('pic:cNvPicPr')) + tag('pic:blipFill', {}, tag('a:blip', { 'r:embed': rid }) + (a.crop ? tag('a:srcRect', Object.fromEntries(Object.entries(a.crop).map(([k, v]) => [({ top: 't', right: 'r', bottom: 'b', left: 'l' } as Props)[k] ?? k, Math.round(Number(v) * 1000)]))) : '') + tag('a:stretch', {}, tag('a:fillRect'))) + tag('pic:spPr', {}, tag('a:xfrm', { rot: Math.round((a.rotation ?? 0) * 60000) }, tag('a:off', { x: 0, y: 0 }) + tag('a:ext', { cx, cy })) + tag('a:prstGeom', { prst: 'rect' }, tag('a:avLst')) + (a.border ? tag('a:ln', { w: Math.round((a.border.width ?? .75) * 12700) }, tag('a:solidFill', {}, tag('a:srgbClr', { val: rgb(a.border.color ?? '#000000') })) + tag('a:prstDash', { val: ({ dashed: 'dash', dotted: 'dot' } as Props)[a.border.style] ?? 'solid' })) : '')))
+    const pic = tag('pic:pic', {}, tag('pic:nvPicPr', {}, tag('pic:cNvPr', { id: 0, name: filename, descr: a.alt }) + tag('pic:cNvPicPr')) + tag('pic:blipFill', {}, tag('a:blip', { 'r:embed': rid }, vector) + (a.crop ? tag('a:srcRect', Object.fromEntries(Object.entries(a.crop).map(([k, v]) => [({ top: 't', right: 'r', bottom: 'b', left: 'l' } as Props)[k] ?? k, Math.round(Number(v) * 1000)]))) : '') + tag('a:stretch', {}, tag('a:fillRect'))) + tag('pic:spPr', {}, tag('a:xfrm', { rot: Math.round((a.rotation ?? 0) * 60000) }, tag('a:off', { x: 0, y: 0 }) + tag('a:ext', { cx, cy })) + tag('a:prstGeom', { prst: 'rect' }, tag('a:avLst')) + (a.border ? tag('a:ln', { w: Math.round((a.border.width ?? .75) * 12700) }, tag('a:solidFill', {}, tag('a:srgbClr', { val: rgb(a.border.color ?? '#000000') })) + tag('a:prstDash', { val: ({ dashed: 'dash', dotted: 'dot' } as Props)[a.border.style] ?? 'solid' })) : '')))
     return run(drawing({ ...a, width: cx / 12700, height: cy / 12700 }, ++drawingId, filename, 'http://schemas.openxmlformats.org/drawingml/2006/picture', pic))
   }
   function inline(n: PMNode, part: string): string {
@@ -156,7 +167,7 @@ export async function exportDocx(doc: PMNode): Promise<Uint8Array> {
     return tag('w:sectPr', {}, out)
   }
   let body = ''; doc.forEach((s, _offset, i) => { const sp = section(s.attrs); s.forEach((b, _o, j) => { body += block(b, 'word/document.xml', i < doc.childCount - 1 && j === s.childCount - 1 && b.type.name === 'paragraph' ? sp : '') }); if (i === doc.childCount - 1) body += sp; else if (s.lastChild?.type.name !== 'paragraph') body += tag('w:p', {}, tag('w:pPr', {}, sp)) })
-  addPart('word/document.xml', wrap('document', (attrs.settings.pageColor ? tag('w:background', { 'w:color': rgb(attrs.settings.pageColor) }) : '') + tag('w:body', {}, body)), CT + 'document.main+xml')
+  addPart('word/document.xml', wrap('document', (attrs.settings.pageColor ? tag('w:background', { 'w:color': rgb(attrs.settings.pageColor) }) : '') + tag('w:body', {}, body)), CT + (options.template ? 'template.main+xml' : 'document.main+xml'))
   let styles = tag('w:docDefaults', {}, tag('w:rPrDefault', {}, tag('w:rPr', {}, writeRun(attrs.styles.defaults.run) + tag('w:lang', { 'w:val': attrs.settings.language }))) + tag('w:pPrDefault', {}, tag('w:pPr', {}, writePara(attrs.styles.defaults.para, nums))))
   for (const s of attrs.styles.styles) { let content = w('name', s.name) + (s.basedOn ? w('basedOn', s.basedOn) : '') + (s.next ? w('next', s.next) : '') + (s.quick ? w('qFormat') : '') + (s.hidden ? w('hidden') : '') + (s.priority != null ? w('uiPriority', s.priority) : '') + tag('w:pPr', {}, writePara(s.para ?? {}, nums)) + tag('w:rPr', {}, writeRun(s.run ?? {}))
     if (s.table) { const t = s.table; content += tag('w:tblPr', {}, w('tblStyleRowBandSize', 1) + w('tblStyleColBandSize', 1) + writeBorders('tblBorders', t.borders) + margins('tblCellMar', t.cellMargins)); if (t.fill) content += tag('w:tcPr', {}, tag('w:shd', { 'w:fill': rgb(t.fill), 'w:val': 'clear' })); for (const [type, fill, r] of [['firstRow', t.headerFill, { bold: t.headerBold, color: t.headerColor }], ['band1Horz', t.bandFill, {}], ['firstCol', undefined, { bold: t.firstColBold }]] as const) if (fill || Object.values(r).some(v => v != null)) content += tag('w:tblStylePr', { 'w:type': type }, tag('w:rPr', {}, writeRun(r)) + (fill ? tag('w:tcPr', {}, tag('w:shd', { 'w:val': 'clear', 'w:fill': rgb(fill) })) : '')) }
