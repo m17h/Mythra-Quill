@@ -207,6 +207,9 @@ export function buildWidget(spec: WidgetSpec, tag: 'div' | 'span' | 'tr'): HTMLE
     const bottom = el('div', 'q-zone q-zone-bottom', { top: gy(y), height: px(p.page.bottomZone), width: '100%' })
     bottom.dataset.page = String(p.page.index); bottom.dataset.kind = 'footer'; bottom.dataset.section = p.sectionId
     bottom.appendChild(hfBlock('footer', p))
+    // Inside tables this zone is opaque (it hides the table's lines), so it covers the frame drawn from the page's top: draw that part again.
+    const frame = spec.cell || b.kind === 'row' ? pageBordersEl(p) : null, above = p.geom.height - p.page.bottomZone
+    if (frame) { frame.style.top = px(-above); frame.style.clipPath = `inset(${px(above)} 0 0 0)`; bottom.appendChild(frame) }
     inner.appendChild(bottom)
     y += p.page.bottomZone
   }
