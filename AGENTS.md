@@ -19,12 +19,19 @@ Build and update details are in `build/README.md` ("Releasing and updates"). In 
    `~/.t3/projects/mythra-skills/.secrets/mac-login-password` on the PC). Keep credentials in a
    `umask 077` folder on the Mac and delete it afterwards. **Apple Silicon (arm64) only. Never build
    or ship Intel/x64 or universal Mac builds.**
-4. Publish one GitHub release `v<version>` (published + latest, not a draft or prerelease) with
+4. **Check the app's About page in Mythra Work**, once the version and release notes are settled. Compare `mythra-quill/about.json` in
+   `C:\Users\puzzl\.t3\projects\mythra-about` (public repo `m17h/Mythra-About`) with what this
+   release changes: features, platforms, requirements, and UI the screenshots show. If it needs
+   changes, update it as [the notes below](#mythra-works-about-page) describe, with `"appliesFrom": "<version>"` if the page
+   must wait for this release; run `npm run about -- check C:\Users\puzzl\.t3\projects\mythra-about`
+   from `C:\Users\puzzl\.t3\projects\mythra-work`, then commit and push Mythra-About's `main`. If
+   nothing needs to change, say so in the release report.
+5. Publish one GitHub release `v<version>` (published + latest, not a draft or prerelease) with
    **every** asset: the Windows `.exe`, `.exe.blockmap`, `latest.yml`, the arm64 `.dmg`, the arm64
    `.zip` + `.zip.blockmap`, and `latest-mac.yml`. Keep electron-builder's file names (no spaces).
    The in-app updater reads `latest.yml` / `latest-mac.yml`; Mythra Work reads the same release to
    install and update the app. A missing file breaks one of them.
-5. Check that `https://github.com/m17h/Mythra-Quill/releases/latest/download/latest.yml` and
+6. Check that `https://github.com/m17h/Mythra-Quill/releases/latest/download/latest.yml` and
    `latest-mac.yml` serve the new version, then clean up build output and the Mac build folders.
 
 Release notes: what changed, downloads per platform, and the SmartScreen note (the Windows
