@@ -8,6 +8,9 @@ import { assertObjectAttrs } from './objects'
 import { formatDate } from '../model/dates'
 import { controlText } from '../model/controls'
 export { formatDate }
+import { refreshCitations } from './citations'
+import { refreshLists } from './generatedLists'
+import { refreshFormulas } from './tableFormulas'
 
 export interface FieldContext {
   page?: number; numPages?: number; sectionPages?: number; fileName?: string; now?: Date; doc?: PMNode; sequence?: number
@@ -129,6 +132,7 @@ export function fieldResult(node: PMNode, ctx: FieldContext = {}): string {
       }
       return visibleText(ctx.doc, target.from, target.to, refCtx)
     }
+    case 'XE': return ''
     default: return attrs.result ?? ''
   }
 }
@@ -178,6 +182,8 @@ export const updateFields = (ctx: FieldContext = {}): Command => (state, dispatc
     if (['REF', 'PAGEREF', 'NOTEREF'].includes(code.type) && 'h' in code.switches) tr.addMark(pos, pos + n.nodeSize, state.schema.marks.link.create({ href: '#' + code.argument }))
     return false
   })
+  refreshFormulas(tr)
+  refreshCitations(tr)
   // References see fresh metadata/date/sequence results, including forward captions.
   const references = tr.doc
   references.descendants((node, pos) => {
@@ -218,6 +224,7 @@ export const updateFields = (ctx: FieldContext = {}): Command => (state, dispatc
     }
     return !node.isInline
   })
+  refreshLists(tr, ctx)
   if (tr.docChanged) dispatch(tr)
   return true
 }

@@ -1,6 +1,7 @@
 /** DOM-free format dispatch; HTML parsing is supplied by the renderer adapter. */
 import type { Node as PMNode } from 'prosemirror-model'
-import { documentFromText, plainText } from '../model/document'
+import { documentFromText } from '../model/document'
+import { documentText } from './listText'
 import { importDocx } from './docx/import'
 import { importMarkdown } from './markdown'
 export { exportDocx } from './docx/export'
@@ -27,4 +28,4 @@ export async function importDocument(bytes: Uint8Array, format: ImportFormat): P
 export const exportRtf = async (doc: PMNode): Promise<Uint8Array> => (await import('./rtf/export')).exportRtf(doc)
 export const exportOdt = async (doc: PMNode): Promise<Uint8Array> => (await import('./odt/export')).exportOdt(doc)
 export const exportEpub = async (doc: PMNode, options?: EpubOptions): Promise<Uint8Array> => (await import('./epub')).exportEpub(doc, options)
-export function exportText(doc: PMNode): string { return plainText(doc) }
+export function exportText(doc: PMNode): string { return documentText(doc) }

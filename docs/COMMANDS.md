@@ -19,6 +19,9 @@ To be implemented by the document-ops agent, exported from `@core/commands` with
 | notes.ts | `insertNote(kind: 'footnote'\|'endnote', text?)`, `setNoteContent(pos, blocks: BlockJSON[])`, `listNotes(doc)` -> `{ pos, id, kind, number, text }[]`, `convertNotes(from, to)` |
 | fields.ts | `insertField(fieldType, opts?)`, `insertPageNumber(where?)`, `insertDateTime(format, asField)`, `formatDate(date, wordFormat)`, `fieldResult(node, ctx)`, `updateFields(ctx: { page?, numPages?, fileName?, now? })` -> Command (addToHistory false) |
 | toc.ts | `insertToc(opts?: { levels?, title? })`, `updateToc(pageOf?: (pos) => number \| null)` (Command), `tocEntries(doc, levels)` |
+| citations.ts | `insertCitation(code, opts?)`, `insertCitationPlaceholder(name)`, `setCitation(pos, code)`, `citationToText(pos)`, `saveSource(source, replaceTag?)`, `addSources(list, replace?)`, `deleteSources(tags)` (throws while cited), `setCitationStyle(style)`, `insertBibliography(heading?)`, `updateCitations` (Commands); `collectCitations(doc)`, `refreshCitations(tr)`, `bibliographyOf(settings)` |
+| generatedLists.ts | `insertContents(opts, ctx)`, `insertTableOfFigures(opts, ctx)`, `insertIndex(opts, ctx)`, `setListAttrs(id, patch, ctx)`, `markIndexEntry(mark)`, `markAllIndexEntries(text, mark)`, `setIndexMark(pos, mark)`; `indexMarks(doc, ctx)`, `captionLabels(doc)`, `generatedLists(doc)` |
+| tableFormulas.ts | `insertFormula(expression, numberFormat)`, `updateFormulas` (Commands); `previewFormula`, `suggestFormula(state)`, `cellReference(state)`, `NUMBER_FORMATS`, `FORMULA_FUNCTIONS`. Parser: `src/core/refs/formula.ts` |
 | find.ts | `findAll(doc, query, opts: { caseSensitive?, wholeWord?, regex? })` -> `{from,to}[]`, `replaceMatch(range, replacement)`, `replaceAll(query, replacement, opts)` (Commands; replaceAll returns count via callback or `countMatches`) |
 | styles.ts | `createStyle(def)`, `updateStyle(id, patch)`, `deleteStyle(id)`, `updateStyleFromSelection(id)`, `newStyleFromSelection(name)`, `setNumberingDef(def)` |
 | text.ts | `changeCase(mode: 'upper'\|'lower'\|'title'\|'sentence'\|'toggle')`, `deleteBlocks(ids)`, `moveBlock(id, direction)` |
@@ -49,7 +52,7 @@ one transaction per invocation (the tracking plugin's correction is grouped into
 - `insertCrossReference({kind:'heading'|'bookmark'|'caption'|'footnote',target:string,
   reference?:'text'|'page'|'number'|'aboveBelow',hyperlink?:boolean})` uses bookmark names or stable ids.
   Non-bookmark targets receive hidden native range bookmarks; fields use REF/PAGEREF/NOTEREF.
-- `insertCaption(label:'Figure'|'Table'|'Equation',text:string,position:'above'|'below')` uses a native SEQ.
+- `insertCaption(label:string,text:string,position:'above'|'below')` uses a native SEQ.
 - `updateFields(ctx?: FieldContext)` recalculates reference/sequence/date/metadata/count/page fields.
   Context additionally accepts `pageOfPos?(pos):number|null`, legacy `pageOf?`,
   `displayPageOfPos?(pos):string|null`, `sectionPagesOfPos?(pos):number|null`, `sectionPages`,
@@ -76,6 +79,9 @@ Claude tool changes (strict schemas; normal approval rules still apply):
   Removing accepts tracked changes, is one undo step and requires renderer approval (`inspectDocument`, `removeInspected`).
 - `fields_and_toc`: nonempty bookmark targets create ranges; cross-reference `name` is the source name/id,
   `referenceKind`, `reference`, `hyperlink` select the source and output; update uses real layout/metadata.
+- New `references`: `{action, ...}` for sources, citations, styles, bibliography, table of figures, index, contents and
+  table formulas (`src/core/api/references.ts`). `list` is a read; `delete_sources` needs approval. Citations in
+  notes are listed with `inNote` and edited through `notes`.
 - New `sort`: `{kind:'paragraphs'|'table',target?,table?,by?,order?,caseSensitive?,ignoreHeaderRow?,keys?,hasHeader?}`.
   Reordering requires renderer approval, including inside `apply_operations`.
 

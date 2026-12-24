@@ -1,6 +1,7 @@
 /** Inline footnote/endnote body editor: a nested editor in a popover; closing writes the `content` attr. */
 import type { EditorView } from 'prosemirror-view'
 import { openPopover } from './popover'
+import { refreshCitations } from '@core/commands/citations'
 import { createNestedEditor, type NestedEditor } from './nestedEditor'
 import { noteNumbers, noteLabel } from './layout/pure'
 import { textLocked } from '@core/protection'
@@ -19,7 +20,8 @@ export function openNoteEditor(view: EditorView, pos: number, anchor: DOMRect): 
     if (nested) {
       const current = view.state.doc.nodeAt(pos)
       if (nested.changed() && current?.type.name === 'footnote' && current.attrs.id === node.attrs.id) {
-        view.dispatch(view.state.tr.setNodeMarkup(pos, undefined, { ...current.attrs, content: nested.blocks() }))
+        const tr = view.state.tr.setNodeMarkup(pos, undefined, { ...current.attrs, content: nested.blocks() })
+        view.dispatch(JSON.stringify(nested.blocks()).includes('"CITATION"') || JSON.stringify(current.attrs.content).includes('"CITATION"') ? refreshCitations(tr) : tr)
       }
       nested.destroy()
     }

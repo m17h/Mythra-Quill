@@ -25,6 +25,7 @@ import { docAttrs } from '@core/model/document'
 import { formatNumber } from '@core/model/numbering'
 import type { BlockJSON, LineNumbering, ObjectPosition, SectionAttrs } from '@core/model/schema'
 import { planPages, pageIndexOfPos, segmentOfPos, type PagePlan, type PlanBlock, type PlanCell, type PlanColumn, type PlanLine, type PlanNote, type PlanRow, type PlanSection, type PlanSegment, type PageGeometry, type PlannedBreak, type PlannedPage, type Variant } from './layout/plan'
+import { isListPos, ListLayouts, measureListLines } from './layout/listLines'
 import { resolveHeaderFooter, noteLabel, sectionColumns } from './layout/pure'
 import { lineNumberLabels, type NumberLine } from './layout/lineNumbers'
 import { layoutParagraphTabs } from './layout/tabs'
@@ -436,13 +437,17 @@ class Paginator {
         const top = (r.top - originY) / s - accBefore + (padSp ? Number(child.dataset.mt) || 0 : 0)
         const bottom = (r.bottom - originY) / s - accBefore - internalH - (padSp ? Number(child.dataset.mb) || 0 : 0)
         acc += internalH
-        const kind: PlanBlock['kind'] = node.type.name === 'paragraph' ? 'paragraph' : node.type.name === 'table' ? 'table' : node.type.name === 'page_break' ? 'pageBreak' : 'other'
+        const kind: PlanBlock['kind'] = node.type.name === 'paragraph' ? 'paragraph' : node.type.name === 'table' ? 'table' : node.type.name === 'page_break' ? 'pageBreak' : node.type.name === 'toc' ? 'paragraph' : 'other'
         const block: PlanBlock = {
           pos, kind, top, bottom,
           marginTop: Number(child.dataset.mt) || 0, marginBottom: Number(child.dataset.mb) || 0,
           pageBreakBefore: child.dataset.pbb === '1', keepNext: child.dataset.keepNext === '1', keepLines: child.dataset.keepLines === '1', widowControl: child.dataset.noWidow !== '1'
         }
-        if (kind === 'paragraph') {
+        if (node.type.name === 'toc') {
+          block.widowControl = false
+          let cached: PlanLine[] | null = null
+          block.lines = () => cached ??= measureListLines(child, node, pos, s, top, bottom)
+        } else if (kind === 'paragraph') {
           const cb = columnBreaksOf(node)
           let cached: PlanLine[] | null = null
           block.lines = () => {
@@ -694,7 +699,12 @@ class Paginator {
     const lastSection = sections.length - 1
     const segs = plan.segments
     // Relative shift of the block containing a position (multi-column regions), for counter-shifting widgets.
+    const lists = new ListLayouts()
     const blockShiftAt = (pos: number): { x: number; y: number } => {
+      if (isListPos(pos)) {
+        const at = Math.floor(pos), seg = sections[doc.resolve(at).index(0)]?.columns ? segmentOfPos(segs, at) : null
+        return { x: seg?.shiftX ?? 0, y: seg?.shiftY ?? 0 }
+      }
       const $p = doc.resolve(Math.min(pos, doc.content.size))
       if ($p.depth < 2) return { x: 0, y: 0 }
       const blockPos = $p.before(2)
@@ -711,7 +721,7 @@ class Paginator {
     // relative offset, later lines/rows of the block get the same offset and a zero-height widget after the
     // block applies the pull to everything that follows.
     const deferred = new Map<number, { pos: number; fill: number }[]>()
-    const blockOf = (pos: number): { pos: number; end: number } | null => { const $p = doc.resolve(pos); if ($p.depth < 2) return null; const bp = $p.before(2); return { pos: bp, end: bp + doc.nodeAt(bp)!.nodeSize } }
+    const blockOf = (pos: number): { pos: number; end: number } | null => { if (isListPos(pos)) return { pos: Math.floor(pos), end: Math.floor(pos) + 1 }; const $p = doc.resolve(pos); if ($p.depth < 2) return null; const bp = $p.before(2); return { pos: bp, end: bp + doc.nodeAt(bp)!.nodeSize } }
     for (const b of plan.breaks) {
       if ((b.kind === 'line' || b.kind === 'row') && b.fill < -0.5 && sections[b.section]?.columns) {
         const blk = blockOf(b.pos)
@@ -743,8 +753,9 @@ class Paginator {
         const brk = pl.brk
         const spec: WidgetSpec = { brk, before, after, blanks, trailing, gap: PAGE_GAP, pageColor, watermark, endnotesFirst: isLastEnd || (before?.endnotes.length ?? 0) > 0, columns: 1, showMarks: opts.showMarks, sectionLabel, blankSpacer: !pl.primary }
         let tag: 'div' | 'span' | 'tr' = 'div'
-        const $pos = doc.resolve(brk.pos)
-        if (b.kind === 'line') tag = 'span'
+        const inList = isListPos(brk.pos)
+        const $pos = doc.resolve(Math.floor(brk.pos))
+        if (b.kind === 'line') tag = inList ? 'div' : 'span'
         else if (b.kind === 'row') {
           tag = 'tr'
           const table = $pos.parent
@@ -768,12 +779,16 @@ class Paginator {
           if (Math.abs(sh.x) > 0.01 || Math.abs(sh.y) > 0.01) spec.counter = { x: -Math.round(sh.x), y: -Math.round(sh.y) }
           const blk = blockOf(brk.pos)
           if (blk && deferred.get(blk.pos)?.some(d => d.pos === brk.pos)) spec.deferPull = Math.round(brk.fill)
+          // Earlier pulls in the same block are only applied after it, so later widgets carry them too.
+          const earlier = blk ? deferredFill(blk.pos, brk.pos) - (spec.deferPull ?? 0) : 0
+          if (earlier) spec.counter = { x: spec.counter?.x ?? 0, y: (spec.counter?.y ?? 0) + earlier }
         }
         const key = [b.kind, Math.round(brk.height * 10), Math.round(brk.fill * 10), b.pageBefore, b.pageAfter, b.blankPages.join(','), b.gapAfter, Math.round((b.vOffset ?? 0) * 10),
           pageKey(before, 'before'), pageKey(after, 'after'), trailing.map(t => pageKey(t, 'before') + pageKey(t, 'after')).join(';'), b.trailingOffset ?? '',
           before?.ctx.numPages, b.repeatHeader ? JSON.stringify(b.repeatHeader) : '', pageColor, JSON.stringify(watermark), isLastEnd ? JSON.stringify(endnotes.map(n => n.content)) : '', opts.showMarks && sectionLabel ? sectionLabel : '', tag, spec.columns,
           spec.inline ? 'i' : '', spec.counter ? `${spec.counter.x},${spec.counter.y}` : '', pl.primary ? 'p' : 's', pl.net, spec.deferPull ?? ''].join('|')
         sigParts.push(key)
+        if (inList) { lists.addBreak($pos.nodeAfter!, brk.pos, String(hash(key)), () => buildWidget(spec, tag)); continue }
         const side = b.kind === 'sectionEnd' ? 1 : -1
         decos.push(Decoration.widget(brk.pos, () => buildWidget(spec, tag), { side, key: hash(key), ignoreSelection: true, marks: [], stopEvent: () => false }))
       }
@@ -809,14 +824,16 @@ class Paginator {
             sigParts.push(`s${bpos}:${styles.join(';')}`)
           }
           // Regions starting inside the block.
-          const inner = secSegs.filter(x => x.startPos > bpos && x.startPos < bend - 1)
+          const isList = block.type.name === 'toc'
+          const inner = secSegs.filter(x => x.startPos > bpos && x.startPos < (isList ? bend : bend - 1))
           for (let i = 0; i < inner.length; i++) {
             const r = inner[i]
             const dx = Math.round(r.shiftX) - Math.round(seg.shiftX), dy = Math.round(r.shiftY) - Math.round(seg.shiftY) + deferredFill(bpos, r.startPos)
             if (!dx && !dy) continue
-            const to = i + 1 < inner.length ? inner[i + 1].startPos : bend - 1
+            const to = i + 1 < inner.length ? inner[i + 1].startPos : isList ? bend : bend - 1
             const style = `position:relative;left:${dx}px;top:${dy}px`
-            if (block.type.name === 'paragraph') {
+            if (isList) lists.addShift(block, r.startPos, to, style)
+            else if (block.type.name === 'paragraph') {
               if (to > r.startPos) decos.push(Decoration.inline(r.startPos, to, { style, 'data-shift': '1' }))
             } else if (block.type.name === 'table') {
               let rp = bpos + 1
@@ -906,7 +923,7 @@ class Paginator {
           const p = tp !== undefined ? pageOf(tp) : null
           if (p) tocPages[e.target] = pageLabel(p)
         }
-        decos.push(Decoration.node(pos, pos + n.nodeSize, {}, { tocPages }))
+        decos.push(Decoration.node(pos, pos + n.nodeSize, {}, { tocPages, listLayout: lists.get(pos) }))
         sigParts.push(`t${pos}:${JSON.stringify(tocPages)}`)
         return false
       }

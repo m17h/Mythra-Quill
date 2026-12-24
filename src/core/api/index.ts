@@ -19,6 +19,7 @@ import { protectionViolation } from '../protection/protect'
 import { readDesign, readGraphics, runDesign, runGraphics, type IconLibrary } from './visual'
 import { advancedSearch, isAdvancedFind, runAdvancedReplace } from './find'
 import { runOutlineSection } from './outline'
+import { mutateReferences, readReferences } from './references'
 
 export interface ToolContext {
   getState(): EditorState
@@ -127,9 +128,10 @@ function read(ctx: ToolContext, name: ToolName, raw: unknown): ToolResult {
   switch (name) {
     case 'get_document_overview': {
       const attrs = docAttrs(doc), allSections = sections(doc), outline = documentOutline(doc)
-      return { metadata: attrs.metadata, settings: { ...attrs.settings, protection: attrs.settings.protection ? { mode: attrs.settings.protection.mode } : null }, stats: documentStats(doc), pages: ctx.layout?.pageCount ?? null, sections: allSections.slice(0, 50).map(s => s.attrs), sectionCount: allSections.length, sectionsTruncated: allSections.length > 50, outline: outline.slice(0, 50), outlineCount: outline.length, outlineTruncated: outline.length > 50, trackChanges: attrs.settings.trackChanges, comments: attrs.comments.length, revisions: commands.listChanges(doc).length, selection: selectionInfo(state) }
+      return { metadata: attrs.metadata, settings: { ...{ ...attrs.settings, bibliography: attrs.settings.bibliography ? { style: attrs.settings.bibliography.style, sources: attrs.settings.bibliography.sources.length } : undefined }, protection: attrs.settings.protection ? { mode: attrs.settings.protection.mode } : null }, stats: documentStats(doc), pages: ctx.layout?.pageCount ?? null, sections: allSections.slice(0, 50).map(s => s.attrs), sectionCount: allSections.length, sectionsTruncated: allSections.length > 50, outline: outline.slice(0, 50), outlineCount: outline.length, outlineTruncated: outline.length > 50, trackChanges: attrs.settings.trackChanges, comments: attrs.comments.length, revisions: commands.listChanges(doc).length, selection: selectionInfo(state) }
     }
     case 'get_selection': return selectionInfo(state)
+    case 'references': return readReferences(doc, ctx.layout)
     case 'read_outline': {
       const a = toolRegistry.read_outline.schema.parse(raw)
       return paginated(documentOutline(doc).map(e => ({ id: e.id, text: e.text, level: e.level, style: e.styleId, page: ctx.layout?.pageOfPos(e.pos) ?? null })), a.offset, a.limit)
@@ -348,6 +350,7 @@ function mutate(op: Operation, name: ToolName, raw: unknown): ToolResult {
       else op.run(commands.insertCrossReference({ kind: a.referenceKind, target: must(a.name, 'reference name/id required'), reference: a.reference, hyperlink: a.hyperlink }))
       return { block: a.target?.block, updated: true }
     }
+    case 'references': return mutateReferences(op, toolRegistry.references.schema.parse(raw), op.ctx.layout)
     case 'insert_object': {
       const a = toolRegistry.insert_object.schema.parse(raw); op.select(a.target)
       if (a.action !== 'insert') {
@@ -456,7 +459,7 @@ export function executeTool(ctx: ToolContext, name: string, raw: unknown): ToolR
   op.doc.check()
   // Addressed edits should not unexpectedly move the user's caret. Map the original selection.
   if (!op.tr.selectionSet) op.tr.setSelection(state.selection.map(op.doc, op.tr.mapping))
-  if (name === 'fields_and_toc' && ['update_fields', 'update_toc'].includes(String(args.action))) op.tr.setMeta('addToHistory', false).setMeta(commands.TRACK_RESOLUTION, true)
+  if (name === 'fields_and_toc' && ['update_fields', 'update_toc'].includes(String(args.action)) || name === 'references' && args.action === 'update_all') op.tr.setMeta('addToHistory', false).setMeta(commands.TRACK_RESOLUTION, true)
   commitClaude(ctx, op.tr)
   return boundedResult(result)
 }

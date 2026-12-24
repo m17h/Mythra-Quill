@@ -9,6 +9,7 @@ import { RButton, RCheck, RColor, RDropdown, RSpin, RStack } from '../controls'
 import { AdaptiveGroup as RGroup } from '../AdaptiveRibbon'
 import { TableStylesGallery } from '../galleries'
 import * as menus from '../menus'
+import { Sigma } from 'lucide-react'
 import { cellAt } from '@renderer/commands/actions/tables'
 import { formatLength, parseLength } from '@renderer/util/units'
 import { useSettings } from '@renderer/state/settings'
@@ -94,6 +95,7 @@ export function TableLayoutTab(): JSX.Element {
         <RButton icon={FileText} label="Convert to Text" command="table.toText" showLabel />
         <RButton icon={ArrowDownAZ} label="Sort" command="format.sort" showLabel />
       </RStack>
+      <RStack><RButton icon={Sigma} label="Formula" command="table.formula" showLabel /></RStack>
     </RGroup>
   </>
 }

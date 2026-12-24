@@ -26,6 +26,7 @@ import { suggestionLabel } from '@renderer/panes/EditorPane'
 import { openThesaurus } from '@renderer/panes/ThesaurusPane'
 import { selectedControl } from '@renderer/commands/actions/protect'
 import { objectItems } from '@renderer/toolbar/visualMenus'
+import { referenceItems, selectReferenceAt } from './referenceMenu'
 
 const sep: MenuItem = { separator: true }
 
@@ -76,6 +77,7 @@ export function editorMenuItems(state: EditorState, info: Pick<ContextMenuInfo, 
   const link = core.formattingAt(state).link
   items.push({ label: 'Cut', command: 'edit.cut' }, { label: 'Copy', command: 'edit.copy' },
     { label: 'Paste Options', submenu: [{ label: 'Keep Source Formatting', command: 'edit.paste' }, { label: 'Merge Formatting', command: 'edit.pasteMerge' }, { label: 'Picture', command: 'edit.pastePicture' }, { label: 'Keep Text Only', command: 'edit.pasteText' }, sep, { label: 'Paste Special…', command: 'edit.pasteSpecial' }] }, sep)
+  items.push(...referenceItems(state))
   if (obj) {
     if (obj.node.type.name === 'chart') items.push({ label: 'Edit Data…', command: 'picture.editChart' })
     items.push(...objectItems(obj.node.type.name))
@@ -130,6 +132,7 @@ export function installEditorContextMenu(): () => void {
     if (!t?.closest?.('.ProseMirror') || t.closest('.modal, .claude-dock, .pane')) return
     e.preventDefault()
     if (useUi.getState().dialog) return
+    selectReferenceAt(e.clientX, e.clientY)
     if (!ex.onContextMenu) { show(e.clientX, e.clientY, null); return }
     // Wait briefly for the main-process context-menu params (misspelled word + suggestions).
     if (pendingDom) clearTimeout(pendingDom.timer)

@@ -39,7 +39,7 @@ export type DialogState =
   | { type: 'chart'; pos?: number }
   | { type: 'shape' }
   | { type: 'image' }
-  | { type: 'toc' }
+  | import('@renderer/dialogs/references/state').ReferenceDialogState
   | { type: 'watermark' }
   | { type: 'autoCorrect'; tab?: 'autocorrect' | 'autoformat' | 'exceptions' | 'proofing' }
   | { type: 'language' }

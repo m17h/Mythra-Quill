@@ -7,7 +7,7 @@ import { docState, exec } from '@renderer/commands/focus'
 import { run } from '@renderer/commands/registry'
 import { Field, Modal, closeDialog } from './Modal'
 
-export type RefType = 'heading' | 'bookmark' | 'Figure' | 'Table' | 'Equation' | 'footnote' | 'endnote'
+export type RefType = 'heading' | 'bookmark' | 'Figure' | 'Table' | 'Equation' | 'footnote' | 'endnote' | (string & {})
 export type RefWhat = 'text' | 'page' | 'number' | 'aboveBelow'
 export interface RefItem { target: string; label: string }
 
@@ -42,6 +42,7 @@ export function referenceChoices(type: RefType): [RefWhat, string][] {
 export function CrossReferenceDialog(): JSX.Element {
   const doc = docState().doc
   const [type, setType] = useState<RefType>('heading')
+  const types = useMemo((): [RefType, string][] => { const known = new Set(TYPES.map(t => t[0])); return [...TYPES, ...core.captionLabels(doc).filter(l => !known.has(l)).map((l): [RefType, string] => [l, l])] }, [doc])
   const items = useMemo(() => referenceItems(doc, type), [doc, type])
   const choices = referenceChoices(type)
   const [what, setWhat] = useState<RefWhat>(choices[0][0])
@@ -52,7 +53,7 @@ export function CrossReferenceDialog(): JSX.Element {
   const insert = (): boolean => {
     if (!current) return false
     setError(null)
-    const kind = type === 'heading' || type === 'bookmark' ? type : type === 'footnote' || type === 'endnote' ? 'footnote' : 'caption'
+    const kind = type === 'heading' ? 'heading' : type === 'bookmark' ? 'bookmark' : type === 'footnote' || type === 'endnote' ? 'footnote' : 'caption'
     try {
       if (!exec(core.insertCrossReference({ kind, target: current, reference: what, hyperlink }), false)) { setError('The reference could not be inserted here.'); return false }
       run('references.updateFields')
@@ -61,11 +62,11 @@ export function CrossReferenceDialog(): JSX.Element {
   }
   return <Modal title="Cross-reference" width={460} onOk={insert} okLabel="Insert" okDisabled={!current}>
     <div className="grid2">
-      <Field label="Reference type:"><select value={type} onChange={e => { const t = e.target.value as RefType; setType(t); setWhat(referenceChoices(t)[0][0]); setSel(null) }}>{TYPES.map(([k, l]) => <option key={k} value={k}>{l}</option>)}</select></Field>
+      <Field label="Reference type:"><select value={type} onChange={e => { const t = e.target.value as RefType; setType(t); setWhat(referenceChoices(t)[0][0]); setSel(null) }}>{types.map(([k, l]) => <option key={k} value={k}>{l}</option>)}</select></Field>
       <Field label="Insert reference to:"><select value={what} onChange={e => setWhat(e.target.value as RefWhat)}>{choices.map(([k, l]) => <option key={k} value={k}>{l}</option>)}</select></Field>
     </div>
     <label className="check"><input type="checkbox" checked={hyperlink} onChange={e => setHyperlink(e.target.checked)} />Insert as hyperlink</label>
-    <div className="field-label">For which {TYPES.find(t => t[0] === type)![1].toLowerCase()}:</div>
+    <div className="field-label">For which {types.find(t => t[0] === type)![1].toLowerCase()}:</div>
     <div className="list-box no-enter" role="listbox" aria-label="Reference targets" style={{ height: 180 }}>
       {items.length ? items.map(i => <div key={i.target} role="option" aria-selected={current === i.target} className={`list-item ${current === i.target ? 'active' : ''}`} onClick={() => setSel(i.target)} onDoubleClick={() => { setSel(i.target); if (insert()) closeDialog() }}>{i.label}</div>)
         : <div className="list-item muted">(none in this document)</div>}

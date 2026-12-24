@@ -21,6 +21,7 @@ export const APP_COMMANDS = [
   'review.wordCount', 'review.spelling', 'review.trackChanges', 'review.acceptChange', 'review.rejectChange',
   'review.acceptAll', 'review.rejectAll', 'review.nextChange', 'review.previousChange', 'review.nextComment', 'review.previousComment',
   'references.updateToc', 'references.updateFields',
+  'references.insertCitation', 'references.manageSources', 'references.insertBibliography', 'references.insertTableOfFigures', 'references.markIndexEntry', 'references.insertIndex', 'table.formula',
   'claude.newChat', 'claude.focus', 'app.settings',
   'review.thesaurus', 'review.readAloud', 'review.language', 'review.autoCorrect', 'insert.quickParts',
   'file.saveAsTemplate', 'file.encrypt', 'file.inspect', 'file.versionHistory', 'file.autoSave',

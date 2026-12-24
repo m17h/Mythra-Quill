@@ -7,7 +7,7 @@ import { documentFromText } from '@core/model/document'
 import { importDocx } from '@core/io/docx/import'
 const store = vi.hoisted(() => ({ current: {} as any, subscribers: new Set<() => void>(), command: null as any, dirty: null as any, open: null as any, recovery: null as any }))
 const print = vi.hoisted(() => ({ restore: vi.fn(), prepare: vi.fn() }))
-vi.mock('@renderer/editor/print', () => ({ preparePrint: print.prepare }))
+vi.mock('@renderer/editor/print', () => ({ lockPrintLayout: () => {}, preparePrint: print.prepare }))
 vi.mock('@renderer/state/doc', () => ({ documentTitle: () => 'Document1', useDoc: { getState: () => store.current, setState: (next: any) => { Object.assign(store.current, next); store.subscribers.forEach(fn => fn()) }, subscribe: (fn: () => void) => { store.subscribers.add(fn); return () => store.subscribers.delete(fn) } } }))
 import { useFileCommands, exportAs } from './useFileCommands'
 import { formatForPath } from '@core/io/paths'

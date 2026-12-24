@@ -46,7 +46,7 @@ describe('tables of contents', () => {
     const doc = await word(`<w:p><w:pPr>${styled('TOC1')}</w:pPr>${field('begin')}${instr('TOC \\o "1-3"')}${field('separate')}${t('1')}${tab}${t('Costs in 2026')}${tab}${field('begin')}${instr('PAGEREF _Toc1 \\h')}${field('separate')}${t('7')}${field('end')}${field('end')}</w:p><w:p><w:pPr>${styled('Heading1')}</w:pPr><w:bookmarkStart w:id="1" w:name="_Toc1"/>${t('Costs in 2026')}<w:bookmarkEnd w:id="1"/></w:p>`)
     let toc: Node | null = null, heading = ''
     doc.descendants(n => { if (n.type.name === 'toc') toc = n; if (n.attrs.styleId === 'Heading1') heading = n.attrs.id })
-    expect(toc!.attrs.entries).toEqual([{ text: '1 Costs in 2026', level: 1, page: 7, target: heading }])
+    expect(toc!.attrs.entries).toEqual([{ text: '1\tCosts in 2026', level: 1, page: 7, target: heading }])
   })
 })
 

@@ -11,7 +11,8 @@ import { documents, protections, templates } from './stores'
 
 const TYPES: Record<string, { name: string; ext: string }> = {
   docx: { name: 'Word Document', ext: 'docx' }, dotx: { name: 'Word Template', ext: 'dotx' }, rtf: { name: 'Rich Text Format', ext: 'rtf' }, odt: { name: 'OpenDocument Text', ext: 'odt' },
-  pdf: { name: 'PDF', ext: 'pdf' }, txt: { name: 'Plain Text', ext: 'txt' }, md: { name: 'Markdown', ext: 'md' }, html: { name: 'Web Page', ext: 'html' }, epub: { name: 'EPUB Book', ext: 'epub' }, png: { name: 'PNG Picture', ext: 'png' }
+  pdf: { name: 'PDF', ext: 'pdf' }, txt: { name: 'Plain Text', ext: 'txt' }, md: { name: 'Markdown', ext: 'md' }, html: { name: 'Web Page', ext: 'html' }, epub: { name: 'EPUB Book', ext: 'epub' }, png: { name: 'PNG Picture', ext: 'png' },
+  bib: { name: 'BibTeX', ext: 'bib' }, ris: { name: 'RIS', ext: 'ris' }
 }
 const SAVE: SaveFormat[] = ['docx', 'dotx', 'rtf', 'odt']
 const OPEN_FILTERS = [
