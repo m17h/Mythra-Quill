@@ -128,7 +128,7 @@ function rewrite(x: X, part: string, parts: Map<string, X>, rels: Rels, colors: 
   const out: X[] = []
   const add = (c: X): void => {
     if (WRAPPERS.has(c.name)) { for (const k of c.children) if (k.name !== c.name + 'Pr') add(k); return }
-    if ((x.name === 'tbl' || x.name === 'tr') && ['sdt', 'ins', 'del', 'moveFrom', 'moveTo'].includes(c.name)) { for (const k of (child(c, 'sdtContent') ?? c).children) add(k); return }
+    if ((x.name === 'tbl' || x.name === 'tr') && ['ins', 'del', 'moveFrom', 'moveTo'].includes(c.name)) { for (const k of (child(c, 'sdtContent') ?? c).children) add(k); return }
     // Section breaks inside a content control would be lost with it.
     if (x.name === 'body' && c.name === 'sdt' && all(c, 'sectPr').length) { for (const k of child(c, 'sdtContent')?.children ?? []) add(k); return }
     if (c.name === 'AlternateContent' && ['body', 'tc', 'hdr', 'ftr', 'sdtContent', 'txbxContent'].includes(x.name)) { for (const k of (child(c, 'Choice') ?? child(c, 'Fallback'))?.children ?? []) add(k); return }

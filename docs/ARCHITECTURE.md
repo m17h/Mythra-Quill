@@ -26,6 +26,8 @@ src/core/            Pure TypeScript. No DOM lib, no Node APIs. Runs in renderer
   model/             Schema, styles, numbering, units, document helpers, EditorState factory (LEAD)
   commands/          Document operations as ProseMirror commands (UI and Claude both call these)
   io/                docx / html / markdown / txt import & export
+  mailmerge/         Recipient lists, merge fields and rules, merging, envelopes and labels
+  protection/        Editing restrictions: password hash and the one plugin that blocks edits
   api/               Claude tool implementations (JSON in -> commands/transactions -> JSON out)
 src/shared/          Types shared by main/preload/renderer (appCommands.ts = menu command ids)
 src/main/            Electron main (window, menu, dialogs, fs, printing/PDF, Claude Agent SDK)
@@ -36,6 +38,7 @@ src/renderer/src/    React UI
   state/doc.ts       Zustand doc store: EditorState, view, file path, dirty, layout (LEAD contract)
   editor/            ProseMirror view, pagination/print layout, node views, rulers, header/footer editing
   claude/            Claude chat panel + renderer-side tool executor
+  mailings/          Mail merge session of the window, preview, merge output, hidden PDF/print page (Press)
   files/             Renderer side of open/save/export
   (everything else)  Ribbon, dialogs, panes, menus, status bar, keyboard, styles
 ```

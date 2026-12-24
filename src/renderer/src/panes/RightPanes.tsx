@@ -17,12 +17,13 @@ import { isEnabled, run } from '@renderer/commands/registry'
 import { readOnly, selectRange, wordRangeAt } from '@renderer/commands/actions/common'
 import { stylePreviewCss } from '@renderer/toolbar/galleries'
 import { Field } from '@renderer/dialogs/Modal'
+import { RestrictPane } from './RestrictPane'
 import { commentThreads, threadAt } from './commentThreads'
 import { stableDocAttrs, useCommandEnabled, useFormatting } from '@renderer/toolbar/commandState'
 import { EditorPane } from './EditorPane'
 import { ThesaurusPane } from './ThesaurusPane'
 
-const TITLES: Record<Exclude<RightPane, null>, string> = { comments: 'Comments', styles: 'Styles', reviewing: 'Revisions', spelling: 'Editor', thesaurus: 'Thesaurus' }
+const TITLES: Record<Exclude<RightPane, null>, string> = { comments: 'Comments', styles: 'Styles', reviewing: 'Revisions', spelling: 'Editor', thesaurus: 'Thesaurus', restrict: 'Restrict Editing' }
 
 export function RightPaneHost(): JSX.Element | null {
   const pane = useUi(s => s.rightPane)
@@ -41,6 +42,7 @@ export function RightPaneHost(): JSX.Element | null {
       {pane === 'reviewing' && <ReviewingPane />}
       {pane === 'spelling' && <EditorPane />}
       {pane === 'thesaurus' && <ThesaurusPane />}
+      {pane === 'restrict' && <RestrictPane />}
     </aside>
   </>
 }

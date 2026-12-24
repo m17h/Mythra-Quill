@@ -13,7 +13,7 @@ import { useUi } from '@renderer/state/ui'
 import { useEditorView } from '@renderer/editor/viewState'
 import { authorName } from '@renderer/state/settings'
 import { exec } from '@renderer/commands/focus'
-import { readOnly, selectRange } from '@renderer/commands/actions/common'
+import { commentsReadOnly, selectRange } from '@renderer/commands/actions/common'
 import { CommentBody, Composer } from './RightPanes'
 import { commentThreads, threadAt } from './commentThreads'
 
@@ -123,7 +123,7 @@ export function CommentBalloons(): JSX.Element | null {
 
   if (!show) return null
   const ys = stackBalloons(threads.filter(t => anchors.has(t.def.id)).map(t => ({ id: t.def.id, anchor: anchors.get(t.def.id)!, height: heights.get(t.def.id) ?? 64 })), active)
-  const ro = readOnly()
+  const ro = commentsReadOnly()
   const select = (id: string, from: number, to: number) => { useUi.getState().set({ activeComment: id }); useEditorView.getState().set({ activeCommentId: id }); selectRange(from, to, false) }
   return <aside className="comment-balloons" ref={col} aria-label="Comments">
     {threads.map(t => {

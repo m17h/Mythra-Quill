@@ -17,10 +17,13 @@ import { searchPlugin } from './search'
 import { proofingPlugin } from './proofing'
 import { interactionPlugin } from './interaction'
 import { pasteRtfPlugin } from './pasteRtf'
+import { protectionViewPlugin } from './protectionView'
+import { mergePreviewPlugin } from '@renderer/mailings/previewPlugin'
 
 export function editorPlugins(): Plugin[] {
   return [
     viewOptionsPlugin(),
+    protectionViewPlugin(),
     interactionPlugin(),
     autoCorrectPlugin(),
     pasteRtfPlugin(),
@@ -32,6 +35,7 @@ export function editorPlugins(): Plugin[] {
     formattingPlugin(),
     searchPlugin(),
     proofingPlugin(),
+    mergePreviewPlugin(),
     paginationPlugin()
   ]
 }

@@ -24,6 +24,7 @@ import { lookUp, menuSynonyms } from '@renderer/thesaurus/client'
 import { replaceWord, thesaurusWord, type WordTarget } from '@renderer/thesaurus/target'
 import { suggestionLabel } from '@renderer/panes/EditorPane'
 import { openThesaurus } from '@renderer/panes/ThesaurusPane'
+import { selectedControl } from '@renderer/commands/actions/protect'
 
 const sep: MenuItem = { separator: true }
 
@@ -82,6 +83,7 @@ export function editorMenuItems(state: EditorState, info: Pick<ContextMenuInfo, 
     if (obj.node.type.name === 'image') items.push({ label: 'Reset Picture', command: 'picture.reset' })
     items.push({ label: 'Insert Caption…', command: 'insert.caption' }, sep)
   }
+  if (state === docState() && selectedControl()) items.push({ label: 'Properties…', command: 'forms.properties' }, { label: 'Remove Content Control', command: 'forms.remove' }, sep)
   if (isInTable(state)) {
     items.push(
       { label: 'Insert', submenu: [{ label: 'Insert Columns to the Left', command: 'table.insertColLeft' }, { label: 'Insert Columns to the Right', command: 'table.insertColRight' }, { label: 'Insert Rows Above', command: 'table.insertRowAbove' }, { label: 'Insert Rows Below', command: 'table.insertRowBelow' }] },

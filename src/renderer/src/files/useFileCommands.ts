@@ -3,6 +3,7 @@ import { useEffect } from 'react'
 import { extensionOf, formatForPath, isForeignPath } from '@core/io/paths'
 import { documentTitle, useDoc } from '@renderer/state/doc'
 import { toast, useUi } from '@renderer/state/ui'
+import { commitControls } from '@renderer/editor/nodeviews/controlView'
 import type { AppCommand } from '../../../shared/appCommands'
 import type { PdfOptions, SaveFormat } from '../../../shared/files'
 import { askMessage, tell } from './ask'
@@ -56,6 +57,7 @@ export function useFileCommands(): void {
     }
     let followUp: SaveRequest | null = null
     const writeOnce = async ({ saveAs = false, format, auto = false, suggested }: SaveRequest, overwrite = false): Promise<boolean> => {
+      commitControls()
       const initial = useDoc.getState(), generation = initial.generation, same = () => !disposed && useDoc.getState().generation === generation
       let path = isNativePath(initial.filePath) && !saveAs ? initial.filePath : undefined
       if (!path) { if (auto) return false; path = await api.files.saveAsDialog(suggested ?? initial.filePath ?? initial.untitledName, format) ?? undefined }
@@ -128,6 +130,7 @@ export function useFileCommands(): void {
     const doPdf = async (options: PdfOptions) => { const path = await exportPdf(options); if (path && !options.open) toast('PDF saved.') }
     const doExport = async (format: ExportFormat): Promise<void> => {
       if (!isFormat(format)) throw new Error('Unsupported export type.')
+      commitControls()
       if (format === 'pdf') return doPdf({})
       const s = useDoc.getState(), info = fileInfo()
       const path = await api.files.export(format, await formatBytes(s.state.doc, format, documentTitle(s)), s.filePath ?? s.untitledName, info.protection)
@@ -182,6 +185,7 @@ export function useFileCommands(): void {
 
     const offCommand = api.app.onCommand(command)
     const offDirty = api.app.onDirtyQuery(q => {
+      if (q.action === 'query') commitControls()
       const answer = (saved?: boolean) => api.app.respondDirtyQuery(q.id, { dirty: useDoc.getState().dirty, ...(saved === undefined ? {} : { saved }) })
       // With AutoSave on, closing writes the last edits instead of asking about them.
       if (q.action === 'query') { if (autoReady()) void save({ auto: true }).catch(() => {}).then(() => answer()); else answer() }

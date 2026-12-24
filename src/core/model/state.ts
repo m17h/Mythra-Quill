@@ -12,6 +12,7 @@ import { history } from 'prosemirror-history'
 import type { Node as PMNode } from 'prosemirror-model'
 import { createDocument, newId } from './document'
 import { trackChangesPlugin } from '../commands/trackChanges'
+import { protectionPlugin } from '../protection/protect'
 
 export type ChangeOrigin = 'user' | 'claude' | 'import' | 'system'
 export const ORIGIN = 'quill:origin'
@@ -56,7 +57,7 @@ export function withBlockIds(doc: PMNode): PMNode {
 }
 
 /** Core plugins present in every state. Additional core plugins (e.g. track changes) are appended here. */
-export const corePluginFactories: (() => Plugin)[] = [() => history({ depth: 500, newGroupDelay: 600 }), blockIdPlugin, trackChangesPlugin]
+export const corePluginFactories: (() => Plugin)[] = [() => history({ depth: 500, newGroupDelay: 600 }), blockIdPlugin, trackChangesPlugin, protectionPlugin]
 
 export function createEditorState(doc: PMNode = createDocument(), extraPlugins: Plugin[] = []): EditorState {
   return EditorState.create({ doc: withBlockIds(doc), plugins: [...corePluginFactories.map(f => f()), ...extraPlugins] })

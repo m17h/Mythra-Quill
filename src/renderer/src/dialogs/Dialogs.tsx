@@ -61,6 +61,22 @@ const ExportPdfDialog = dialog(fileDialogs, m => m.ExportPdfDialog)
 const InspectDialog = dialog(fileDialogs, m => m.InspectDialog)
 const SaveTemplateDialog = dialog(fileDialogs, m => m.SaveTemplateDialog)
 const VersionHistoryDialog = dialog(() => import('./VersionHistoryDialog'), m => m.VersionHistoryDialog)
+const mailingsDialogs = () => import('./MailingsDialogs')
+const stationeryDialogs = () => import('./StationeryDialogs')
+const formDialogs = () => import('./FormDialogs')
+const RecipientsDialog = dialog(() => import('./RecipientsDialog'), m => m.RecipientsDialog)
+const MergeFieldDialog = dialog(mailingsDialogs, m => m.MergeFieldDialog)
+const AddressBlockDialog = dialog(mailingsDialogs, m => m.AddressBlockDialog)
+const GreetingLineDialog = dialog(mailingsDialogs, m => m.GreetingLineDialog)
+const MatchFieldsDialog = dialog(mailingsDialogs, m => m.MatchFieldsDialog)
+const MergeRuleDialog = dialog(mailingsDialogs, m => m.MergeRuleDialog)
+const FinishDialog = dialog(mailingsDialogs, m => m.FinishDialog)
+const MergeProgressDialog = dialog(mailingsDialogs, m => m.MergeProgressDialog)
+const EnvelopesDialog = dialog(stationeryDialogs, m => m.EnvelopesDialog)
+const LabelsDialog = dialog(stationeryDialogs, m => m.LabelsDialog)
+const ControlPropertiesDialog = dialog(formDialogs, m => m.ControlPropertiesDialog)
+const StartProtectionDialog = dialog(formDialogs, m => m.StartProtectionDialog)
+const StopProtectionDialog = dialog(formDialogs, m => m.StopProtectionDialog)
 
 function MessageDialog({ d }: { d: Extract<DialogState, { type: 'message' }> }): JSX.Element {
   const buttons = d.buttons ?? ['OK']
@@ -129,6 +145,19 @@ function DialogBody({ d }: { d: DialogState }): JSX.Element | null {
     case 'inspect': return <InspectDialog />
     case 'saveTemplate': return <SaveTemplateDialog />
     case 'versionHistory': return <VersionHistoryDialog />
+    case 'recipients': return <RecipientsDialog mode={d.mode} />
+    case 'mergeField': return <MergeFieldDialog />
+    case 'addressBlock': return <AddressBlockDialog />
+    case 'greetingLine': return <GreetingLineDialog />
+    case 'matchFields': return <MatchFieldsDialog />
+    case 'mergeRule': return <MergeRuleDialog rule={d.rule} />
+    case 'mergeFinish': return <FinishDialog to={d.to} />
+    case 'mergeProgress': return <MergeProgressDialog />
+    case 'envelopes': return <EnvelopesDialog merge={d.merge} />
+    case 'labels': return <LabelsDialog merge={d.merge} />
+    case 'controlProperties': return <ControlPropertiesDialog pos={d.pos} />
+    case 'startProtection': return <StartProtectionDialog mode={d.mode} />
+    case 'stopProtection': return <StopProtectionDialog />
     case 'message': return <MessageDialog d={d} />
     case 'prompt': return <PromptDialog d={d} />
     default: return null

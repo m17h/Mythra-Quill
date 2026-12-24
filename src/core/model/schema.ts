@@ -17,6 +17,7 @@
  */
 import { Schema, type DOMOutputSpec, type Mark, type Node as PMNode, type NodeSpec, type MarkSpec, type TagParseRule } from 'prosemirror-model'
 import { fontStack } from './styles'
+import { controlText } from './controls'
 
 // ----- attribute types (exported for commands, IO, tools) -----
 export interface Margins { top: number; right: number; bottom: number; left: number; header: number; footer: number; gutter: number }
@@ -101,6 +102,10 @@ export interface DocSettings {
   bibliography?: { style: string; sources: BibSource[] } | null
   theme?: DocTheme | null
   protection?: DocProtection | null
+  /** Word's Mark as Final (docProps/custom.xml _MarkAsFinal). */
+  markedFinal?: boolean
+  /** Word's Always Open Read-Only (w:writeProtection w:recommended). */
+  readOnlyRecommended?: boolean
   autoHyphenation?: boolean
 }
 export interface DocMetadata { title: string; subject: string; author: string; keywords: string; description: string; created: string; modified: string; lastModifiedBy: string; revision: number }
@@ -349,12 +354,11 @@ const nodes: Record<string, NodeSpec> = {
    */
   content_control: {
     inline: true, group: 'inline', atom: true, selectable: true,
-    attrs: { id: { default: null }, controlType: { default: 'text' }, title: { default: '' }, tag: { default: '' }, placeholder: { default: '' }, value: { default: '' }, checked: { default: false }, items: { default: [] }, dateFormat: { default: null }, multiLine: { default: false }, locked: { default: false } },
+    attrs: { id: { default: null }, controlType: { default: 'text' }, title: { default: '' }, tag: { default: '' }, placeholder: { default: '' }, value: { default: '' }, checked: { default: false }, items: { default: [] }, dateFormat: { default: null }, multiLine: { default: false }, locked: { default: false }, /** Contents cannot be edited (`locked` = the control cannot be deleted). */ contentLocked: { default: false } },
     parseDOM: [{ tag: 'span.q-control', getAttrs: el => { try { return JSON.parse((el as unknown as El).getAttribute('data-control') || '{}') } catch { return {} } } }],
     toDOM: node => {
       const a = node.attrs
-      const item = (a.items as { text: string; value: string }[]).find(i => i.value === a.value)
-      return ['span', { class: 'q-control', 'data-control': JSON.stringify(a) }, a.controlType === 'checkbox' ? (a.checked ? '\u2612' : '\u2610') : item?.text || a.value || a.placeholder || ' ']
+      return ['span', { class: 'q-control', 'data-control': JSON.stringify(a) }, controlText(a) || a.placeholder || ' ']
     }
   },
   equation: {

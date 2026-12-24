@@ -24,7 +24,7 @@ export interface NestedEditor {
   destroy(): void
 }
 
-export function createNestedEditor(mount: HTMLElement, blocks: BlockJSON[] | null | undefined, mainDoc: PMNode, opts: { defaultStyle?: string; onEscape?: () => void; onCommit?: () => void; onChange?: () => void; className?: string } = {}): NestedEditor {
+export function createNestedEditor(mount: HTMLElement, blocks: BlockJSON[] | null | undefined, mainDoc: PMNode, opts: { defaultStyle?: string; onEscape?: () => void; onCommit?: () => void; onChange?: () => void; className?: string; readOnly?: boolean } = {}): NestedEditor {
   const content = blocks && blocks.length ? blocksFromJSON(blocks) : [schema.nodes.paragraph.create({ styleId: opts.defaultStyle ?? 'Normal' })]
   const doc = schema.nodes.doc.create(mainDoc.attrs, [schema.nodes.section.create(null, content)])
   const initial = JSON.stringify(doc.firstChild!.content.toJSON())
@@ -42,6 +42,7 @@ export function createNestedEditor(mount: HTMLElement, blocks: BlockJSON[] | nul
     dispatchTransaction: tr => { view.updateState(view.state.apply(tr)); if (tr.docChanged) opts.onChange?.() },
     nodeViews: createNodeViews({ nested: true }),
     markViews,
+    editable: () => !opts.readOnly,
     attributes: { class: `q-editor q-nested ${opts.className ?? ''}`, spellcheck: 'true' }
   })
   view.dispatch(view.state.tr.setSelection(TextSelection.atEnd(view.state.doc)))

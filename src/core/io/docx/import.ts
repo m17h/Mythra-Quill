@@ -14,6 +14,9 @@ import { ommlToLatex } from './math'
 import { normalizeParts } from './normalize'
 import { fieldTypeOf, parseHyperlink } from '../fieldCodes'
 import { unicodeBullets, unicodeSymbols } from '../symbols'
+import { isFormField, readControl, readFormField, readPlaceholders, unwrapBlocks, unwrapped, withoutPlaceholderColor } from './controls'
+import { nestedSimple } from './fieldCode'
+import { readProtection } from './protection'
 import { readRevision, readPara, readRun, readStyles, readBorders, styleId, type Props } from './properties'
 const node = (name: string, attrs: Props = {}, content: PMNode[] = [], marks: readonly Mark[] = []) => schema.nodes[name].create(attrs, content, marks as Mark[])
 const para = () => node('paragraph')
@@ -111,6 +114,8 @@ export async function importDocx(bytes: Uint8Array): Promise<PMNode> {
   if (nums.length) attrs.numbering = nums
   const settings = all(parts.get(partFor('settings')), 'settings')[0]
   attrs.settings = { ...attrs.settings, trackChanges: on(child(settings, 'trackRevisions')), evenAndOddHeaders: on(child(settings, 'evenAndOddHeaders')), defaultTabStop: Number(val(settings, 'defaultTabStop') ?? 720) / 20 }
+  Object.assign(attrs.settings, readProtection(settings, parts.get('docProps/custom.xml')))
+  const placeholders = readPlaceholders(parts.get([...rels.values()].find(r => r.type.endsWith('/glossaryDocument'))?.target ?? 'word/glossary/document.xml'))
   const core = all(parts.get('docProps/core.xml'), 'coreProperties')[0]
   for (const [key, name] of Object.entries({ title: 'title', subject: 'subject', author: 'creator', keywords: 'keywords', description: 'description', created: 'created', modified: 'modified', lastModifiedBy: 'lastModifiedBy', revision: 'revision' })) { const value = txt(child(core, name)); if (value) (attrs.metadata as unknown as Props)[key] = key === 'revision' ? Number(value) || 1 : value }
   const background = all(parts.get(main), 'background')[0]?.attrs.color
@@ -133,7 +138,7 @@ export async function importDocx(bytes: Uint8Array): Promise<PMNode> {
   const oldLayout = Number(all(settings, 'compatSetting').find(c => c.attrs.name === 'compatibilityMode')?.attrs.val ?? 12) < 15
   const noteBusy = new Set<string>()
   const chunks = await readChunks(zip, parts, relationships)
-  type FieldState = { instruction: string; result: PMNode[]; separate: boolean; depth: number }
+  type FieldState = { instruction: string; result: PMNode[]; separate: boolean; depth: number; form?: X; /** Depth of a nested field whose cached result is being skipped. */ muted?: number }
   const unfinishedFields = new Map<string, FieldState>()
   const tocCache = new WeakMap<PMNode, Props[]>()
   function inlines(x: X, part: string, inherited: Mark[] = []): PMNode[] {
@@ -146,8 +151,10 @@ export async function importDocx(bytes: Uint8Array): Promise<PMNode> {
     const level = Number(/^TOC([1-9])$/.exec(readPara(child(x, 'pPr')).styleId ?? '')?.[1] ?? 1)
     if (field?.separate && field.result.length && x.name === 'p') field.result.push(node('bookmark', { name: '__toc_level_' + level }))
     const emit = (n: PMNode) => { if (field) { if (field.separate) { if (!field.result.length) field.result.push(node('bookmark', { name: '__toc_level_' + level })); field.result.push(n) } } else push(n) }
-    const finish = (instruction: string, all: PMNode[], marks: readonly Mark[]) => {
+    const finish = (instruction: string, all: PMNode[], marks: readonly Mark[], form?: X) => {
       const code = instruction.trim(), type = fieldTypeOf(code), result = type === 'TOC' ? all : all.filter(n => !tocLevel(n)), text = result.map(n => n.type.name === 'tab' ? '\t' : n.type.name === 'hard_break' ? '\n' : n.text ?? n.attrs.result ?? '').join('')
+      const control = isFormField(type) ? readFormField(type, form, text) : null
+      if (control) { emit(node('content_control', control as unknown as Props, [], result.find(n => n.isText)?.marks as Mark[] ?? marks)); return }
       if (type === 'HYPERLINK') { const target = parseHyperlink(code); for (const n of result) emit(target.href ? n.mark(schema.marks.link.create(target).addToSet(n.marks)) : n); return }
       // Pictures, notes, shapes: a field node holds text only, so keep what the field shows.
       if (!BLOCK_FIELDS.has(type) && result.some(n => !['text', 'tab', 'hard_break', 'bookmark', 'field'].includes(n.type.name))) { result.forEach(emit); return }
@@ -175,8 +182,11 @@ export async function importDocx(bytes: Uint8Array): Promise<PMNode> {
       const annotations = [...marks, ...[...activeComments].filter(id => !marks.some(m => m.type.name === 'comment' && m.attrs.id === id)).map(id => schema.marks.comment.create({ id }))]
       if (e.name === 'r') { const ms = [...annotations, ...marksFor(child(e, 'rPr'))]; for (const c of e.children) if (c.name !== 'rPr') walk(c, ms); return }
       if (e.name === 't' || e.name === 'delText') { const s = txt(e); if (s) emit(schema.text(s, annotations)); return }
-      if (e.name === 'instrText') { if (field && !field.separate) field.instruction += txt(e); else if (field?.depth) { const ref = /^\s*PAGEREF\s+(\S+)/i.exec(txt(e)); if (ref) field.result.push(node('bookmark', { name: '__toc_ref_' + ref[1] })) } return }
-      if (e.name === 'fldChar') { if (e.attrs.fldCharType === 'begin') { if (field) field.depth++; else field = { instruction: '', result: [], separate: false, depth: 0 } } else if (e.attrs.fldCharType === 'separate' && field && !field.depth) field.separate = true; else if (e.attrs.fldCharType === 'end' && field) { if (field.depth) field.depth--; else { const f = field; field = null; finish(f.instruction, f.result, annotations) } } return }
+      if (field && !field.separate && field.muted == null && e.name === 'fldSimple') { field.instruction += nestedSimple(e); return }
+      if (field && !field.separate && field.muted == null && (e.name === 'cr' || e.name === 'br' || e.name === 'tab')) { field.instruction += e.name === 'tab' ? '\t' : '\n'; return }
+      if (e.name === 'sdt') { const c = readControl(e, name => placeholders.get(name)); if (c) emit(node('content_control', c.attrs as unknown as Props, [], [...annotations, ...withoutPlaceholderColor(marksFor(c.rPr))])); else for (const k of child(e, 'sdtContent')?.children ?? []) walk(k, marks); return }
+      if (e.name === 'instrText') { if (field && !field.separate && field.muted == null) field.instruction += txt(e); else if (field?.depth) { const ref = /^\s*PAGEREF\s+(\S+)/i.exec(txt(e)); if (ref) field.result.push(node('bookmark', { name: '__toc_ref_' + ref[1] })) } return }
+      if (e.name === 'fldChar') { if (e.attrs.fldCharType === 'begin') { if (field) { field.depth++; if (!field.separate && field.muted == null) field.instruction += '{' } else field = { instruction: '', result: [], separate: false, depth: 0, form: child(e, 'ffData') } } else if (e.attrs.fldCharType === 'separate' && field) { if (!field.depth) field.separate = true; else if (!field.separate) field.muted ??= field.depth } else if (e.attrs.fldCharType === 'end' && field) { if (field.depth) { if (field.muted === field.depth) field.muted = undefined; field.depth--; if (!field.separate && field.muted == null) field.instruction += '}' } else { const f = field; field = null; finish(f.instruction, f.result, annotations, f.form) } } return }
       if (e.name === 'fldSimple') { finish(e.attrs.instr ?? '', inlines(e, part, annotations), annotations); return }
       if (e.name === 'hyperlink') { const href = (r.get(e.attrs.id)?.target ?? '') + (e.attrs.anchor ? '#' + e.attrs.anchor : ''); for (const c of e.children) walk(c, [...annotations, schema.marks.link.create({ href, title: e.attrs.tooltip ?? null })]); return }
       if (e.name === 'ins' || e.name === 'del') { for (const c of e.children) walk(c, [...annotations, schema.marks[e.name === 'ins' ? 'insertion' : 'deletion'].create({ id: e.attrs.id, author: e.attrs.author ?? '', date: e.attrs.date ?? '' })]); return }
@@ -223,9 +233,9 @@ export async function importDocx(bytes: Uint8Array): Promise<PMNode> {
     if (oldLayout && a.align === 'left' && !nested) a.indent -= a.cellMargins?.left ?? resolveTableStyle(attrs.styles, a.styleId).table.cellMargins?.left ?? 5.4
     const look = child(pr, 'tblLook'); if (look) { const bits = parseInt(look.attrs.val ?? '04A0', 16); a.look = {}; for (const [key, attr, bit, inverse] of [['firstRow', 'firstRow', 0x20, false], ['lastRow', 'lastRow', 0x40, false], ['firstCol', 'firstColumn', 0x80, false], ['lastCol', 'lastColumn', 0x100, false], ['bandedRows', 'noHBand', 0x200, true], ['bandedCols', 'noVBand', 0x400, true]] as const) { const enabled = look.attrs[attr] != null ? look.attrs[attr] === '1' : !!(bits & bit); a.look[key] = inverse ? !enabled : enabled } }
     const rows: { attrs: Props; cells: { attrs: Props; content: PMNode[] }[] }[] = [], active = new Map<number, { attrs: Props; content: PMNode[] }>()
-    for (const tr of kids(e, 'tr')) {
+    for (const tr of unwrapped(e, 'tr')) {
       const rp = child(tr, 'trPr'), h = child(rp, 'trHeight'), row = { attrs: { height: h ? Number(h.attrs.val) / 20 : null, heightRule: h?.attrs.hRule ?? 'auto', header: on(child(rp, 'tblHeader')), cantSplit: on(child(rp, 'cantSplit')), revision: child(rp, 'ins') || child(rp, 'del') ? { ...readRevision((child(rp, 'ins') ?? child(rp, 'del'))!), type: child(rp, 'del') ? 'delete' : 'insert' } : null }, cells: [] as { attrs: Props; content: PMNode[] }[] }; let col = 0
-      for (const tc of kids(tr, 'tc')) { const cp = child(tc, 'tcPr'), span = Math.max(1, Number(val(cp, 'gridSpan') ?? 1)), vm = child(cp, 'vMerge'), previous = active.get(col)
+      for (const tc of unwrapped(tr, 'tc')) { const cp = child(tc, 'tcPr'), span = Math.max(1, Number(val(cp, 'gridSpan') ?? 1)), vm = child(cp, 'vMerge'), previous = active.get(col)
         if (vm && vm.attrs.val !== 'restart' && previous) { previous.attrs.rowspan++; col += span; continue }
         const ca: Props = { colspan: span, rowspan: 1, colwidth: grid.length ? Array.from({ length: span }, (_, i) => grid[col + i] ?? 96) : null, background: child(cp, 'shd')?.attrs.fill && child(cp, 'shd')!.attrs.fill !== 'auto' ? '#' + child(cp, 'shd')!.attrs.fill : null, vAlign: val(cp, 'vAlign') ?? 'top', borders: readBorders(child(cp, 'tcBorders')) ?? null, textDirection: val(cp, 'textDirection') ?? null }
         if (child(cp, 'tcMar')) ca.padding = Object.fromEntries(child(cp, 'tcMar')!.children.map(c => [c.name, Number(c.attrs.w ?? 0) / 20]))
@@ -237,7 +247,7 @@ export async function importDocx(bytes: Uint8Array): Promise<PMNode> {
   }
   function blocks(e: X, part: string, inherited: Mark[] = []): PMNode[] {
     const out: PMNode[] = []
-    for (const c of e.children) {
+    for (const c of unwrapBlocks(e.children)) {
       if (c.name === 'p') { const a = readPara(child(c, 'pPr')), inline = inlines(c, part, inherited); let run: PMNode[] = []; const flush = () => { out.push(node('paragraph', a, run)); run = [] }
         if (!inline.length && a.borders?.bottom && Object.keys(a.borders).length === 1 && Object.keys(a).every(k => k === 'borders')) { out.push(node('horizontal_rule')); continue }
         const anchor = kids(c, 'bookmarkStart').find(b => b.attrs.name?.startsWith('_quill_'))
@@ -251,7 +261,6 @@ export async function importDocx(bytes: Uint8Array): Promise<PMNode> {
         }
         if (run.length || !inline.length && !unfinishedFields.has(part)) flush()
       } else if (c.name === 'tbl') out.push(table(c, part, inherited, e.name === 'tc'))
-      else if (c.name === 'sdt') { const content = child(c, 'sdtContent'); if (content) out.push(...blocks(content, part, inherited)) }
       else if (c.name === 'customXml') out.push(...blocks(c, part, inherited))
       else if (c.name === 'ins' || c.name === 'del') out.push(...blocks(c, part, [...inherited, schema.marks[c.name === 'ins' ? 'insertion' : 'deletion'].create({ id: c.attrs.id, author: c.attrs.author ?? '', date: c.attrs.date ?? '' })]))
       else if (c.name === 'altChunk') out.push(...chunks.get(part + ':' + c.attrs.id) ?? [])
@@ -271,7 +280,7 @@ export async function importDocx(bytes: Uint8Array): Promise<PMNode> {
     return a
   }
   const sections: PMNode[] = []; let pending: PMNode[] = []
-  for (const c of root.children) { if (c.name === 'sectPr') { sections.push(node('section', section(c), pending.length ? pending : [para()])); pending = []; continue }
+  for (const c of unwrapBlocks(root.children)) { if (c.name === 'sectPr') { sections.push(node('section', section(c), pending.length ? pending : [para()])); pending = []; continue }
     const sect = child(child(c, 'pPr'), 'sectPr')
     const carrier = sect && pending.length && pending.at(-1)?.type.name !== 'paragraph' && c.children.every(x => x.name === 'pPr') && child(c, 'pPr')?.children.every(x => x.name === 'sectPr')
     if (!carrier) pending.push(...blocks({ name: 'container', attrs: {}, text: '', children: [c] }, main))

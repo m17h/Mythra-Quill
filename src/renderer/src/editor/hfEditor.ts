@@ -70,7 +70,7 @@ export function startHeaderFooterSession(view: EditorView, target: HeaderFooterT
         if (cur && cur.type.name === 'section' && cur.attrs.id === owner.attrs.id) {
           const blocks: BlockJSON[] = nested.blocks()
           const set = { ...(cur.attrs[kindKey] ?? {}), [target.variant]: blocks }
-          view.dispatch(view.state.tr.setNodeMarkup(owner.pos, undefined, { ...cur.attrs, [kindKey]: set }).scrollIntoView())
+          view.dispatch(view.state.tr.setNodeAttribute(owner.pos, kindKey, set).scrollIntoView())
         }
       }
       setHeaderFooterPreview(null)

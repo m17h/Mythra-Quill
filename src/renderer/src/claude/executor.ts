@@ -4,6 +4,7 @@ import type { ToolRequest } from '@core/api/protocol'
 import { docAttrs, documentStats, findBlockById, paragraphText } from '@core/model/document'
 import { paragraphAt, selectedText } from '@core/commands/query'
 import { documentTitle, useDoc } from '../state/doc'
+import { mergeHost } from '../mailings/host'
 import { cancelApprovals, needsApproval, requestApproval, resolveApproval } from './approvals'
 
 let started = false
@@ -15,7 +16,7 @@ export function toolContext(): ToolContext {
     getState: () => useDoc.getState().state,
     dispatch: tr => useDoc.getState().dispatch(tr),
     replaceDocument: doc => { replacingFromTool = true; try { useDoc.getState().setDocument(doc, null) } finally { replacingFromTool = false } },
-    dirty: s.dirty, filePath: s.filePath, fileName: s.filePath ?? documentTitle(s), layout: s.layout ?? undefined
+    dirty: s.dirty, filePath: s.filePath, fileName: s.filePath ?? documentTitle(s), layout: s.layout ?? undefined, merge: mergeHost
   }
 }
 

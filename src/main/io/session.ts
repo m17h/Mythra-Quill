@@ -163,6 +163,11 @@ export function registerFileIpc(createWindow: () => BrowserWindow): void {
   })
 }
 
+/** For merge.ts: the trusted window behind an IPC event, its document, and a safe file replace. */
+export const senderWindow = (event: IpcMainInvokeEvent): BrowserWindow => owner(event)
+export const documentPathOf = (win: BrowserWindow): string | null => sessions.get(win.id)?.path ?? null
+export const replaceFile = atomicWrite
+
 const recoveryDir = () => join(app.getPath('userData'), 'recovery')
 export const isRecoveryFile = (path: string) => dirname(path) === recoveryDir()
 const recoveryPath = (id: number) => join(recoveryDir(), `${id}.docx`)

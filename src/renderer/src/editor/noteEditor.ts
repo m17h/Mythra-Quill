@@ -3,6 +3,7 @@ import type { EditorView } from 'prosemirror-view'
 import { openPopover } from './popover'
 import { createNestedEditor, type NestedEditor } from './nestedEditor'
 import { noteNumbers, noteLabel } from './layout/pure'
+import { textLocked } from '@core/protection'
 
 let active: { close(): void } | null = null
 
@@ -31,6 +32,6 @@ export function openNoteEditor(view: EditorView, pos: number, anchor: DOMRect): 
   const mount = document.createElement('div')
   mount.className = 'q-note-mount'
   pop.el.append(label, mount)
-  nested = createNestedEditor(mount, node.attrs.content, view.state.doc, { defaultStyle: kind === 'endnote' ? 'EndnoteText' : 'FootnoteText', onEscape: () => pop.close() })
+  nested = createNestedEditor(mount, node.attrs.content, view.state.doc, { defaultStyle: kind === 'endnote' ? 'EndnoteText' : 'FootnoteText', onEscape: () => pop.close(), readOnly: textLocked(view.state) })
   nested.view.focus()
 }

@@ -17,6 +17,7 @@ import { useDoc } from '@renderer/state/doc'
 import { useUi } from '@renderer/state/ui'
 import { useSettings } from '@renderer/state/settings'
 import { useEditorView } from '@renderer/editor/viewState'
+import { useMailings } from '@renderer/mailings/store'
 import { isChecked, isEnabled } from '@renderer/commands/registry'
 import { docState, editingState, formattingOf } from '@renderer/commands/focus'
 
@@ -30,6 +31,7 @@ export function useLive<T extends Snapshot>(read: () => T): T {
   useUi(read)
   useEditorView(read)
   useSettings(read)
+  useMailings(read)
   return read()
 }
 

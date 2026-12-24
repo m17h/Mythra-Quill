@@ -3,8 +3,8 @@
  */
 import { create } from 'zustand'
 
-export type RibbonTab = 'home' | 'insert' | 'design' | 'layout' | 'references' | 'review' | 'view' | 'tableDesign' | 'tableLayout' | 'pictureFormat'
-export type RightPane = 'comments' | 'styles' | 'reviewing' | 'spelling' | 'thesaurus' | null
+export type RibbonTab = 'home' | 'insert' | 'design' | 'layout' | 'references' | 'mailings' | 'review' | 'view' | 'tableDesign' | 'tableLayout' | 'pictureFormat'
+export type RightPane = 'comments' | 'styles' | 'reviewing' | 'spelling' | 'thesaurus' | 'restrict' | null
 export type BackstagePage = 'info' | 'new' | 'open' | 'save' | 'export' | 'print' | 'settings'
 
 export type DialogState =
@@ -51,6 +51,19 @@ export type DialogState =
   | { type: 'inspect' }
   | { type: 'saveTemplate' }
   | { type: 'versionHistory' }
+  | { type: 'recipients'; mode: 'new' | 'edit' }
+  | { type: 'mergeField' }
+  | { type: 'addressBlock' }
+  | { type: 'greetingLine' }
+  | { type: 'matchFields' }
+  | { type: 'mergeRule'; rule: 'if' | 'skip' }
+  | { type: 'mergeFinish'; to: 'document' | 'files' | 'printer' }
+  | { type: 'mergeProgress' }
+  | { type: 'envelopes'; merge?: boolean }
+  | { type: 'labels'; merge?: boolean }
+  | { type: 'controlProperties'; pos: number }
+  | { type: 'startProtection'; mode: 'readOnly' | 'comments' | 'forms' | 'trackedChanges' }
+  | { type: 'stopProtection' }
   | { type: 'message'; title: string; message: string; buttons?: string[]; onResult?: (button: string) => void }
   | { type: 'prompt'; title: string; label: string; value?: string; onOk: (value: string) => void }
 

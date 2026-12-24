@@ -8,6 +8,7 @@ import { AdaptiveGroup as RGroup } from '../AdaptiveRibbon'
 import { ShapesPopup, TableGridPicker } from '../galleries'
 import * as menus from '../menus'
 import { QuickPartsButton } from './WritingGroups'
+import { FormsGroup } from './FormsGroup'
 
 export function InsertTab(): JSX.Element {
   return <>
@@ -51,6 +52,7 @@ export function InsertTab(): JSX.Element {
         <RButton icon={TextCursorInput} label="Bookmark" command="insert.bookmark" showLabel />
       </RStack>
     </RGroup>
+    <FormsGroup />
     <RGroup label="Symbols" icon={Omega} compact>
       <RButton icon={Sigma} label="Equation" command="insert.equation" large />
       <RDropdown icon={Omega} label="Symbol" large items={menus.symbolMenu} />
