@@ -117,7 +117,7 @@ function Toggle(props: { label: string; hint: string; checked: boolean; onChange
 
 function WritingOptions(): JSX.Element {
   const miniToolbar = useSettings(s => s.miniToolbar), claudeHint = useSettings(s => s.claudeHint)
-  return <fieldset className="box bs-options"><legend>Writing</legend>
+  return <fieldset className="box bs-options"><legend>While you type</legend>
     <Toggle label="Show mini toolbar on selection" hint="Formatting and Claude appear above text you select with the mouse." checked={miniToolbar} onChange={v => useSettings.getState().update({ miniToolbar: v })} />
     <Toggle label="Suggest drafting with Claude on empty lines" hint="Shows a short reminder of the shortcut. Nothing is sent to Claude until you ask." checked={claudeHint} onChange={v => useSettings.getState().update({ claudeHint: v })} />
   </fieldset>

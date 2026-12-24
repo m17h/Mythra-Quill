@@ -178,7 +178,7 @@ export function checkAccessibility(doc: PMNode): AccessibilityIssue[] {
 /** Title paragraph, first heading, or a short first line. */
 export function suggestedTitle(doc: PMNode): string {
   let title = '', first = ''
-  doc.descendants(n => { if (title) return false; if (n.type.name !== 'paragraph') return true; const text = paragraphText(n).trim(); if (text && n.attrs.styleId === 'Title') title = text; if (text && !first) first = text; return false })
+  doc.descendants(n => { if (title) return false; if (n.type.name !== 'paragraph') return true; const text = paragraphText(n).trim().replace(/^\[.*\]$/, ''); if (text && n.attrs.styleId === 'Title') title = text; if (text && !first) first = text; return false })
   const text = title || documentOutline(doc).find(h => h.text)?.text || (first.length <= 80 ? first : '')
   return text.replace(/\s+/g, ' ').slice(0, 120)
 }

@@ -28,6 +28,7 @@ import { useEditorView } from '@renderer/editor/viewState'
 import { markupSupported } from '@renderer/commands/actions/review'
 import { splitViewAvailable } from '@renderer/util/editorBridge'
 import { fontStack } from '@core/model/styles'
+import { themeOf } from '@core/model/themes'
 import { ProtectGroup } from './ProtectGroup'
 import { MoreViewsGroup, WindowGroup } from './OutliningTab'
 
@@ -40,12 +41,13 @@ function StyleSetGallery(): JSX.Element {
     const sheet = docAttrs(s.state.doc).styles
     return sheet.styles.find(x => x.id === 'Normal')?.run?.fontFamily ?? sheet.defaults.run.fontFamily
   })
+  const theme = useDoc(s => themeOf(docAttrs(s.state.doc).settings))
   const enabled = useLive(() => STYLE_SET_KEYS.map(k => isEnabled('design.styleSet', k) ? '1' : '0').join(''))
   return <div className="rb-gallery" role="listbox" aria-label="Style Sets">
         <div className="rb-gallery-items">{Object.entries(STYLE_SETS).map(([k, s], i) => <button key={k} type="button" role="option" aria-selected={normalFont === s.body} className={`styleset-tile ${normalFont === s.body ? 'active' : ''}`} title={s.label}
           disabled={enabled[i] !== '1'} onMouseDown={e => e.preventDefault()} onClick={() => run('design.styleSet', k)}>
-          <span style={{ fontFamily: fontStack(s.heading), color: s.color, fontSize: 13 }}>Title</span>
-          <span style={{ fontFamily: fontStack(s.heading), color: s.color, fontSize: 9 }}>Heading 1</span>
+          <span style={{ fontFamily: fontStack(s.heading), color: s.color(theme), fontSize: 13 }}>Title</span>
+          <span style={{ fontFamily: fontStack(s.heading), color: s.color(theme), fontSize: 9 }}>Heading 1</span>
           <span className="styleset-lines" style={{ fontFamily: fontStack(s.body) }}>Body text lorem ipsum</span>
           <small>{s.label}</small>
         </button>)}</div>

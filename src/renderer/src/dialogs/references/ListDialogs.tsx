@@ -204,7 +204,7 @@ export function CaptionDialog(): JSX.Element {
   const number = useMemo(() => { let n = 1; const at = docState().selection.from; docState().doc.descendants((node, pos) => { if (pos < at && node.type.name === 'field' && node.attrs.fieldType === 'SEQ' && String(node.attrs.instruction).split(/\s+/)[1]?.toLowerCase() === sequenceName(label).toLowerCase()) n++; return true }); return n }, [label])
   const addLabel = () => { const l = naming?.trim(); if (l) { if (!labels.some(x => x.toLowerCase() === l.toLowerCase())) customLabels = [...customLabels, l]; setLabel(labels.find(x => x.toLowerCase() === l.toLowerCase()) ?? l) } setNaming(null) }
   return <Modal title="Caption" width={380} onOk={() => exec(core.insertCaption(label, text.trim(), position))}>
-    <Field label="Caption:"><div className="caption-input"><span>{label} {number}</span><input value={text} placeholder=": description" onChange={e => setText(e.target.value)} data-autofocus /></div></Field>
+    <Field label="Caption:"><div className="caption-input"><span>{label} {number}:</span><input value={text} placeholder="description" onChange={e => setText(e.target.value)} data-autofocus /></div></Field>
     <div className="grid2">
       <Field label="Label:"><select value={label} onChange={e => setLabel(e.target.value)}>{labels.map(l => <option key={l}>{l}</option>)}</select></Field>
       <Field label="Position:"><select value={position} onChange={e => setPosition(e.target.value as 'above' | 'below')}><option value="above">Above selected item</option><option value="below">Below selected item</option></select></Field>

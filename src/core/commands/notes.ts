@@ -4,7 +4,8 @@ import { schema, type BlockJSON } from '../model/schema'
 import { blocksFromJSON, newId } from '../model/document'
 import { insertInline } from './insert'
 export type NoteKind = 'footnote' | 'endnote'
-export const insertNote = (kind: NoteKind, text = ''): Command => insertInline(schema.nodes.footnote.create({ id: newId('note'), kind, content: [schema.nodes.paragraph.create(null, text ? schema.text(text) : undefined).toJSON()] }))
+/** The reference mark goes after the selected text or object, as in Word. */
+export const insertNote = (kind: NoteKind, text = ''): Command => insertInline(schema.nodes.footnote.create({ id: newId('note'), kind, content: [schema.nodes.paragraph.create(null, text ? schema.text(text) : undefined).toJSON()] }), true)
 export const setNoteContent = (pos: number, blocks: BlockJSON[]): Command => (state, dispatch) => {
   const node = state.doc.nodeAt(pos)
   if (node?.type.name !== 'footnote') return false

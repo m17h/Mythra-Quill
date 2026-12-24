@@ -98,11 +98,26 @@ export function paragraphFormatDescription(before: Record<string, unknown>, afte
 }
 
 /** One line for a revision as Word shows it in the Revisions pane. */
+const OBJECTS: Record<string, string> = { image: 'picture', shape: 'shape', chart: 'chart', equation: 'equation', footnote: 'footnote', field: 'field', bookmark: 'bookmark', content_control: 'form field', tab: 'tab', line_break: 'line break' }
+/** What a change without text of its own is about: "picture", "footnote", "2 shapes". */
+function objectsIn(doc: PMNode, c: Change): string {
+  if (c.text.trim()) return ''
+  const names = new Map<string, number>()
+  doc.nodesBetween(c.from, Math.min(c.to, doc.content.size), n => {
+    if (!n.isInline || n.isText) return !n.isInline
+    const source = (n.attrs.source as { kind?: string } | null)?.kind
+    const name = n.type.name === 'footnote' ? String(n.attrs.kind ?? 'footnote') : n.type.name === 'shape' && n.attrs.kind === 'textBox' ? 'text box' : source === 'diagram' || source === 'icon' ? source : OBJECTS[n.type.name] ?? 'object'
+    names.set(name, (names.get(name) ?? 0) + 1)
+    return false
+  })
+  return [...names].map(([k, n]) => n > 1 ? `${n} ${k}${/[sx]$/.test(k) ? 'es' : 's'}` : k).join(', ')
+}
+
 export function describeChange(doc: PMNode, c: Change, unit: Unit): string {
   if (c.story) return `${c.kind === 'insertion' ? 'Inserted' : c.kind === 'deletion' ? 'Deleted' : c.description} (${c.story})`
   switch (c.kind) {
-    case 'insertion': return 'Inserted'
-    case 'deletion': return 'Deleted'
+    case 'insertion': return `Inserted ${objectsIn(doc, c)}`.trim()
+    case 'deletion': return `Deleted ${objectsIn(doc, c)}`.trim()
     case 'paragraph_insert': return c.description || 'Inserted paragraph'
     case 'paragraph_delete': return c.description || 'Deleted paragraph'
     case 'row_insert': return 'Inserted row'

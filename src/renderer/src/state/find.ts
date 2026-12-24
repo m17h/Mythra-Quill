@@ -8,6 +8,7 @@ import * as core from '@core/commands'
 import { docState, exec } from '@renderer/commands/focus'
 import { selectRange } from '@renderer/commands/actions/common'
 import { clearSearchHighlights, setSearchHighlights } from '@renderer/util/editorBridge'
+import { reportBlocked, textLocked } from '@core/protection'
 import { toast } from './ui'
 import { useDoc } from './doc'
 import { useEditorView } from '@renderer/editor/viewState'
@@ -121,9 +122,11 @@ export function replaceCurrent(replacement: string, format: core.FindFormat | nu
 export function replaceAllMatches(replacement: string, format: core.FindFormat | null = null): number {
   if (!hasSearch()) return 0
   if (openStory) { closeStories(); openStory = null }
-  const count = refreshFind(), { matches, error, query } = useFind.getState()
+  const count = refreshFind(), { matches, error, query } = useFind.getState(), before = docState().doc
   if (count) exec(core.replaceMatches(matches, findSpec(), { text: replacement, format }), false)
   refreshFind()
+  // A protected document refuses the change (and says why).
+  if (count && textLocked(docState()) && docState().doc === before) { reportBlocked(docState()); return 0 }
   toast(count ? `All done. We made ${count} replacement${count === 1 ? '' : 's'}.` : error ?? (query ? `No results for "${query}".` : 'No results.'))
   return count
 }

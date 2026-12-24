@@ -19,6 +19,9 @@ export async function pickPicture(): Promise<void> {
 }
 
 /** Edit the header/footer of the section at the cursor (editor shows the editing session). */
+/** A comment or note belongs to the text: not while a header or footer is open, where it would land at the hidden cursor. */
+const inBody = () => !useEditorView.getState().headerFooter
+
 export function editHeaderFooter(kind: 'header' | 'footer'): void {
   const state = docState()
   const sec = core.sectionAt(state)
@@ -63,13 +66,17 @@ export function insertingCommands(): CommandDef[] {
     }, enabled: () => Boolean(core.formattingAt(docState()).link) },
     dialogCmd('insert.bookmark', 'Bookmark…', { type: 'bookmark' }, { enabled: () => !readOnly() && can(core.insertBookmark('x')) }),
     { id: 'insert.comment', label: 'New Comment', doc: true, shortcut: 'Mod+Alt+M', run: () => { useUi.getState().set({ rightPane: 'comments', composingComment: true }) },
-      enabled: () => !commentsReadOnly() && core.paragraphAt(docState()) !== null },
-    docCmd('insert.footnote', 'Insert Footnote', () => core.insertNote('footnote'), { shortcut: 'Mod+Alt+F' }),
-    docCmd('insert.endnote', 'Insert Endnote', () => core.insertNote('endnote'), { shortcut: 'Mod+Alt+D' }),
+      enabled: () => inBody() && !commentsReadOnly() && core.paragraphAt(docState()) !== null },
+    docCmd('insert.footnote', 'Insert Footnote', () => core.insertNote('footnote'), { shortcut: 'Mod+Alt+F', enabled: () => inBody() && !readOnly() && can(core.insertNote('footnote')) }),
+    docCmd('insert.endnote', 'Insert Endnote', () => core.insertNote('endnote'), { shortcut: 'Mod+Alt+D', enabled: () => inBody() && !readOnly() && can(core.insertNote('endnote')) }),
     uiCmd('insert.header', 'Edit Header', () => editHeaderFooter('header'), { enabled: () => !readOnly() }),
     uiCmd('insert.footer', 'Edit Footer', () => editHeaderFooter('footer'), { enabled: () => !readOnly() }),
     { id: 'insert.pageNumber', label: 'Page Number', doc: true, run: arg => {
-      if (arg === 'header' || arg === 'footer') { editHeaderFooter(arg); toast(`Editing the ${arg}: choose Page Number again to insert the number at the cursor.`); return }
+      if (arg === 'header' || arg === 'footer') {
+        useEditorView.getState().set({ headerFooter: null })
+        if (!exec(core.insertPageNumberIn(arg === 'header' ? 'headers' : 'footers'), false)) toast(`The ${arg} already shows the page number.`)
+        editHeaderFooter(arg); return
+      }
       exec(core.insertPageNumber(typeof arg === 'string' ? arg : undefined), true, 'text')
     }, enabled: () => !readOnly() && can(core.insertPageNumber()) },
     dialogCmd('insert.dateTime', 'Date & Time…', { type: 'dateTime' }, { enabled: () => !readOnly() && can(core.insertDateTime('M/d/yyyy', false)) }),

@@ -31,7 +31,7 @@ import { resolveHeaderFooter, noteLabel, sectionColumns } from './layout/pure'
 import { lineNumberLabels, type NumberLine } from './layout/lineNumbers'
 import { layoutParagraphTabs, layoutTabsTogether, type TabParagraph } from './layout/tabs'
 import { renderBlocks, layoutStaticTabs, type StaticContext } from './staticRender'
-import { buildWidget, finishStaticContent, noteBody, notesSeparatorEl, type WidgetNote, type WidgetPage, type WidgetSpec } from './widgets'
+import { buildPageRest, buildWidget, finishStaticContent, noteBody, notesSeparatorEl, type WidgetNote, type WidgetPage, type WidgetSpec } from './widgets'
 import { blockFormattingToken, effectiveOf, formattingKey } from './formatting'
 import { blockFacts, forEachBlock } from './blockFacts'
 import { BlockMeasurer, sectionBlocks, shownWidgets, takeFreshWidgets, topBlock, trackWidget, widgetsInside, type SectionBlock } from './blockMeasure'
@@ -783,6 +783,16 @@ class Paginator {
           }
         }
       }
+      // A continuous section covers the lower part of the page it starts on, with that page's border and watermark.
+      const shared = si > 0 ? segs.find(x => x.section === si) : undefined, covered = shared && plan.pages[shared.page]
+      if (shared && covered && covered.section !== si) {
+        const page = wp(covered)!, down = covered.topZone - shared.pageTop
+        if (page.borders || watermark?.text) {
+          const key = `rest${si}|${round(down)}|${pageKey(page, 'after')}|${JSON.stringify(watermark)}`
+          sigParts.push(key)
+          decos.push(() => Decoration.widget(secPos + 1, view => trackWidget(view, buildPageRest(page, watermark, down)), { side: -2, key: hash(key), ignoreSelection: true, marks: [] }))
+        }
+      }
       // Line numbers.
       const ln = a?.lineNumbers as LineNumbering | null
       const lines = numberLines.get(si)
@@ -943,7 +953,14 @@ class Paginator {
   /** Move anchored objects to their planned page position (absolute) or float them there (wrapping). */
   private placeObjects(s: number): void {
     if (viewOptions(this.view.state).mode !== 'print') {
-      for (const el of Array.from(this.view.dom.querySelectorAll<HTMLElement>('.q-object[data-positioned]'))) { el.style.position = ''; el.style.left = ''; el.style.top = ''; el.style.marginTop = ''; el.style.marginLeft = '' }
+      for (const el of Array.from(this.view.dom.querySelectorAll<HTMLElement>('.q-object[data-positioned]'))) {
+        el.style.position = ''; el.style.left = ''; el.style.top = ''; el.style.marginTop = ''; el.style.marginLeft = ''; el.style.clipPath = ''
+        if (!el.closest('.q-cover')) continue
+        // The shapes of a cover stay where they are on its page.
+        let at: ObjectPosition | null = null
+        try { at = this.view.state.doc.nodeAt(this.view.posAtDOM(el, 0))?.attrs.position ?? null } catch { /* being redrawn */ }
+        if (at) { el.style.left = `${(at.h?.offset ?? 0) * PX}px`; el.style.top = `${(at.v?.offset ?? 0) * PX}px` }
+      }
       return
     }
     let moved = false

@@ -5,6 +5,7 @@ import { schema, type BlockJSON, type HeaderFooterSet } from '../model/schema'
 import { docAttrs } from '../model/document'
 import { resolveParagraphStyle, type StyleSheet } from '../model/styles'
 import { effectiveRun } from '../io/formatting'
+import { COVER_BOOKMARK } from './covers'
 import { acceptAllChanges, listChanges, TRACK_RESOLUTION } from './trackChanges'
 
 export const INSPECT_ITEMS = ['comments', 'changes', 'properties', 'headersFooters', 'hidden', 'bookmarks'] as const
@@ -50,7 +51,7 @@ export function inspectDocument(doc: PMNode): InspectResult[] {
   const used = usedBookmarks(doc), names = new Set<string>()
   doc.descendants((n, _pos, parent) => {
     if (n.type.name === 'section') headers += setHasText(n.attrs.headers) + setHasText(n.attrs.footers)
-    if (n.type.name === 'bookmark' && !names.has(n.attrs.name)) { names.add(n.attrs.name); if (used.has(n.attrs.name)) kept++; else bookmarks++ }
+    if (n.type.name === 'bookmark' && n.attrs.name !== COVER_BOOKMARK && !names.has(n.attrs.name)) { names.add(n.attrs.name); if (used.has(n.attrs.name)) kept++; else bookmarks++ }
     if (n.isText && parent && isHidden(styles, parent.attrs.styleId, n.marks)) hidden += n.text!.length
     return true
   })
@@ -73,7 +74,7 @@ function cleanJSON(nodes: JSONNode[], styles: StyleSheet, items: Set<InspectItem
   for (const n of nodes) {
     if (items.has('changes') && (n.marks?.some(m => m.type === 'deletion') || n.attrs?.revision?.type === 'delete')) continue
     if (items.has('hidden') && n.type === 'text' && jsonHidden(styles, n, para)) continue
-    if (items.has('bookmarks') && n.type === 'bookmark' && !used.has(n.attrs?.name)) continue
+    if (items.has('bookmarks') && n.type === 'bookmark' && n.attrs?.name !== COVER_BOOKMARK && !used.has(n.attrs?.name)) continue
     const copy: JSONNode = { ...n }
     if (n.marks) copy.marks = n.marks.filter(m => !(items.has('changes') && REVISIONS.includes(m.type)) && !(items.has('comments') && m.type === 'comment')).map(m => items.has('properties') && m.attrs?.author ? { ...m, attrs: { ...m.attrs, author: 'Author' } } : m)
     if (items.has('changes') && n.attrs && (n.attrs.markRevision || n.attrs.propRevision || n.attrs.revision)) { copy.attrs = { ...n.attrs }; for (const k of ['markRevision', 'propRevision', 'revision']) if (copy.attrs[k]) copy.attrs[k] = null }
@@ -100,7 +101,7 @@ export const removeInspected = (chosen: readonly InspectItem[]): Command => (sta
     }
   }
   if (items.has('bookmarks')) {
-    const at: number[] = []; tr.doc.descendants((n, pos) => { if (n.type.name === 'bookmark' && !used.has(n.attrs.name)) at.push(pos); return true })
+    const at: number[] = []; tr.doc.descendants((n, pos) => { if (n.type.name === 'bookmark' && n.attrs.name !== COVER_BOOKMARK && !used.has(n.attrs.name)) at.push(pos); return true })
     for (const pos of at.reverse()) tr.delete(pos, pos + 1)
   }
   if (items.has('headersFooters')) {

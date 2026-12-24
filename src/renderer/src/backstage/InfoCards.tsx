@@ -17,7 +17,7 @@ export function InfoCards(): JSX.Element {
   const [versions, setVersions] = useState<VersionInfo[]>([])
   useEffect(() => { let live = true; if (path) window.api?.files?.versions?.(path).then(v => { if (live) setVersions(v) }, () => {}); else setVersions([]); return () => { live = false } }, [path])
   return <>
-    <section className={`bs-card ${locked ? 'bs-card-on' : ''}`}><h3>{locked ? <Lock size={15} /> : <LockOpen size={15} />}Protect Document</h3>
+    <section className={`bs-card ${locked ? 'bs-card-on' : ''}`}><h3>{locked ? <Lock size={15} /> : <LockOpen size={15} />}Password</h3>
       <p>{locked ? 'A password is required to open this document.' : 'Anyone can open this document.'}</p>
       <div className="row gap"><button type="button" className="btn" onClick={() => open('file.encrypt')}>{locked ? 'Change or Remove Password…' : 'Encrypt with Password…'}</button></div>
     </section>

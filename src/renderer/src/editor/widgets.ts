@@ -96,6 +96,19 @@ export function pageBordersEl(wp: WidgetPage): HTMLElement | null {
   return m
 }
 
+/** Border and watermark of a page from `down` px below its top edge, for a section that starts there and covers them. */
+export function buildPageRest(wp: WidgetPage, watermark: Watermark | null, down: number): HTMLElement {
+  const box = el('div', 'q-pbw q-page-rest'), g = wp.geom
+  box.contentEditable = 'false'; box.dataset.h = '0'
+  if (watermark?.text) {
+    const part = el('div', 'q-page-rest-mark', { width: px(g.width), height: px(g.height - down) }), mark = watermarkEl(watermark, g)
+    mark.style.top = px(g.height / 2 - down); part.appendChild(mark); box.appendChild(part)
+  }
+  const frame = pageBordersEl(wp)
+  if (frame) { frame.style.top = px(-down); frame.style.clipPath = `inset(${px(down)} 0 0 0)`; box.appendChild(frame) }
+  return box
+}
+
 /** The short rule above footnotes / endnotes (endnote variant has extra top padding). */
 export function notesSeparatorEl(endnotes = false): HTMLElement {
   const box = el('div', endnotes ? 'q-endnotes-sep' : '')

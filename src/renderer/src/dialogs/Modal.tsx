@@ -55,7 +55,7 @@ export function Modal(props: {
       style={{ width: props.width ?? 420, translate: `${offset.x}px ${offset.y}px` }}
       onKeyDown={e => {
         if (e.key === 'Escape') { e.preventDefault(); e.stopPropagation(); cancel() }
-        else if (e.key === 'Enter' && !(e.target instanceof HTMLTextAreaElement) && !(e.target instanceof HTMLButtonElement) && !(e.target instanceof HTMLSelectElement) && !(e.target as HTMLElement).closest('.no-enter')) { e.preventDefault(); ok() }
+        else if (e.key === 'Enter' && !(e.target instanceof HTMLTextAreaElement) && !(e.target instanceof HTMLButtonElement) && !(e.target as HTMLElement).closest('.no-enter')) { e.preventDefault(); ok() }
         else if (e.key === 'Tab') {
           // Focus trap
           const f = [...(ref.current?.querySelectorAll<HTMLElement>('button:not(:disabled), input:not(:disabled), select:not(:disabled), textarea:not(:disabled), [tabindex="0"]') ?? [])]

@@ -49,7 +49,7 @@ export function TextToTableDialog(): JSX.Element {
 // ---------------------------------------------------------------------------
 export function bookmarks(): string[] {
   const out: string[] = []
-  docState().doc.descendants(n => { if (n.type === schema.nodes.bookmark && n.attrs.name) out.push(n.attrs.name as string); return true })
+  docState().doc.descendants(n => { if (n.type === schema.nodes.bookmark && n.attrs.name && !String(n.attrs.name).startsWith('_')) out.push(n.attrs.name as string); return true })
   return [...new Set(out)].sort()
 }
 

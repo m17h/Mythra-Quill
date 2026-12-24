@@ -70,7 +70,7 @@ export function installRepeat(): () => void {
   const onComposed = (e: CompositionEvent): void => { if (inEditor(e) && e.data) typed(e.data) }
   const onDown = (e: KeyboardEvent): void => {
     if (e.key === 'Backspace' && typing && last?.kind === 'typing' && last.text && inEditor(e)) last = { kind: 'typing', text: last.text.slice(0, -1) }
-    else if (/^(Arrow|Home|End|Page|Delete|Escape)/.test(e.key)) endTyping()
+    else if (/^(Arrow|Home|End|Page|Delete|Escape|Tab)/.test(e.key)) endTyping()
   }
   window.addEventListener('keypress', onPress, true)
   window.addEventListener('compositionend', onComposed, true)

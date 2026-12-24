@@ -23,6 +23,7 @@ import { MenuHost, PopupHost } from '@renderer/menus/Menu'
 import { TitleBar } from '@renderer/titlebar/TitleBar'
 import { Ribbon } from '@renderer/toolbar/Ribbon'
 import { StatusBar } from '@renderer/statusbar/StatusBar'
+import { keepPageRoom } from '@renderer/panes/room'
 import { NavigationPane } from '@renderer/panes/NavigationPane'
 import { RightPaneHost } from '@renderer/panes/RightPanes'
 import { CommentBalloons } from '@renderer/panes/CommentBalloons'
@@ -160,6 +161,7 @@ export function App(): JSX.Element {
   useEffect(() => installProofing(), [])
   const reading = useReadAloud(s => s.open)
   useEffect(() => installInterface(), [])
+  useEffect(() => keepPageRoom(), [])
   useEffect(() => installAccessibilityChecker(), [])
   useEffect(() => { void receiveResultInfo().catch(() => {}) }, [])
   const painter = useUi(s => s.painter)
@@ -172,14 +174,13 @@ export function App(): JSX.Element {
     <ProtectionBar />
     <div className="main">
       {showNavigation && <NavigationPane />}
-      <div className="workspace"><ReadingBar /><div className="workspace-row"><Editor /><CommentBalloons /></div><PagesView /><PickUpNote /></div>
+      <div className="workspace"><ReadingBar /><div className="workspace-row"><Editor /><CommentBalloons /></div><PagesView /><PickUpNote />{reading && <ReadAloudBar />}</div>
       <RightPaneHost />
       {claudeMounted && <ClaudeDock open={showClaude} />}
     </div>
     <StatusBar />
     <MenuHost />
     <PopupHost />
-    {reading && <ReadAloudBar />}
     <QuickHost />
     <Dialogs />
     <BackstageHost />

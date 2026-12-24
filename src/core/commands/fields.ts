@@ -1,7 +1,8 @@
 import type { Command } from 'prosemirror-state'
 import type { Node as PMNode } from 'prosemirror-model'
 import { schema, type BlockJSON } from '../model/schema'
-import { docAttrs, paragraphText } from '../model/document'
+import { docAttrs, paragraphText, sections } from '../model/document'
+import type { HeaderFooterVariant } from './headerFooter'
 import { insertText } from './insert'
 import { computeListLabels, formatNumber } from '../model/numbering'
 import { assertObjectAttrs } from './objects'
@@ -148,6 +149,24 @@ export const insertField = (fieldType: string, opts: Record<string, unknown> = {
   return true
 }
 export const insertPageNumber = (_where?: string): Command => insertField('PAGE')
+/** Page Number > Top / Bottom of Page: a centered number in the header or footer shown at the cursor's section. Does nothing when it already has one. */
+export const insertPageNumberIn = (kind: 'headers' | 'footers'): Command => (state, dispatch) => {
+  const all = sections(state.doc), index = Math.max(0, all.findLastIndex(s => s.pos < state.selection.from + 1)), tr = state.tr, page = schema.nodes.field.create({ fieldType: 'PAGE', instruction: 'PAGE', result: '1' })
+  const variants: HeaderFooterVariant[] = docAttrs(state.doc).settings.evenAndOddHeaders ? ['default', 'even'] : ['default']
+  for (const variant of variants) {
+    // The section that owns the text (Link to Previous), or this one when there is none yet.
+    let owner = index; while (owner >= 0 && all[owner].attrs[kind][variant] === undefined) owner--
+    const target = all[owner < 0 ? index : owner], blocks = target?.attrs[kind][variant] ?? []
+    if (!target || /"fieldType":"PAGE"/.test(JSON.stringify(blocks))) continue
+    const last = blocks.at(-1), empty = last?.type === 'paragraph' && !(last.content as unknown[] | undefined)?.length
+    const line = schema.nodes.paragraph.create({ styleId: kind === 'headers' ? 'Header' : 'Footer', align: 'center' }, page).toJSON() as BlockJSON
+    const set = tr.doc.nodeAt(target.pos)!.attrs[kind] as Record<string, BlockJSON[]>
+    tr.setNodeAttribute(target.pos, kind, { ...set, [variant]: [...(empty ? blocks.slice(0, -1) : blocks), line] })
+  }
+  if (!tr.docChanged) return false
+  if (dispatch) dispatch(tr)
+  return true
+}
 export const insertDateTime = (format: string, asField: boolean): Command => asField ? insertField('DATE', { format }) : insertText(formatDate(new Date(), format))
 export const updateFields = (ctx: FieldContext = {}): Command => (state, dispatch) => {
   if (!dispatch) return true

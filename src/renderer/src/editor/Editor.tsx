@@ -14,7 +14,7 @@ import { sectionAt } from '@core/commands'
 import { useEditorView, registerPageSizeSource } from './viewState'
 import { createNodeViews, markViews } from './nodeviews'
 import { pushViewOptions } from './options'
-import { paginationKey, setLayoutPublisher } from './pagination'
+import { paginationKey, setLayoutPublisher, whenPaginated } from './pagination'
 import { skipReactSelectionTracking } from './reactFocus'
 import { registerSearchView } from './search'
 import { nativeSpelling } from './proofing'
@@ -174,7 +174,7 @@ export function Editor(): JSX.Element {
   }, [])
 
   // Keep the cursor in view across zoom / mode changes.
-  const prevZoom = useRef(zoom)
+  const prevZoom = useRef(zoom), prevMode = useRef(mode)
   useEffect(() => {
     const view = useDoc.getState().view
     if (!view || view.isDestroyed) return
@@ -182,7 +182,10 @@ export function Editor(): JSX.Element {
       prevZoom.current = zoom
       requestRelayout()
     }
-    requestAnimationFrame(() => { if (!view.isDestroyed && view.hasFocus()) view.dispatch(view.state.tr.scrollIntoView().setMeta('addToHistory', false)) })
+    const show = () => { if (!view.isDestroyed && view.hasFocus()) view.dispatch(view.state.tr.scrollIntoView().setMeta('addToHistory', false)) }
+    requestAnimationFrame(show)
+    // Pages move the text again once they are laid out.
+    if (prevMode.current !== mode) { prevMode.current = mode; if (mode === 'print') void whenPaginated().then(() => requestAnimationFrame(show)) }
   }, [zoom, mode])
 
   const effZoom = mode === 'read' ? zoom * READ_SCALE : zoom

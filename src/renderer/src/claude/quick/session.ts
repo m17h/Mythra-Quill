@@ -8,6 +8,7 @@ import type { Transaction } from 'prosemirror-state'
 import { closeHistory } from 'prosemirror-history'
 import { insertBelow, markdownBlocks, matchSurroundings, plainParagraphs, readPassage, replaceParagraphs, rewritePassage, wholeParagraphs } from '@core/commands'
 import { docAttrs, paragraphText } from '@core/model/document'
+import { reportBlocked, textLocked } from '@core/protection'
 import { ORIGIN } from '@core/model/state'
 import { readReply, type QuickAction, type QuickErrorKind, type QuickRequest, type QuickResultKind, type Tone } from '@core/quick'
 import { claudeHint, claudeTarget, setClaudeTarget } from '@renderer/editor/claudeTarget'
@@ -48,10 +49,11 @@ const blank = (): QuickCardState => ({ key: ++keys, phase: 'ask', scope: 'cursor
 const dispatchQuietly = (tr: Transaction): void => useDoc.getState().dispatch(tr)
 
 /** The document can be changed here: not in read mode or while a header or footer is open. */
-export function canWrite(): boolean { const v = useEditorView.getState(); return v.mode !== 'read' && !v.headerFooter }
+export function canWrite(): boolean { const v = useEditorView.getState(); return v.mode !== 'read' && !v.headerFooter && !textLocked(useDoc.getState().state) }
 
 /** Open the card for the selection, or for writing at the cursor. */
 export function openQuick(): boolean {
+  if (textLocked(useDoc.getState().state)) { reportBlocked(useDoc.getState().state); return false }
   if (!canWrite()) { toast(useEditorView.getState().mode === 'read' ? 'Leave Read Mode to write with Claude.' : 'Close the header or footer to write with Claude.'); return false }
   const { state } = useDoc.getState(), { from, to, empty } = state.selection
   const passage = empty ? null : readPassage(state.doc, from, to)

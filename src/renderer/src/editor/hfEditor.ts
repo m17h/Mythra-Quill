@@ -53,8 +53,9 @@ export function startHeaderFooterSession(view: EditorView, target: HeaderFooterT
       const cr = canvas.getBoundingClientRect()
       const probe = canvas.querySelector<HTMLElement>('.q-probe')
       const s = probe ? probe.getBoundingClientRect().width / 100 || 1 : 1
-      const br = box.getBoundingClientRect(), zr = zone.getBoundingClientRect()
-      overlay.style.left = `${(br.left - cr.left) / s}px`
+      const br = box.getBoundingClientRect(), zr = zone.getBoundingClientRect(), page = zone.closest('section')?.getBoundingClientRect() ?? zr
+      // From the page's edge: a new page-break widget is only moved to the page's edge after this runs.
+      overlay.style.left = `${(page.left - cr.left) / s + (parseFloat(box.style.left) || 0)}px`
       overlay.style.width = `${br.width / s}px`
       if (target.kind === 'header') { overlay.style.top = `${(br.top - cr.top) / s}px`; overlay.style.bottom = '' }
       else { overlay.style.top = `${(Math.min(br.top, zr.bottom - 40 * s) - cr.top) / s}px` }
@@ -91,7 +92,7 @@ export function startHeaderFooterSession(view: EditorView, target: HeaderFooterT
   const offLayout = onLayout(() => session.reposition())
   window.addEventListener('resize', session.reposition)
   session.reposition()
-  requestAnimationFrame(() => session.reposition())
+  requestAnimationFrame(() => { session.reposition(); if (!ended) overlay.scrollIntoView({ block: 'nearest' }) })
   nested.view.focus()
   return session
 }

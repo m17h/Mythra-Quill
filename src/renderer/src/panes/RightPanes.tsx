@@ -196,6 +196,7 @@ export function describeStyle(s: StyleDef): string {
 // ---------------------------------------------------------------------------
 // Reviewing (revisions)
 // ---------------------------------------------------------------------------
+const many = (n: number, word: string): string => `${n.toLocaleString()} ${word}${n === 1 ? '' : 's'}`
 export function ReviewingPane(): JSX.Element {
   const doc = useDoc(s => s.state.doc)
   const unit = useSettings(s => s.unit)
@@ -209,7 +210,7 @@ export function ReviewingPane(): JSX.Element {
   const [shown, setShown] = useState(300)
   return <div className="pane-body reviewing-pane">
     <CompareSummary left={changes.length} />
-    <div className="review-summary">{changes.length + threads.length} revisions · {sum.insertions} insertions · {sum.deletions} deletions · {sum.formatting} formatting{sum.other ? ` · ${sum.other} paragraph/row` : ''} · {threads.length} comments</div>
+    <div className="review-summary">{many(changes.length + threads.length, 'revision')} · {many(sum.insertions, 'insertion')} · {many(sum.deletions, 'deletion')} · {sum.formatting} formatting{sum.other ? ` · ${sum.other} paragraph/row` : ''} · {many(threads.length, 'comment')}</div>
     <div className="row gap pane-toolbar">
       <button type="button" className="btn" disabled={ro || !changes.length || !can(core.acceptAllChanges)} onClick={() => exec(core.acceptAllChanges)}>Accept All</button>
       <button type="button" className="btn" disabled={ro || !changes.length || !can(core.rejectAllChanges)} onClick={() => exec(core.rejectAllChanges)}>Reject All</button>

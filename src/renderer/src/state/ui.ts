@@ -35,7 +35,6 @@ export type DialogState =
   | { type: 'caption' }
   | { type: 'properties' }
   | { type: 'zoom' }
-  | { type: 'settings' }
   | { type: 'chart'; pos?: number }
   | { type: 'shape' }
   | { type: 'image' }

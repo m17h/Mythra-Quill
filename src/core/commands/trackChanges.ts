@@ -147,6 +147,14 @@ export function changeNear(state: EditorState, dir: 1 | -1): { from: number; to:
   return dir === 1 ? changes.find(c => empty ? c.to > to : c.from > from) ?? changes[0] ?? null : [...changes].reverse().find(c => empty ? c.from < from : c.to <= from) ?? changes.at(-1) ?? null
 }
 
+/** Typing goes on in the revision it touches, so a word is one change and not one per letter (Word merges these too). */
+const CONTINUES_FOR = 3_600_000
+function continued(doc: PMNode, kind: 'insertion' | 'deletion', who: string, before: number, after = before): { id: string; author: string; date: string } | null {
+  const of = (n: PMNode | null | undefined) => n?.marks.find(m => m.type.name === kind && m.attrs.author === who && Date.now() - Date.parse(m.attrs.date) < CONTINUES_FOR)
+  const mark = of(doc.resolve(before).nodeBefore) ?? of(doc.resolve(after).nodeAfter)
+  return mark ? { id: mark.attrs.id, author: mark.attrs.author, date: mark.attrs.date } : null
+}
+
 export function trackChangesPlugin(): Plugin {
   return new Plugin({
     key: corrected,
@@ -162,7 +170,7 @@ export function trackChangesPlugin(): Plugin {
       for (const input of trs) {
         const origin = input.getMeta(ORIGIN)
         const who = input.getMeta(TRACK_AUTHOR) as string | undefined ?? (origin === 'claude' ? 'Claude' : author)
-        const attrs = { id: newId('rev'), author: who, date: new Date().toISOString() }
+        const attrs = { id: newId('rev'), author: who, date: new Date().toISOString() }, typed = who === author && origin !== 'claude'
         for (const [stepIndex, step] of input.steps.entries()) {
           const bridge = bridgeToRebuild()
           const tracking = (docAttrs(rebuild.doc).settings.trackChanges || input.getMeta(TRACK_FORCE)) && origin !== 'import' && origin !== 'system' && !((input.getMeta(TRACK_SKIP_STEPS) ?? []) as number[]).includes(stepIndex)
@@ -181,7 +189,7 @@ export function trackChangesPlugin(): Plugin {
             }
           } else if (tracking && step instanceof ReplaceStep) {
             const from = bridge.map(step.from, 1), to = bridge.map(step.to, -1)
-            const own: { from: number; to: number }[] = []
+            const own: { from: number; to: number }[] = [], removed = typed && to > from && continued(rebuild.doc, 'deletion', who, from, to) || attrs
             if (to > from) rebuild.doc.nodesBetween(from, to, (node, pos) => {
               const row = node.type.name in BLOCK_NAMES
               const whole = from <= pos && to >= pos + node.nodeSize
@@ -196,14 +204,15 @@ export function trackChangesPlugin(): Plugin {
               const a = Math.max(pos, from), b = Math.min(pos + node.nodeSize, to)
               const insertion = node.marks.find(m => m.type.name === 'insertion')
               if (insertion?.attrs.author === who) own.push({ from: a, to: b })
-              else if (!node.marks.some(m => m.type.name === 'deletion')) rebuild.addMark(a, b, state.schema.marks.deletion.create(attrs))
+              else if (!node.marks.some(m => m.type.name === 'deletion')) rebuild.addMark(a, b, state.schema.marks.deletion.create(removed))
               return false
             })
             const beforeDelete = rebuild.mapping.maps.length
             for (const r of own.reverse()) rebuild.delete(r.from, r.to)
             const at = rebuild.mapping.slice(beforeDelete).map(from, -1)
             if (step.slice.size) {
-              const start = rebuild.mapping.maps.length
+              const start = rebuild.mapping.maps.length, plain = typed && !step.slice.openStart && !step.slice.openEnd && !!step.slice.content.firstChild?.isInline
+              const added = plain && continued(rebuild.doc, 'insertion', who, at) || (plain && to > from ? removed : attrs)
               rebuild.replaceRange(at, at, step.slice)
               if (step.from === step.to && rebuild.mapping.maps.length === start + 1) mirrors.set(start, original.maps.length)
               const intervals: { from: number; to: number }[] = []
@@ -213,7 +222,7 @@ export function trackChangesPlugin(): Plugin {
               for (const r of intervals) rebuild.doc.nodesBetween(r.from, r.to, (node, pos) => {
                 if (node.type.name in BLOCK_NAMES && pos >= r.from) { rebuild.setNodeAttribute(pos, 'revision', { ...attrs, type: 'insert' }); return false }
                 if (node.type.name === 'paragraph' && pos >= r.from) rebuild.setNodeAttribute(pos, 'markRevision', { ...attrs, type: 'insert' })
-                if (node.isInline) { rebuild.removeMark(Math.max(pos, r.from), Math.min(pos + node.nodeSize, r.to), state.schema.marks.deletion); rebuild.addMark(Math.max(pos, r.from), Math.min(pos + node.nodeSize, r.to), state.schema.marks.insertion.create(attrs)); return false }
+                if (node.isInline) { rebuild.removeMark(Math.max(pos, r.from), Math.min(pos + node.nodeSize, r.to), state.schema.marks.deletion); rebuild.addMark(Math.max(pos, r.from), Math.min(pos + node.nodeSize, r.to), state.schema.marks.insertion.create(added)); return false }
                 return true
               })
             }

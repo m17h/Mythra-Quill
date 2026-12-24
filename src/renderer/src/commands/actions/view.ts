@@ -49,7 +49,7 @@ export function viewCommands(): CommandDef[] {
     uiCmd('view.toggleRibbon', 'Collapse the Ribbon', () => useUi.getState().set({ ribbonCollapsed: !useUi.getState().ribbonCollapsed }), { shortcut: 'Mod+F1', checked: () => useUi.getState().ribbonCollapsed }),
     uiCmd('claude.newChat', 'New Claude Chat', () => claudeOpen('newChat')),
     uiCmd('claude.focus', 'Ask Claude', () => claudeOpen('focus')),
-    dialogCmd('app.settings', 'Settings…', { type: 'settings' }, { shortcut: 'Mod+,' }),
+    uiCmd('app.settings', 'Settings…', () => useUi.getState().set({ backstage: 'settings' }), { shortcut: 'Mod+,' }),
     uiCmd('app.backstage', 'File', arg => useUi.getState().set({ backstage: (typeof arg === 'string' ? arg : 'info') as 'info', menu: null, popup: null }))
   ]
 }

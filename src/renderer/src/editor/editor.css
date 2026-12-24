@@ -41,7 +41,7 @@ li.ProseMirror-selectednode { outline: none; }
 
 section.q-section { display: flow-root; position: relative; z-index: 0; box-sizing: border-box; margin: 0 auto; }
 .mode-print section.q-section { background: #fff; box-shadow: 0 0 0 0.5px rgba(0, 0, 0, 0.12), 0 1px 4px rgba(0, 0, 0, 0.22); }
-.mode-print section.q-section.q-sec-continuous { box-shadow: 0 0 0 0.5px rgba(0, 0, 0, 0.12), 0 4px 4px rgba(0, 0, 0, 0.22); }
+.mode-print section.q-section.q-sec-continuous { box-shadow: 0.5px 0 0 rgba(0, 0, 0, 0.12), -0.5px 0 0 rgba(0, 0, 0, 0.12), 0 4px 4px rgba(0, 0, 0, 0.22); }
 .mode-web .q-editor, .mode-read .q-editor { background: #fff; min-height: 100%; }
 .mode-web section.q-section { padding: 16px 48px; }
 .mode-web section.q-section + section.q-section { border-top: 1px dashed #c8c8c8; }
@@ -123,6 +123,8 @@ section.q-section { display: flow-root; position: relative; z-index: 0; box-sizi
 .q-editor .q-comment, .q-editor span[data-comment] { background: rgba(255, 213, 0, 0.32); border-bottom: 1px solid rgba(214, 160, 0, 0.6); }
 .q-editor .q-comment-active { background: rgba(255, 190, 0, 0.6); }
 .q-editor ins.q-ins, .q-editor .q-ins { text-decoration: underline; text-decoration-color: var(--rev-color, #c00000); color: var(--rev-color, #c00000); }
+.markup-all .q-editor :is(ins.q-ins, del.q-del) .q-object { outline: 1.5px solid var(--rev-color, #c00000); outline-offset: 1px; }
+.markup-all .q-editor del.q-del .q-object { outline-style: dashed; opacity: 0.55; }
 .q-editor del.q-del, .q-editor .q-del { text-decoration: line-through; text-decoration-color: var(--rev-color, #c00000); color: var(--rev-color, #c00000); }
 .q-search { background: rgba(255, 235, 59, 0.55); border-radius: 1px; }
 .q-search-active { background: rgba(255, 152, 0, 0.75); outline: 1px solid #e65100; }
@@ -179,7 +181,18 @@ section.q-section { display: flow-root; position: relative; z-index: 0; box-sizi
 .q-pbw.q-overlay { position: absolute; left: 0; top: 0; width: 0; height: 0; overflow: visible; z-index: 1; }
 .q-col-sep { position: absolute; width: 0; border-left: 0.75pt solid #000; }
 .q-line-num { position: absolute; width: 56px; display: flex; align-items: center; justify-content: flex-end; font: 10pt Aptos, Calibri, Carlito, "Segoe UI", sans-serif; color: #000; line-height: 1; user-select: none; }
-.mode-web .q-overlay, .mode-read .q-overlay { display: none; }
+.mode-web .q-overlay, .mode-read .q-overlay, .mode-web .q-page-rest, .mode-read .q-page-rest { display: none; }
+/* The part of a page's border or watermark that a continuous section covers, drawn again inside it. */
+.q-page-rest { position: absolute; left: 0; top: 0; width: 0; height: 0; overflow: visible; }
+.q-page-rest > .q-page-rest-mark { position: absolute; left: 0; top: 0; overflow: hidden; z-index: -1000; pointer-events: none; }
+/* Without pages, objects stay in their section: beside the text, or behind it. */
+.mode-web section.q-section, .mode-read section.q-section { overflow-x: clip; }
+:is(.mode-web, .mode-read) .q-object[data-positioned="absolute"].q-wrap-front { position: static !important; }
+/* A cover page keeps its page: its text is placed on its shapes. */
+:is(.mode-web, .mode-read) section.q-section.q-cover { overflow: clip; background: #fff; margin: 0 auto 24px; box-shadow: 0 0 0 0.5px rgba(0, 0, 0, 0.12); }
+html[data-outline] section.q-section.q-cover { width: auto !important; height: auto !important; padding: 16px 48px !important; margin: 0; box-shadow: none; zoom: 1 !important; }
+html[data-outline] section.q-cover .q-wrap-behind { display: none; }
+html[data-outline] section.q-cover :is(.q-p, .q-p span) { color: inherit !important; }
 .q-watermark { z-index: -1000; pointer-events: none; }
 .q-watermark > span { position: absolute; left: 50%; top: 0; white-space: nowrap; font-weight: 600; line-height: 1; }
 .q-repeat-header { left: 0; width: 100%; overflow: visible; }

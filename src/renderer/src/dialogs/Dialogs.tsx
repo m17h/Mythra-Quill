@@ -26,7 +26,6 @@ const NumberingDialog = dialog(formatDialogs, m => m.NumberingDialog)
 const BordersDialog = dialog(formatDialogs, m => m.BordersDialog)
 const PageSetupDialog = dialog(documentDialogs, m => m.PageSetupDialog)
 const PropertiesDialog = dialog(documentDialogs, m => m.PropertiesDialog)
-const SettingsDialog = dialog(documentDialogs, m => m.SettingsDialog)
 const WatermarkDialog = dialog(documentDialogs, m => m.WatermarkDialog)
 const WordCountDialog = dialog(documentDialogs, m => m.WordCountDialog)
 const ZoomDialog = dialog(documentDialogs, m => m.ZoomDialog)
@@ -142,7 +141,6 @@ function DialogBody({ d }: { d: DialogState }): JSX.Element | null {
     case 'caption': return <CaptionDialog />
     case 'properties': return <PropertiesDialog />
     case 'zoom': return <ZoomDialog />
-    case 'settings': return <SettingsDialog />
     case 'chart': return <ChartDialog pos={d.pos} />
     case 'shape': return <ShapeDialog />
     case 'toc': case 'tableOfFigures': case 'index': case 'markIndexEntry': case 'citation': case 'source': case 'manageSources': case 'formula': return <ReferenceDialog d={d} />

@@ -27,14 +27,14 @@ export function insertText(text: string): Command {
   }
 }
 
-/** Insert an inline node (image, tab, field, footnote, shape, chart, equation, bookmark) at the cursor. */
-export function insertInline(node: PMNode): Command {
+/** Insert an inline node (image, tab, field, footnote, shape, chart, equation, bookmark) at the cursor, or after the selection instead of in its place. */
+export function insertInline(node: PMNode, after = false): Command {
   return (state, dispatch) => {
-    const $from = state.selection.$from
-    if (!$from.parent.inlineContent) return false
+    const at = after && !state.selection.empty ? state.selection.$to : state.selection.$from
+    if (!at.parent.inlineContent) return false
     // A selected picture, shape or chart is kept: the new object goes after it.
-    const objects = ['image', 'shape', 'chart'], keep = state.selection instanceof NodeSelection && objects.includes(state.selection.node.type.name) && objects.includes(node.type.name)
-    if (dispatch) dispatch((keep ? state.tr.setSelection(TextSelection.create(state.doc, state.selection.to)) : state.tr).replaceSelectionWith(node, true).scrollIntoView())
+    const objects = ['image', 'shape', 'chart'], keep = after && !state.selection.empty || state.selection instanceof NodeSelection && objects.includes(state.selection.node.type.name) && objects.includes(node.type.name)
+    if (dispatch) dispatch((keep ? state.tr.setSelection(TextSelection.create(state.doc, after ? at.pos : state.selection.to)) : state.tr).replaceSelectionWith(node, true).scrollIntoView())
     return true
   }
 }
@@ -163,7 +163,7 @@ export function setAllSectionAttrs(patch: Record<string, unknown>): Command {
   return (state, dispatch) => {
     if (dispatch) {
       const tr = state.tr
-      state.doc.forEach((node, offset) => { if (node.type.name === 'section') tr.setNodeMarkup(offset, undefined, { ...node.attrs, ...patch }) })
+      state.doc.forEach((node, offset) => { if (node.type.name === 'section') for (const [k, v] of Object.entries(patch)) tr.setNodeAttribute(offset, k, v) })
       dispatch(tr)
     }
     return true

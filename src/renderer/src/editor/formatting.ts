@@ -13,6 +13,7 @@ import type { Mark, Node as PMNode } from 'prosemirror-model'
 import { TableMap } from 'prosemirror-tables'
 import { computeListLabels, ListNumberer, type ListLabel } from '@core/model/numbering'
 import { docAttrs } from '@core/model/document'
+import { COVER_BOOKMARK } from '@core/commands'
 import type { RunProps, StyleSheet } from '@core/model/styles'
 import type { BlockRevision, ParaPropRevision, SectionAttrs } from '@core/model/schema'
 import { applyRunOff, cellContext, cellCss, charStyleRun, effectiveParagraph, lineMetricsVersion, paragraphRender, runCss, runOffCss, spacing, type CellContext, type EffectiveFormatting } from './layout/props'
@@ -245,7 +246,18 @@ function sectionDecos(ctx: Ctx, node: PMNode, pos: number, index: number): void 
     const col0 = multi ? sectionColumns(a.columns, textW)[0].width : textW
     attrs.style = `width:${a.pageWidth * PX}px;padding-left:${left * PX}px;padding-right:${(m.right + textW - col0) * PX}px${ctx.pageColor ? `;background-color:${ctx.pageColor}` : ''}`
   }
+  else if (index === 0 && isCover(node)) {
+    // The text of a cover sits on its shapes, so it keeps its page in the views without pages (Read Mode fits it to the column).
+    const m = a.margins
+    attrs.class += ' q-cover'
+    attrs.style = `width:${a.pageWidth * PX}px;height:${a.pageHeight * PX}px;padding:${[m.top, m.right, m.bottom, m.left + (m.gutter || 0)].map(v => `${v * PX}px`).join(' ')}${ctx.mode === 'read' ? `;zoom:${Math.min(1, 648 / (a.pageWidth * PX)).toFixed(3)}` : ''}`
+  }
   ctx.decos.push(Decoration.node(pos, pos + node.nodeSize, attrs))
+}
+function isCover(section: PMNode): boolean {
+  let found = false
+  section.firstChild?.descendants(n => { if (n.type.name === 'bookmark' && n.attrs.name === COVER_BOOKMARK) found = true; return !found })
+  return found
 }
 
 /** Every decoration from scratch, without the block cache. */

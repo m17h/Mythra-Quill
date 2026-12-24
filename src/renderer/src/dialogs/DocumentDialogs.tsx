@@ -227,6 +227,3 @@ function UpdatesBox(): JSX.Element {
     <Field label={version ? `Mythra Quill ${version}` : 'Mythra Quill'}><button type="button" className="btn" disabled={checking} onClick={check}>{checking ? 'Checking…' : 'Check for Updates'}</button></Field>
   </fieldset>
 }
-export function SettingsDialog(): JSX.Element {
-  return <Modal title="Mythra Quill Options" width={440}><SettingsForm /></Modal>
-}

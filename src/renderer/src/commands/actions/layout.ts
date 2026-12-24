@@ -2,7 +2,9 @@
 import * as core from '@core/commands'
 import { docAttrs } from '@core/model/document'
 import { MARGIN_PRESETS, PAPER_SIZES, type PaperSize } from '@core/model/units'
-import type { Margins, SectionAttrs } from '@core/model/schema'
+import type { DocTheme, Margins, SectionAttrs } from '@core/model/schema'
+import { themeOf } from '@core/model/themes'
+import type { RunProps } from '@core/model/styles'
 import type { Command } from 'prosemirror-state'
 import type { CommandDef } from '../registry'
 import { can, docState, exec } from '../focus'
@@ -54,23 +56,24 @@ export function columnsCommand(count: number): Command {
 }
 
 /** Design > Document Formatting style sets: fonts/colours for Normal + headings + Title. */
-export const STYLE_SETS: Record<string, { label: string; body: string; heading: string; color: string; titleSize?: number }> = {
-  default: { label: 'Default (Aptos)', body: 'Aptos', heading: 'Aptos Display', color: '#0f4761' },
-  classic: { label: 'Classic', body: 'Times New Roman', heading: 'Times New Roman', color: '#000000' },
-  modern: { label: 'Modern', body: 'Segoe UI', heading: 'Segoe UI Semibold', color: '#185abd' },
-  elegant: { label: 'Elegant', body: 'Georgia', heading: 'Georgia', color: '#7b3f00' },
-  minimal: { label: 'Minimal', body: 'Arial', heading: 'Arial', color: '#404040' },
-  technical: { label: 'Technical', body: 'Calibri', heading: 'Cambria', color: '#1f3864' }
+const tone = (slot: 'dark1' | 'dark2' | 'accent1' | 'accent2', kind?: 'tint' | 'shade', byte = 255) => (t: DocTheme): string => kind ? core.applyVariant(t.colors[slot], { kind, byte, label: '' }) : t.colors[slot]
+export const STYLE_SETS: Record<string, { label: string; body: string; heading: string; /** Heading color, taken from the theme so that Themes and Colors keep working. */ color(t: DocTheme): string }> = {
+  default: { label: 'Default (Aptos)', body: 'Aptos', heading: 'Aptos Display', color: tone('accent1', 'shade', 0xbf) },
+  classic: { label: 'Classic', body: 'Times New Roman', heading: 'Times New Roman', color: tone('dark1') },
+  modern: { label: 'Modern', body: 'Segoe UI', heading: 'Segoe UI Semibold', color: tone('accent1') },
+  elegant: { label: 'Elegant', body: 'Georgia', heading: 'Georgia', color: tone('accent2', 'shade', 0x80) },
+  minimal: { label: 'Minimal', body: 'Arial', heading: 'Arial', color: tone('dark1', 'tint', 0xbf) },
+  technical: { label: 'Technical', body: 'Calibri', heading: 'Cambria', color: tone('dark2') }
 }
 export function styleSetCommand(key: string): Command {
   return (state, dispatch) => {
     const set = STYLE_SETS[key]
     if (!set) return false
     if (!dispatch) return can(core.updateStyle('Normal', {}))
-    let s = state
-    const step = (cmd: Command) => { cmd(s, tr => { dispatch(tr); s = useDoc.getState().state }) }
-    step(setStyleParts('Normal', { run: { fontFamily: set.body } }))
-    for (const id of ['Heading1', 'Heading2', 'Heading3', 'Heading4', 'Title']) step(setStyleParts(id, { run: { fontFamily: id === 'Heading1' || id === 'Heading2' || id === 'Title' ? set.heading : set.body, ...(id === 'Title' ? {} : { color: set.color }) } }))
+    // The set's fonts become the theme's fonts: a later theme change replaces them, as in Word.
+    const tr = core.applyThemeTr(state.tr, { fonts: { heading: set.heading, body: set.body } }), attrs = docAttrs(tr.doc), color = set.color(themeOf(attrs.settings))
+    const run = (id: string): RunProps | null => id === 'Normal' ? { fontFamily: set.body } : id === 'Title' ? { fontFamily: set.heading } : /^Heading[1-4]$/.test(id) ? { fontFamily: id < 'Heading3' ? set.heading : set.body, color } : null
+    dispatch(tr.setDocAttribute('styles', { ...attrs.styles, styles: attrs.styles.styles.map(s => { const r = run(s.id); return r ? { ...s, run: { ...s.run, ...r } } : s }) }))
     return true
   }
 }
