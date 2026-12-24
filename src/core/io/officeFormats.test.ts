@@ -42,6 +42,18 @@ describe.each(FORMATS)('$name', ({ trip }) => {
     expect(result.attrs.comments.map((c: { text: string; author: string }) => [c.author, c.text])).toEqual([['Ada Tester', 'First comment\nsecond line'], ['Bob', 'A reply']])
     expect(result.attrs.metadata).toMatchObject({ title: 'Rich “title” & more', author: 'Ada Tester' })
   })
+  it('keeps a different first page', async () => {
+    const line = (s: string) => [schema.nodes.paragraph.create({ styleId: 'Header' }, schema.text(s)).toJSON()], base = createDocument(), section = base.firstChild!
+    const doc = base.type.create(base.attrs, [section.type.create({ ...section.attrs, titlePage: true, headers: { default: line('Every page'), first: line('Title page') } }, section.content)])
+    const { titlePage, headers } = (await trip(doc)).firstChild!.attrs
+    expect(titlePage).toBe(true); expect(JSON.stringify(headers.first)).toContain('Title page'); expect(JSON.stringify(headers.default)).toContain('Every page')
+  })
+  it('keeps column breaks', async () => {
+    const base = createDocument(), section = base.firstChild!, br = schema.nodes.hard_break.create({ type: 'column' })
+    const doc = base.type.create(base.attrs, [section.type.create({ ...section.attrs, columns: { count: 2, space: 36, separator: false } }, [schema.nodes.paragraph.create(null, schema.text('Left')), schema.nodes.paragraph.create(null, [br, schema.text('Right')])])])
+    const result = await trip(doc), second = result.firstChild!.child(1)
+    expect(second.firstChild!.attrs.type).toBe('column'); expect(second.textContent).toBe('Right')
+  })
   it('opens an empty document', async () => { const d = await trip(createDocument()); d.check(); expect(d.textContent).toBe('') })
 })
 

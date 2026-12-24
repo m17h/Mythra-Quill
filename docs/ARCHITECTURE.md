@@ -92,6 +92,24 @@ src/renderer/src/    React UI
   `app:command` only. The chrome's command handler must route `edit.*` to the focused ProseMirror view
   (history undo/redo etc.) or to a focused text input (native execCommand) — never both.
 
+## Files: formats, passwords, versions
+
+- **Formats** (`core/io`, loaded on demand from `index.ts`): `docx/`, `rtf/`, `odt/`, `epub.ts` (export only), HTML,
+  Markdown, text. `docx/normalize.ts` rewrites unusual WordprocessingML into what the importer reads (style-based
+  lists, moves, groups, SmartArt). `symbols.ts` maps Symbol/Wingdings characters to Unicode. `pasteRtf.ts` pastes
+  Word's Rich Text, which has the pictures and lists its HTML lacks.
+- **Opening and saving** (`main/io/documents.ts`): `sniff.ts` tells what a file is by its contents. Writes are atomic,
+  and a save is refused (`changed`) when the file on disk isn't the one that was opened.
+- **Passwords** (`main/io/encryption.ts`): ECMA-376 Agile on save, Agile and Standard on open. The password never goes
+  back to the renderer, which only holds a token. Recovery copies and versions of a protected document are encrypted
+  with the same password. Never log one.
+- **Versions** (`main/io/versions.ts`): compressed copies in `userData/versions`, on save and every ten minutes, without
+  duplicates and with limits per document and overall.
+- **Templates** (`main/io/myTemplates.ts`): `.dotx` files in `userData/Templates`. Templates and macro files open as new
+  documents; macros are never run or kept, and the user is told.
+- **File associations**: `electron-builder.yml`; `.rtf`, `.odt`, `.dotx`, `.docm` and `.dotm` are only offered under
+  Open With (`mac.fileAssociations` with rank Alternate, `build/installer.nsh` on Windows).
+
 ## Ownership
 | Area | Owner |
 |---|---|

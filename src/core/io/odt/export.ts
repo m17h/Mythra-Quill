@@ -168,10 +168,13 @@ class OdtWriter {
       layouts += tag('style:page-layout', { 'style:name': 'PL' + number }, tag('style:page-layout-properties', { 'fo:page-width': pt(a.pageWidth), 'fo:page-height': pt(a.pageHeight), 'style:print-orientation': a.orientation, 'fo:margin-top': pt(top ? Math.min(m.header, m.top) : m.top), 'fo:margin-bottom': pt(bottom ? Math.min(m.footer, m.bottom) : m.bottom), 'fo:margin-left': pt(m.left + m.gutter), 'fo:margin-right': pt(m.right), 'style:num-format': NUM[a.pageNumberFormat] ?? '1', 'fo:background-color': this.attrs.settings.pageColor || undefined }, columns) + (top ? area('header', Math.max(0, m.top - m.header)) : '') + (bottom ? area('footer', Math.max(0, m.bottom - m.footer)) : ''))
       this.scope = 'styles'
       const part = (el: string, json: Props[] | undefined) => json ? tag(`style:${el}`, {}, this.blocks(blocksFromJSON(json)) || '<text:p/>') : ''
-      const set = (kind: 'header' | 'footer', s: HeaderFooterSet) => !has(s) ? '' : (part(kind, s.default) || tag(`style:${kind}`, {}, '<text:p/>')) + (this.attrs.settings.evenAndOddHeaders ? part(kind + '-left', s.even) : '') + (a.titlePage ? part(kind + '-first', s.first) || tag(`style:${kind}-first`, {}, '<text:p/>') : '')
+      const set = (kind: 'header' | 'footer', s: HeaderFooterSet) => !has(s) ? '' : (part(kind, s.default) || tag(`style:${kind}`, {}, '<text:p/>')) + (this.attrs.settings.evenAndOddHeaders ? part(kind + '-left', s.even) : '')
       masters += tag('style:master-page', { 'style:name': name, 'style:page-layout-name': 'PL' + number }, set('header', headers) + set('footer', footers))
+      // A different first page is a page style of its own that hands over to the other one. Word refuses style:header-first.
+      const title = !!a.titlePage && (top || bottom), opening = (kind: 'header' | 'footer', s: HeaderFooterSet) => !has(s) ? '' : part(kind, s.first) || tag(`style:${kind}`, {}, '<text:p/>')
+      if (title) masters += tag('style:master-page', { 'style:name': name + 'F', 'style:page-layout-name': 'PL' + number, 'style:next-style-name': name }, opening('header', headers) + opening('footer', footers))
       this.scope = 'content'
-      const start: Props = { 'style:master-page-name': name }, first = list[0]
+      const start: Props = { 'style:master-page-name': title ? name + 'F' : name }, first = list[0]
       if (first?.type.name !== 'paragraph' && first?.type.name !== 'table') list.unshift(schema.nodes.paragraph.create({ spaceBefore: 0, spaceAfter: 0, lineSpacing: 1, lineRule: 'exact' }))
       body += this.blocks(list, undefined, { ...start, number: a.pageNumberStart })
     })
@@ -218,7 +221,11 @@ class OdtWriter {
     }
     return ''
   }
-  private paragraph(p: PMNode, cell?: CellFormat, start?: Props): string {
+  private paragraph(p: PMNode, cell?: CellFormat, start?: Props, newColumn = false): string {
+    // A column break belongs to a paragraph's style here, so the text after one is a paragraph of its own.
+    const pieces: PMNode[][] = [[]]
+    p.forEach(c => { if (c.type.name === 'hard_break' && c.attrs.type === 'column') pieces.push([]); else pieces.at(-1)!.push(c) })
+    if (pieces.length > 1) return pieces.map((nodes, i) => i || nodes.length ? this.paragraph(p.type.create(i > 1 ? { ...p.attrs, id: null } : p.attrs, nodes), cell, i ? undefined : start, i > 0) : '').join('')
     const a = p.attrs, { styles } = this.attrs, listed = a.numId && this.attrs.numbering.some(n => n.id === a.numId), { para, run } = effectivePara(styles, a, this.attrs.numbering, cell), plain = effectivePara(styles, { styleId: a.styleId }, [])
     const direct: Props = Object.fromEntries(Object.entries(a).filter(([k, v]) => v !== null && !['id', 'styleId', 'numId', 'numLevel', 'markRevision', 'propRevision', 'outlineLevel'].includes(k)))
     if (listed) { direct.indentLeft = para.indentLeft; direct.indentFirstLine = para.indentFirstLine }
@@ -226,7 +233,7 @@ class OdtWriter {
     if ((direct.lineSpacing === undefined) !== (direct.lineRule === undefined)) { direct.lineSpacing = para.lineSpacing; direct.lineRule = para.lineRule }
     const own: RunProps = Object.fromEntries(Object.entries(run).filter(([k, v]) => v !== undefined && v !== (plain.run as Props)[k])), { number, ...master } = start ?? {}
     // A page style is applied by a break, so the first paragraph must ask for one.
-    const body = paraXml(direct, { ...(number != null ? { 'style:page-number': number } : start ? { 'style:page-number': 'auto' } : {}) }) + this.run(own), named = encode(styles.styles.some(s => s.id === a.styleId) ? a.styleId : 'Normal')
+    const body = paraXml(direct, { ...(number != null ? { 'style:page-number': number } : start ? { 'style:page-number': 'auto' } : {}), ...(newColumn ? { 'fo:break-before': 'column' } : {}) }) + this.run(own), named = encode(styles.styles.some(s => s.id === a.styleId) ? a.styleId : 'Normal')
     const style = body || start ? this.auto('paragraph', 'P', { 'style:parent-style-name': named, ...master }, body) : named
     const anchor = a.id && this.anchors.has(a.id) ? tag('text:bookmark', { 'text:name': a.id }) : '', level = para.outlineLevel != null && para.outlineLevel < 9 ? para.outlineLevel + 1 : 0
     return tag(level ? 'text:h' : 'text:p', { 'text:style-name': style, 'text:outline-level': level || undefined }, anchor + this.inline(p, run))
@@ -311,7 +318,7 @@ class OdtWriter {
     const a = n.attrs
     if (n.isText) return textXml(n.text!, state)
     if (n.type.name === 'bookmark') return tag(a.kind === 'point' ? 'text:bookmark' : `text:bookmark-${a.kind}`, { 'text:name': a.name })
-    if (n.type.name === 'hard_break') { state.blank = true; return a.type === 'column' ? '<text:line-break/>' : '<text:line-break/>' }
+    if (n.type.name === 'hard_break') { state.blank = true; return '<text:line-break/>' }
     state.blank = false
     switch (n.type.name) {
       case 'tab': return '<text:tab/>'
