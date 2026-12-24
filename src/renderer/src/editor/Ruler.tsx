@@ -4,6 +4,7 @@
  * markers (drag -> setParagraphAttrs, one undo step), tab stops (click to add a left tab, drag to move,
  * drag off the ruler to remove). Vertical: top/bottom margins of the page containing the cursor.
  */
+import { rulerMarks } from './rulerMarks'
 import { useEffect, useReducer, useRef, useState, type JSX, type PointerEvent as RPointerEvent } from 'react'
 import type { Command } from 'prosemirror-state'
 import { useDoc } from '@renderer/state/doc'
@@ -158,16 +159,7 @@ export function HorizontalRuler({ scroller }: { scroller: HTMLElement | null }):
   const pageW = geo ? geo.attrs.pageWidth : 612
   const mL = val('marginL', m ? m.left + (m.gutter || 0) : 72), mR = val('marginR', m?.right ?? 72)
   const ticks: JSX.Element[] = []
-  if (geo) {
-    const unit = 72 / 8
-    for (let i = 0, t = 0; t <= pageW; i++, t += unit) {
-      const rel = t - mL
-      const major = Math.abs(rel % 72) < 0.01 || Math.abs(Math.abs(rel % 72) - 72) < 0.01
-      const half = !major && Math.abs(Math.abs(rel % 36)) < 0.01
-      if (major) ticks.push(<span key={i} className="q-ruler-num" style={{ left: x(t) }}>{rel === 0 ? '' : Math.round(Math.abs(rel) / 72)}</span>)
-      else ticks.push(<span key={i} className={`q-ruler-tick${half ? ' half' : ''}`} style={{ left: x(t) }} />)
-    }
-  }
+  if (geo) for (const t of rulerMarks(mL, pageW, 72)) ticks.push(t.kind === 'number' ? <span key={t.index} className="q-ruler-num" style={{ left: x(t.at) }}>{t.index === 0 ? '' : Math.abs(t.index) / 8}</span> : <span key={t.index} className={`q-ruler-tick${t.kind === 'half' ? ' half' : ''}`} style={{ left: x(t.at) }} />)
   const textLeft = textLeftPt
   const guide = drag && geo ? (() => {
     const v = drag.current
@@ -210,12 +202,7 @@ export function VerticalRuler({ scroller }: { scroller: HTMLElement | null }): J
       const scale = zr.height / (page.topZone || 1)
       const top = zr.top - box.current.getBoundingClientRect().top
       const h = geo.height * scale
-      const ticks: JSX.Element[] = []
-      for (let t = 0, i = 0; t <= geo.height; t += 12, i++) {
-        const rel = t - page.topZone
-        const major = Math.abs(rel % 96) < 0.5
-        ticks.push(major ? <span key={i} className="q-ruler-num" style={{ top: top + t * scale }}>{rel === 0 ? '' : Math.round(Math.abs(rel) / 96)}</span> : <span key={i} className={`q-ruler-tick${Math.abs(rel % 48) < 0.5 ? ' half' : ''}`} style={{ top: top + t * scale }} />)
-      }
+      const ticks = rulerMarks(page.topZone, geo.height, 96).map(t => t.kind === 'number' ? <span key={t.index} className="q-ruler-num" style={{ top: top + t.at * scale }}>{t.index === 0 ? '' : Math.abs(t.index) / 8}</span> : <span key={t.index} className={`q-ruler-tick${t.kind === 'half' ? ' half' : ''}`} style={{ top: top + t.at * scale }} />)
       content = <>
         <div className="q-ruler-track" style={{ top, height: h }}>
           <div className="q-ruler-margin" style={{ top: 0, height: page.topZone * scale }} />
