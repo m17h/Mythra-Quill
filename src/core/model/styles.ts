@@ -201,7 +201,10 @@ export function fontStack(name: string | undefined): string {
     'Aptos': `Calibri, Carlito, ${sans}`, 'Aptos Display': `"Calibri Light", Calibri, Carlito, ${sans}`,
     'Calibri': `Carlito, ${sans}`, 'Calibri Light': `Calibri, Carlito, ${sans}`, 'Cambria': `Caladea, Georgia, "Times New Roman", serif`,
     'Times New Roman': `Times, "Liberation Serif", serif`, 'Georgia': 'serif', 'Arial': `Helvetica, "Liberation Sans", sans-serif`,
-    'Courier New': `Courier, "Liberation Mono", monospace`, 'Consolas': `Menlo, Monaco, "Courier New", monospace`
+    'Courier New': `Courier, "Liberation Mono", monospace`, 'Consolas': `Menlo, Monaco, "Courier New", monospace`,
+    'Palatino Linotype': 'Palatino, "Book Antiqua", Georgia, serif', 'Book Antiqua': '"Palatino Linotype", Palatino, Georgia, serif', 'Garamond': '"EB Garamond", "Apple Garamond", Baskerville, Georgia, serif',
+    'Century Gothic': '"URW Gothic", Futura, "Trebuchet MS", Verdana, sans-serif', 'Gill Sans MT': `"Gill Sans", Calibri, ${sans}`, 'Trebuchet MS': '"Lucida Grande", Verdana, sans-serif', 'Verdana': 'Geneva, Tahoma, sans-serif',
+    'Segoe UI': '-apple-system, "Helvetica Neue", Arial, sans-serif', 'Segoe UI Semibold': '"Segoe UI", -apple-system, "Helvetica Neue", Arial, sans-serif', 'Arial Black': 'Arial, sans-serif', 'Impact': '"Arial Narrow", sans-serif'
   }
   return `${quoted}, ${fallbacks[n] ?? sans}`
 }

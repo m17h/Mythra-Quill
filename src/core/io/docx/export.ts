@@ -5,6 +5,12 @@ import { blocksFromJSON, docAttrs } from '../../model/document'
 import { tag, esc, w, xml, wrap, orderedXml } from './xml'
 import { drawing, shapeXml, SHAPE_URI } from './drawing'
 import { chartXml, chartWorkbook } from './charts'
+import { blipEffects, effectList, pictureGeometry, textEffectXml } from './effects'
+import { EMPTY_PNG, rasterize, rasterKey } from './raster'
+import { pageBordersXml } from './pageBorders'
+import { THEME_TYPE, themeXml, withThemeRefs } from './theme'
+import { themeOf } from '../../model/themes'
+import type { ObjectEffects } from '../../model/schema'
 import { latexToOmml } from './math'
 import { revisionAttrs, writePara, writeRun, writeBorders, rgb, type Props } from './properties'
 const REL = 'http://schemas.openxmlformats.org/officeDocument/2006/relationships/'
@@ -14,6 +20,7 @@ export async function exportDocx(doc: PMNode): Promise<Uint8Array> {
   doc.check()
   const zip = new JSZip(), attrs = docAttrs(doc), types = new Map<string, string>(), relationships = new Map<string, Relationship[]>(), nums = new Map(attrs.numbering.map((n, i) => [n.id, i + 1]))
   const comments = new Map(attrs.comments.map((c, i) => [c.id, i])), noteLists: Record<string, { id: number; content: PMNode[] }[]> = { footnote: [], endnote: [] }
+  const theme = themeOf(attrs.settings), rasters = await rasterize(doc), mediaFiles = new Map<string, { file: string; mime: string }>()
   let imageId = 0, bookmarkId = 0, shapeId = 0, headerId = 0, chartId = 0, drawingId = 0
   const pending: Promise<void>[] = [], bookmarkRanges = new Map<string, number>()
   const commentTotals = new Map<string, Map<string, number>>(), commentSeen = new Map<string, Map<string, number>>()
@@ -24,7 +31,7 @@ export async function exportDocx(doc: PMNode): Promise<Uint8Array> {
   }
   countComments(doc, 'word/document.xml')
   const anchorName = (id: string) => String(id).startsWith('_quill_') ? String(id) : '_quill_' + String(id).replace(/[^a-zA-Z0-9_]/g, '_').slice(0, 32)
-  const addPart = (path: string, body: string, type: string) => { zip.file(path, orderedXml(body)); types.set('/' + path, type) }
+  const addPart = (path: string, body: string, type: string) => { zip.file(path, path.startsWith('word/') && !path.includes('/charts/') ? withThemeRefs(orderedXml(body), theme) : orderedXml(body)); types.set('/' + path, type) }
   const rel = (part: string, kind: string, target: string, external = false) => { const list = relationships.get(part) ?? []; const found = list.find(r => r.type === kind && r.target === target && r.external === external); if (found) return found.id; const id = 'rId' + (list.length + 1); list.push({ id, type: kind, target, external }); relationships.set(part, list); return id }
   const run = (body: string, props = '') => tag('w:r', {}, (props ? tag('w:rPr', {}, props) : '') + body)
   const textRun = (text: string, props = '', deleted = false) => run(tag(deleted ? 'w:delText' : 'w:t', { 'xml:space': 'preserve' }, esc(text)), props)
@@ -40,20 +47,30 @@ export async function exportDocx(doc: PMNode): Promise<Uint8Array> {
       case 'font_family': p.fontFamily = m.attrs.name; break; case 'font_size': p.fontSize = m.attrs.size; break; case 'text_color': p.color = m.attrs.color; break; case 'highlight': p.highlight = m.attrs.color; break; case 'char_spacing': p.charSpacing = m.attrs.value; break; case 'vert_align': p.vertAlign = m.attrs.value; break
       case 'underline': delete p.underline; extra += tag('w:u', { 'w:val': m.attrs.style, 'w:color': m.attrs.color ? rgb(m.attrs.color) : undefined }); break
       case 'strike': p[m.attrs.double ? 'doubleStrike' : 'strike'] = true; break
+      case 'text_effect': extra += textEffectXml(m.attrs); break
       case 'char_style': extra += w('rStyle', m.attrs.styleId); break
     }
     for (const m of marks) if (m.type.name === 'format_change') extra += tag('w:rPrChange', revisionAttrs(m.attrs), tag('w:rPr', {}, markProps((m.attrs.before ?? []).filter((m: Props) => m.type !== 'format_change').map((m: Props) => schema.markFromJSON(m)))))
     return extra + writeRun(p)
   }
   function field(instruction: string, result: string, props = ''): string { return run(tag('w:fldChar', { 'w:fldCharType': 'begin' })) + run(tag('w:instrText', { 'xml:space': 'preserve' }, esc(' ' + instruction + ' '))) + run(tag('w:fldChar', { 'w:fldCharType': 'separate' })) + textRun(result, props) + run(tag('w:fldChar', { 'w:fldCharType': 'end' })) }
+  function media(src: string): { file: string; mime: string } | null {
+    const match = /^data:([^;,]+)(?:;[^,]*)?;base64,([\s\S]+)$/.exec(src); if (!match) return null
+    const known = mediaFiles.get(src); if (known) return known
+    const mime = match[1], ext = ({ 'image/jpeg': 'jpeg', 'image/png': 'png', 'image/gif': 'gif', 'image/svg+xml': 'svg', 'image/webp': 'webp', 'image/bmp': 'bmp', 'image/tiff': 'tiff', 'image/emf': 'emf', 'image/wmf': 'wmf' } as Props)[mime] ?? 'bin', file = `image${++imageId}.${ext}`
+    zip.file('word/media/' + file, match[2], { base64: true }); types.set('/word/media/' + file, mime)
+    const out = { file, mime }; mediaFiles.set(src, out); return out
+  }
   function image(n: PMNode, part: string): string {
-    const a = n.attrs, match = /^data:([^;,]+);base64,([\s\S]+)$/.exec(a.src)
-    if (!match) return textRun(a.alt || '[Image]') // Never fetch external URLs during export.
-    const mime = match[1], ext = ({ 'image/jpeg': 'jpeg', 'image/png': 'png', 'image/gif': 'gif', 'image/svg+xml': 'svg', 'image/webp': 'webp', 'image/bmp': 'bmp', 'image/tiff': 'tiff', 'image/emf': 'emf', 'image/wmf': 'wmf' } as Props)[mime] ?? 'bin', id = ++imageId
-    const filename = `image${id}.${ext}`; zip.file('word/media/' + filename, match[2], { base64: true }); types.set('/word/media/' + filename, mime)
-    const rid = rel(part, 'image', 'media/' + filename), cx = Math.max(1, Math.round((a.width ?? 144) * 12700)), cy = Math.max(1, Math.round((a.height ?? 108) * 12700))
-    const pic = tag('pic:pic', {}, tag('pic:nvPicPr', {}, tag('pic:cNvPr', { id: 0, name: filename, descr: a.alt }) + tag('pic:cNvPicPr')) + tag('pic:blipFill', {}, tag('a:blip', { 'r:embed': rid }) + (a.crop ? tag('a:srcRect', Object.fromEntries(Object.entries(a.crop).map(([k, v]) => [({ top: 't', right: 'r', bottom: 'b', left: 'l' } as Props)[k] ?? k, Math.round(Number(v) * 1000)]))) : '') + tag('a:stretch', {}, tag('a:fillRect'))) + tag('pic:spPr', {}, tag('a:xfrm', { rot: Math.round((a.rotation ?? 0) * 60000) }, tag('a:off', { x: 0, y: 0 }) + tag('a:ext', { cx, cy })) + tag('a:prstGeom', { prst: 'rect' }, tag('a:avLst')) + (a.border ? tag('a:ln', { w: Math.round((a.border.width ?? .75) * 12700) }, tag('a:solidFill', {}, tag('a:srgbClr', { val: rgb(a.border.color ?? '#000000') })) + tag('a:prstDash', { val: ({ dashed: 'dash', dotted: 'dot' } as Props)[a.border.style] ?? 'solid' })) : '')))
-    return run(drawing({ ...a, width: cx / 12700, height: cy / 12700 }, ++drawingId, filename, 'http://schemas.openxmlformats.org/drawingml/2006/picture', pic))
+    const a = n.attrs, original = media(a.src), svg = original?.mime === 'image/svg+xml'
+    if (!original) return textRun(a.alt || '[Image]') // Never fetch external URLs during export.
+    const png = rasters.get(rasterKey(a)), shown = png || svg ? media('data:image/png;base64,' + (png ?? EMPTY_PNG))! : original, embed = (file: string) => rel(part, 'image', 'media/' + file)
+    const width = Math.max(1 / 12700, a.width ?? 144), height = Math.max(1 / 12700, a.height ?? 108), cx = Math.round(width * 12700), cy = Math.round(height * 12700), fx = a.effects as ObjectEffects | null
+    const layer = png && fx?.saturation !== undefined && !svg ? tag('a:ext', { uri: '{BEBA8EAE-BF5A-486C-A8C5-ECC9F3942E4B}' }, tag('a14:imgProps', { 'xmlns:a14': 'http://schemas.microsoft.com/office/drawing/2010/main' }, tag('a14:imgLayer', { 'r:embed': embed(original.file) }, tag('a14:imgEffect', {}, tag('a14:saturation', { sat: Math.round(fx.saturation * 1000) }))))) : ''
+    const ext = layer + (svg ? tag('a:ext', { uri: '{96DAC541-7B7A-43D3-8B79-37D633B846F1}' }, tag('asvg:svgBlip', { 'xmlns:asvg': 'http://schemas.microsoft.com/office/drawing/2016/SVG/main', 'r:embed': embed(original.file) })) : '')
+    const crop = a.crop ? tag('a:srcRect', Object.fromEntries(['left', 'top', 'right', 'bottom'].filter(k => a.crop[k]).map(k => [k[0], Math.round(Number(a.crop[k]) * 1000)]))) : ''
+    const pic = tag('pic:pic', {}, tag('pic:nvPicPr', {}, tag('pic:cNvPr', { id: 0, name: original.file, descr: a.alt }) + tag('pic:cNvPicPr')) + tag('pic:blipFill', {}, tag('a:blip', { 'r:embed': embed(shown.file) }, blipEffects(fx) + (ext ? tag('a:extLst', {}, ext) : '')) + crop + tag('a:stretch', {}, tag('a:fillRect'))) + tag('pic:spPr', {}, tag('a:xfrm', { rot: Math.round((a.rotation ?? 0) * 60000), flipH: fx?.flipH ? 1 : undefined, flipV: fx?.flipV ? 1 : undefined }, tag('a:off', { x: 0, y: 0 }) + tag('a:ext', { cx, cy })) + pictureGeometry(a) + (a.border ? tag('a:ln', { w: Math.round((a.border.width ?? .75) * 12700) }, tag('a:solidFill', {}, tag('a:srgbClr', { val: rgb(a.border.color ?? '#000000') })) + tag('a:prstDash', { val: ({ dashed: 'dash', dotted: 'dot' } as Props)[a.border.style] ?? 'solid' })) : '') + effectList(fx)))
+    return run(drawing({ ...a, width, height }, ++drawingId, 'Picture ' + drawingId, 'http://schemas.openxmlformats.org/drawingml/2006/picture', pic))
   }
   function inline(n: PMNode, part: string): string {
     const a = n.attrs, props = markProps(n.marks), deleted = n.marks.some(m => m.type.name === 'deletion'); let out = ''
@@ -140,6 +157,7 @@ export async function exportDocx(doc: PMNode): Promise<Uint8Array> {
       addPart(part, wrap(kind === 'header' ? 'hdr' : 'ftr', content), CT + kind + '+xml'); out += tag(`w:${kind}Reference`, { 'w:type': variant, 'r:id': rel('word/document.xml', kind, filename) })
     }
     out += w('type', a.breakType) + tag('w:pgSz', { 'w:w': Math.round(a.pageWidth * 20), 'w:h': Math.round(a.pageHeight * 20), 'w:orient': a.orientation }) + tag('w:pgMar', Object.fromEntries(Object.entries(a.margins ?? {}).map(([k, v]) => ['w:' + k, Math.round(Number(v) * 20)])))
+    out += pageBordersXml(a.pageBorders)
     if (a.columns) out += tag('w:cols', { 'w:num': a.columns.count, 'w:space': Math.round(a.columns.space * 20), 'w:sep': a.columns.separator ? 1 : 0, 'w:equalWidth': a.columns.equalWidth === false ? 0 : 1 }, a.columns.equalWidth === false ? (a.columns.cols ?? []).map((c: Props) => tag('w:col', { 'w:w': Math.round(c.width * 20), 'w:space': Math.round(c.space * 20) })).join('') : '')
     if (a.lineNumbers) out += tag('w:lnNumType', { 'w:countBy': a.lineNumbers.countBy, 'w:start': a.lineNumbers.start, 'w:distance': Math.round(a.lineNumbers.distance * 20), 'w:restart': a.lineNumbers.restart })
     if (a.titlePage) out += w('titlePg'); out += tag('w:pgNumType', { 'w:start': a.pageNumberStart, 'w:fmt': a.pageNumberFormat }) + w('vAlign', a.vAlign)
@@ -153,6 +171,7 @@ export async function exportDocx(doc: PMNode): Promise<Uint8Array> {
     styles += tag('w:style', { 'w:type': s.type, 'w:styleId': s.id, 'w:customStyle': s.builtin ? undefined : 1, 'w:default': s.id === 'Normal' ? 1 : undefined }, content)
   }
   addPart('word/styles.xml', wrap('styles', styles), CT + 'styles+xml'); rel('word/document.xml', 'styles', 'styles.xml')
+  zip.file('word/theme/theme1.xml', themeXml(theme)); types.set('/word/theme/theme1.xml', THEME_TYPE); rel('word/document.xml', 'theme', 'theme/theme1.xml')
   let numbering = ''; attrs.numbering.forEach((n, i) => { const levels = n.levels.map((l, k) => tag('w:lvl', { 'w:ilvl': k }, w('start', l.start) + w('numFmt', l.format) + w('lvlText', l.text) + w('lvlJc', l.align ?? 'left') + w('suff', l.suffix ?? 'tab') + tag('w:pPr', {}, writePara({ indentLeft: l.indent, indentFirstLine: -l.hanging })) + (l.font ? tag('w:rPr', {}, writeRun({ fontFamily: l.font })) : ''))).join(''); numbering += tag('w:abstractNum', { 'w:abstractNumId': i }, w('multiLevelType', n.kind === 'multilevel' ? 'multilevel' : 'hybridMultilevel') + (n.name ? w('name', n.name) : '') + levels) }); attrs.numbering.forEach((_, i) => { numbering += tag('w:num', { 'w:numId': i + 1 }, w('abstractNumId', i)) })
   addPart('word/numbering.xml', wrap('numbering', numbering), CT + 'numbering+xml'); rel('word/document.xml', 'numbering', 'numbering.xml')
   addPart('word/settings.xml', wrap('settings', (attrs.settings.pageColor ? w('displayBackgroundShape') : '') + w('defaultTabStop', Math.round(attrs.settings.defaultTabStop * 20)) + (attrs.settings.evenAndOddHeaders ? w('evenAndOddHeaders') : '') + (attrs.settings.trackChanges ? w('trackRevisions') : '') + w('updateFields', 1)), CT + 'settings+xml'); rel('word/document.xml', 'settings', 'settings.xml')

@@ -1,4 +1,7 @@
 /** Chart and shape SVG generation (PURE — returns SVG markup strings; tested without a DOM). */
+import type { ObjectEffects, ShapeOptions } from '@core/model/schema'
+import { LEGACY_KINDS } from '@core/model/shapeGeometry'
+import { shapeSvgNew } from './shapes'
 
 export const PALETTE = ['#156082', '#e97132', '#196b24', '#0f9ed5', '#a02b93', '#4ea72e', '#7f7f7f', '#c00000']
 const esc = (s: unknown): string => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c]!)
@@ -124,9 +127,11 @@ function wrap(W: number, H: number, parts: string[]): string {
   return `<svg xmlns="http://www.w3.org/2000/svg" width="${r2(W)}" height="${r2(H)}" viewBox="0 0 ${r2(W)} ${r2(H)}">${parts.join('')}</svg>`
 }
 
-export interface ShapeAttrs { kind?: string; fill?: string; stroke?: string; strokeWidth?: number; text?: string }
+export interface ShapeAttrs { kind?: string; fill?: string; stroke?: string; strokeWidth?: number; text?: string; options?: ShapeOptions | null; effects?: ObjectEffects | null }
 /** SVG for a shape (text is rendered separately as HTML so it can wrap). */
 export function shapeSvg(a: ShapeAttrs, W: number, H: number): string {
+  // The original seven kinds keep their exact drawing unless they use newer features.
+  if (!LEGACY_KINDS.includes(a.kind ?? 'rect') || a.options || a.effects?.gradient) return shapeSvgNew(a, W, H)
   const sw = Math.max(0, num(a.strokeWidth ?? 1)) * (96 / 72)
   const fill = a.fill || 'none', stroke = a.stroke || 'none'
   const h = sw / 2
