@@ -89,7 +89,8 @@ export function writePara(p: Props, nums: Map<string, number> = new Map()): stri
 export function readStyles(root?: X): StyleSheet {
   const sheet = defaultStyleSheet(); if (!root) return sheet
   const defaults = child(root, 'docDefaults')
-  sheet.defaults = { run: { ...sheet.defaults.run, ...readRun(child(child(defaults, 'rPrDefault'), 'rPr')) }, para: { ...sheet.defaults.para, ...readPara(child(child(defaults, 'pPrDefault'), 'pPr')) } }
+  // Word's own defaults apply where the file states none (10 pt Times New Roman, no spacing).
+  sheet.defaults = { run: { fontFamily: 'Times New Roman', fontSize: 10, color: '#000000', ...readRun(child(child(defaults, 'rPrDefault'), 'rPr')) }, para: { align: 'left', spaceBefore: 0, spaceAfter: 0, lineSpacing: 1, lineRule: 'auto', widowControl: true, ...readPara(child(child(defaults, 'pPrDefault'), 'pPr')) } }
   for (const s of kids(root, 'style')) {
     const id = styleId(s.attrs.styleId), t = child(s, 'tblPr'), cell = child(s, 'tcPr'), cond = kids(s, 'tblStylePr')
     const def: any = { id, name: val(s, 'name') ?? id, type: s.attrs.type ?? 'paragraph', basedOn: val(s, 'basedOn') ? styleId(val(s, 'basedOn')) : undefined, next: val(s, 'next') ? styleId(val(s, 'next')) : undefined, run: readRun(child(s, 'rPr')), para: readPara(child(s, 'pPr')), quick: on(child(s, 'qFormat')), hidden: on(child(s, 'hidden')), priority: Number(val(s, 'uiPriority') ?? 99), builtin: s.attrs.customStyle !== '1' && (builtins.has(id.toLowerCase()) || /^TOC[1-9]$/.test(id)) }
