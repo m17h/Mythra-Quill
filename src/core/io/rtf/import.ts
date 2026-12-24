@@ -15,6 +15,7 @@ import type { X } from '../docx/xml'
 import { dataUrl } from '../binary'
 import { directPara, linkGenerated, runMarks, type Props } from '../formatting'
 import { fieldNode, fieldTypeOf, parseHyperlink } from '../fieldCodes'
+import { unicodeBullets, unicodeSymbols } from '../symbols'
 import { codePageForCharset, decodeBytes } from './codepages'
 
 type Dest = 'body' | 'skip' | 'capture' | 'fonttbl' | 'colortbl' | 'stylesheet' | 'pict' | 'leveltext' | 'math'
@@ -117,8 +118,9 @@ class RtfReader {
     this.closeTables(this.frame, 0)
     if (this.frame.blocks.length || !this.sections.length) this.endSection()
     this.prepareStyles()
+    unicodeBullets([...this.numbering.values()])
     this.attrs.numbering = [...this.attrs.numbering, ...this.numbering.values()]
-    const doc = linkGenerated(withBlockIds(schema.nodes.doc.create(this.attrs, this.sections)))
+    const doc = linkGenerated(withBlockIds(unicodeSymbols(schema.nodes.doc.create(this.attrs, this.sections))))
     doc.check()
     return doc
   }

@@ -56,7 +56,7 @@ export function VersionHistoryDialog(): JSX.Element {
           })}
         </div>
         <div className="versions-preview">
-          {ready ? <><DocPreview doc={ready.doc} width={600} /></> : <p className="muted" role="status">{loaded && loaded.id === selected && 'error' in loaded ? loaded.error : 'Loading…'}</p>}
+          {ready ? <DocPreview doc={ready.doc} width={580} /> : <p className="muted" role="status">{loaded && loaded.id === selected && 'error' in loaded ? loaded.error : 'Loading…'}</p>}
         </div>
       </div>}
     {stats && <p className="muted small versions-stats">{stats.words.toLocaleString()} words · {stats.characters.toLocaleString()} characters. Restoring replaces the text in this window; you can undo it.</p>}

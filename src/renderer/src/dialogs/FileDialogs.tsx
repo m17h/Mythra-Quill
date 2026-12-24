@@ -48,10 +48,10 @@ export function ExportPdfDialog(): JSX.Element {
   const current = layout?.currentPage ?? 1, count = layout?.pageCount ?? 1
   return <Modal title="Export as PDF" width={420} okLabel="Export…" okDisabled={bad} onOk={() => { fileCommand('file.exportPdf', { pages: range === 'all' ? '' : range === 'current' ? String(current) : pages, bookmarks, tagged, open, title }) }}>
     <fieldset className="box"><legend>Pages</legend>
-      <label className="check block"><input type="radio" name="pdf-range" checked={range === 'all'} onChange={() => setRange('all')} />All {count > 1 ? `${count} pages` : ''}</label>
+      <label className="check block"><input type="radio" name="pdf-range" checked={range === 'all'} onChange={() => setRange('all')} data-autofocus />All {count > 1 ? `${count} pages` : ''}</label>
       <label className="check block"><input type="radio" name="pdf-range" checked={range === 'current'} onChange={() => setRange('current')} />Current page ({current})</label>
       <span className="row gap"><label className="check"><input type="radio" name="pdf-range" checked={range === 'pages'} onChange={() => setRange('pages')} />Pages</label>
-        <input type="text" className="flex" aria-label="Page numbers" placeholder="For example 1-3, 5" value={pages} onFocus={() => setRange('pages')} onChange={e => setPages(e.target.value)} /></span>
+        <input type="text" className="flex" aria-label="Page numbers" placeholder="For example 1-3, 5" value={pages} onMouseDown={() => setRange('pages')} onChange={e => { setPages(e.target.value); setRange('pages') }} /></span>
     </fieldset>
     <fieldset className="box"><legend>Include</legend>
       <label className="check block"><input type="checkbox" checked={bookmarks} onChange={e => setBookmarks(e.target.checked)} />Bookmarks from headings</label>

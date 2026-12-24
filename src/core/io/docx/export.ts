@@ -2,6 +2,7 @@
 import type { Node as PMNode, Mark } from 'prosemirror-model'
 import { schema } from '../../model/schema'
 import { blocksFromJSON, docAttrs } from '../../model/document'
+import { resolveParagraphStyle } from '../../model/styles'
 import { tag, esc, w, xml, wrap, orderedXml } from './xml'
 import { drawing, shapeXml, SHAPE_URI } from './drawing'
 import { chartXml, chartWorkbook } from './charts'
@@ -132,16 +133,25 @@ export async function exportDocx(doc: PMNode, options: DocxOptions = {}): Promis
     })
     return tag('w:tbl', {}, tag('w:tblPr', {}, pr) + tag('w:tblGrid', {}, Array.from({ length: Math.max(grid.length, maxCol) }, (_, i) => tag('w:gridCol', { 'w:w': Math.round((grid[i] ?? 96) * 15) })).join('')) + rows.join(''))
   }
+  /** Page numbers of a table of contents line up at the right edge of its column. */
+  const tocRight = (toc: PMNode): number => {
+    let width = 468
+    doc.forEach(s => s.descendants(n => { if (n === toc) { const { pageWidth, margins: m, columns: c } = s.attrs; width = (pageWidth - m.left - m.right - m.gutter - c.space * (c.count - 1)) / c.count } return n.type.name !== 'paragraph' }))
+    return Math.max(20, Math.round(width * 20) || 9360)
+  }
+  // Text shown without a number stays without one when its style carries a list.
+  const listStyles = new Set(attrs.styles.styles.filter(s => resolveParagraphStyle(attrs.styles, s.id).para.numId).map(s => s.id))
+  const noList = (a: Props): string => !a.numId && listStyles.has(a.styleId) ? tag('w:numPr', {}, w('ilvl', 0) + w('numId', 0)) : ''
   function block(n: PMNode, part: string, sect = '', prefix = ''): string {
     const a = n.attrs
-    if (n.type.name === 'paragraph') { let content = prefix; n.forEach(c => { content += inline(c, part) }); if (a.id) { const id = bookmarkId++; content = tag('w:bookmarkStart', { 'w:id': id, 'w:name': anchorName(a.id) }) + content + tag('w:bookmarkEnd', { 'w:id': id }) } return tag('w:p', {}, tag('w:pPr', {}, writePara(a, nums) + sect) + content) }
+    if (n.type.name === 'paragraph') { let content = prefix; n.forEach(c => { content += inline(c, part) }); if (a.id) { const id = bookmarkId++; content = tag('w:bookmarkStart', { 'w:id': id, 'w:name': anchorName(a.id) }) + content + tag('w:bookmarkEnd', { 'w:id': id }) } return tag('w:p', {}, tag('w:pPr', {}, writePara(a, nums) + noList(a) + sect) + content) }
     if (n.type.name === 'table') return table(n, part)
     if (n.type.name === 'page_break') return tag('w:p', {}, run(tag('w:br', { 'w:type': 'page' })))
     if (n.type.name === 'horizontal_rule') return tag('w:p', {}, tag('w:pPr', {}, writeBorders('pBdr', { bottom: { style: 'single', width: .5, color: '#000000' } })))
     if (n.type.name === 'toc') {
       const entries = a.entries as Props[], instruction = `TOC \\o "1-${a.levels}"${a.hyperlinks ? ' \\h' : ''}${a.showPageNumbers ? '' : ' \\n "1-9"'} \\z \\u`
       const begin = run(tag('w:fldChar', { 'w:fldCharType': 'begin' })) + run(tag('w:instrText', { 'xml:space': 'preserve' }, esc(' ' + instruction + ' '))) + run(tag('w:fldChar', { 'w:fldCharType': 'separate' }))
-      const cached = (entries.length ? entries : [{ text: '', level: 1 }]).map((e, i) => { const value = textRun(e.text) + (a.showPageNumbers ? run(tag('w:tab')) + textRun(e.page == null ? '' : String(e.page)) : ''); return tag('w:p', {}, tag('w:pPr', {}, w('pStyle', 'TOC' + e.level)) + (i === 0 ? begin : '') + (a.hyperlinks && e.target ? tag('w:hyperlink', { 'w:anchor': anchorName(e.target) }, value) : value) + (i === Math.max(entries.length, 1) - 1 ? run(tag('w:fldChar', { 'w:fldCharType': 'end' })) : '')) }).join('')
+      const cached = (entries.length ? entries : [{ text: '', level: 1 }]).map((e, i) => { const value = textRun(e.text) + (a.showPageNumbers ? run(tag('w:tab')) + textRun(e.page == null ? '' : String(e.page)) : ''); return tag('w:p', {}, tag('w:pPr', {}, w('pStyle', 'TOC' + e.level) + (a.showPageNumbers ? tag('w:tabs', {}, tag('w:tab', { 'w:val': 'right', 'w:leader': 'dot', 'w:pos': tocRight(n) })) : '')) + (i === 0 ? begin : '') + (a.hyperlinks && e.target ? tag('w:hyperlink', { 'w:anchor': anchorName(e.target) }, value) : value) + (i === Math.max(entries.length, 1) - 1 ? run(tag('w:fldChar', { 'w:fldCharType': 'end' })) : '')) }).join('')
       return (a.title ? tag('w:p', {}, tag('w:pPr', {}, w('pStyle', 'TOCHeading')) + textRun(a.title)) : '') + cached
     }
     return ''

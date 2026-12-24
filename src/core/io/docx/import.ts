@@ -12,6 +12,7 @@ import { readChart, hydrateChartCaches } from './charts'
 import { ommlToLatex } from './math'
 import { normalizeParts } from './normalize'
 import { fieldTypeOf, parseHyperlink } from '../fieldCodes'
+import { unicodeBullets, unicodeSymbols } from '../symbols'
 import { readRevision, readPara, readRun, readStyles, readBorders, styleId, type Props } from './properties'
 const node = (name: string, attrs: Props = {}, content: PMNode[] = [], marks: readonly Mark[] = []) => schema.nodes[name].create(attrs, content, marks as Mark[])
 const para = () => node('paragraph')
@@ -34,7 +35,7 @@ function marksFor(x?: X): Mark[] {
   return m
 }
 /** Fields whose result is blocks of its own; every other field keeps its result as text. */
-const tocLevel = (n: PMNode): boolean => n.type.name === 'bookmark' && n.attrs.name.startsWith('__toc_level_')
+const tocLevel = (n: PMNode): boolean => n.type.name === 'bookmark' && /^__toc_(level|ref)_/.test(n.attrs.name)
 const BLOCK_FIELDS = new Set(['TOC', 'INDEX', 'BIBLIOGRAPHY', 'TOA'])
 /** altChunk: another document embedded whole, merged by Word when it opens the file. */
 async function readChunks(zip: JSZip, parts: Map<string, X>, relationships: (part: string) => Map<string, { target: string }>): Promise<Map<string, PMNode[]>> {
@@ -103,6 +104,7 @@ export async function importDocx(bytes: Uint8Array): Promise<PMNode> {
   const level = (x: X, base?: LevelDef): LevelDef => { const p = readPara(child(x, 'pPr')); return { ...(base ?? orderedLevels()[Number(x.attrs.ilvl) || 0]), format: (val(x, 'numFmt') ?? base?.format ?? 'decimal') as LevelDef['format'], text: val(x, 'lvlText') ?? base?.text ?? '%1.', start: Number(val(x, 'start') ?? base?.start ?? 1), indent: p.indentLeft ?? base?.indent ?? 36, hanging: -(p.indentFirstLine ?? -(base?.hanging ?? 18)), align: (val(x, 'lvlJc') ?? base?.align ?? 'left') as LevelDef['align'], suffix: (val(x, 'suff') ?? base?.suffix ?? 'tab') as LevelDef['suffix'], ...(readRun(child(x, 'rPr')).fontFamily ? { font: readRun(child(x, 'rPr')).fontFamily } : {}) } }
   const abstracts = new Map(kids(numbering, 'abstractNum').map(a => { const levels = orderedLevels(); for (const l of kids(a, 'lvl')) levels[Number(l.attrs.ilvl) || 0] = level(l); return [a.attrs.abstractNumId, levels] }))
   const nums: NumberingDef[] = kids(numbering, 'num').map(n => { const levels = (abstracts.get(val(n, 'abstractNumId')!) ?? orderedLevels()).map(l => ({ ...l })); for (const o of kids(n, 'lvlOverride')) { const i = Number(o.attrs.ilvl) || 0; if (child(o, 'lvl')) levels[i] = level(child(o, 'lvl')!, levels[i]); if (val(o, 'startOverride')) levels[i].start = Number(val(o, 'startOverride')) } const abstract = kids(numbering, 'abstractNum').find(a => a.attrs.abstractNumId === val(n, 'abstractNumId')); return { id: n.attrs.numId, kind: val(abstract, 'multiLevelType') === 'multilevel' ? 'multilevel' : levels[0].format === 'bullet' ? 'bullet' : 'ordered', levels, ...(val(abstract, 'name') ? { name: val(abstract, 'name') } : {}) } })
+  unicodeBullets(nums)
   if (nums.length) attrs.numbering = nums
   const settings = all(parts.get(partFor('settings')), 'settings')[0]
   attrs.settings = { ...attrs.settings, trackChanges: on(child(settings, 'trackRevisions')), evenAndOddHeaders: on(child(settings, 'evenAndOddHeaders')), defaultTabStop: Number(val(settings, 'defaultTabStop') ?? 720) / 20 }
@@ -148,12 +150,17 @@ export async function importDocx(bytes: Uint8Array): Promise<PMNode> {
       if (!BLOCK_FIELDS.has(type) && result.some(n => !['text', 'tab', 'hard_break', 'bookmark', 'field'].includes(n.type.name))) { result.forEach(emit); return }
       const output = node('field', { fieldType: type, instruction: code, result: text, format: /\\[@#]\s+"([^"]+)"/.exec(code)?.[1] ?? null }, [], type === 'TOC' ? marks : result.find(n => n.isText)?.marks ?? marks)
       if (type === 'TOC') {
-        const entries: Props[] = []; let entry: Props = { text: '', level: 1, target: '', page: null }, page = false
-        const flush = () => { if (entry.text || entry.page != null) entries.push(entry) }
+        const entries: Props[] = []; let entry: Props = { level: 1, target: '' }, cells = ['']
+        // Number, text and page are set apart by tabs: the page is a number (or i, ii, iii) after the last one.
+        const flush = () => {
+          const last = cells.length > 1 ? cells.at(-1)!.trim() : '', paged = cells.length > 1 && (!last || /^(\d+|[ivxlcdm]+)$/i.test(last)), text = (paged ? cells.slice(0, -1) : cells).map(c => c.trim()).filter(Boolean).join(' ')
+          if (text || last) entries.push({ text, level: entry.level, target: entry.target, page: /^\d+$/.test(last) ? Number(last) : null })
+        }
         for (const n of result) {
-          if (n.type.name === 'bookmark' && n.attrs.name.startsWith('__toc_level_')) { flush(); entry = { text: '', level: Number(n.attrs.name.slice(12)) || 1, target: '', page: null }; page = false }
-          else if (n.type.name === 'tab') page = true
-          else { const s = n.text ?? n.attrs.result ?? ''; if (page) entry.page = /^\d+$/.test(s) ? Number(s) : entry.page; else entry.text += s; const link = n.marks.find(m => m.type.name === 'link'); if (link?.attrs.href.startsWith('#')) entry.target = link.attrs.href.slice(1) }
+          if (n.type.name === 'bookmark' && n.attrs.name.startsWith('__toc_level_')) { flush(); entry = { level: Number(n.attrs.name.slice(12)) || 1, target: '' }; cells = [''] }
+          else if (n.type.name === 'bookmark' && n.attrs.name.startsWith('__toc_ref_')) entry.target ||= n.attrs.name.slice(10)
+          else if (n.type.name === 'tab') cells.push('')
+          else { const s = n.text ?? n.attrs.result ?? ''; cells[cells.length - 1] += s; const link = n.marks.find(m => m.type.name === 'link'); if (link?.attrs.href.startsWith('#')) entry.target = link.attrs.href.slice(1) }
         }
         flush(); tocCache.set(output, entries)
       }
@@ -165,7 +172,7 @@ export async function importDocx(bytes: Uint8Array): Promise<PMNode> {
       const annotations = [...marks, ...[...activeComments].filter(id => !marks.some(m => m.type.name === 'comment' && m.attrs.id === id)).map(id => schema.marks.comment.create({ id }))]
       if (e.name === 'r') { const ms = [...annotations, ...marksFor(child(e, 'rPr'))]; for (const c of e.children) if (c.name !== 'rPr') walk(c, ms); return }
       if (e.name === 't' || e.name === 'delText') { const s = txt(e); if (s) emit(schema.text(s, annotations)); return }
-      if (e.name === 'instrText') { if (field && !field.separate) field.instruction += txt(e); return }
+      if (e.name === 'instrText') { if (field && !field.separate) field.instruction += txt(e); else if (field?.depth) { const ref = /^\s*PAGEREF\s+(\S+)/i.exec(txt(e)); if (ref) field.result.push(node('bookmark', { name: '__toc_ref_' + ref[1] })) } return }
       if (e.name === 'fldChar') { if (e.attrs.fldCharType === 'begin') { if (field) field.depth++; else field = { instruction: '', result: [], separate: false, depth: 0 } } else if (e.attrs.fldCharType === 'separate' && field && !field.depth) field.separate = true; else if (e.attrs.fldCharType === 'end' && field) { if (field.depth) field.depth--; else { const f = field; field = null; finish(f.instruction, f.result, annotations) } } return }
       if (e.name === 'fldSimple') { finish(e.attrs.instr ?? '', inlines(e, part, annotations), annotations); return }
       if (e.name === 'hyperlink') { const href = (r.get(e.attrs.id)?.target ?? '') + (e.attrs.anchor ? '#' + e.attrs.anchor : ''); for (const c of e.children) walk(c, [...annotations, schema.marks.link.create({ href, title: e.attrs.tooltip ?? null })]); return }
@@ -173,7 +180,7 @@ export async function importDocx(bytes: Uint8Array): Promise<PMNode> {
       if (e.name === 'tab') { emit(node('tab', {}, [], annotations)); return }
       if (e.name === 'br' || e.name === 'cr') { emit(e.attrs.type === 'page' ? node('field', { fieldType: '__PAGE_BREAK' }) : node('hard_break', { type: e.attrs.type === 'column' ? 'column' : 'line' }, [], annotations)); return }
       if (e.name === 'noBreakHyphen' || e.name === 'softHyphen') { emit(schema.text(e.name === 'noBreakHyphen' ? '\u2011' : '\u00ad', annotations)); return }
-      if (e.name === 'sym') { const code = parseInt(e.attrs.char, 16); if (Number.isFinite(code)) emit(schema.text(String.fromCodePoint(code), [...annotations, schema.marks.font_family.create({ name: e.attrs.font ?? 'Symbol' })])); return }
+      if (e.name === 'sym') { let code = parseInt(e.attrs.char, 16); if (code < 0x100) code += 0xf000; if (Number.isFinite(code)) emit(schema.text(String.fromCodePoint(code), [...annotations, schema.marks.font_family.create({ name: e.attrs.font ?? 'Symbol' })])); return }
       if (e.name === 'bookmarkStart' || e.name === 'bookmarkEnd') {
         const info = bookmarkInfo.get(part)?.get(e.attrs.id)
         if (info && info.name !== '_GoBack' && !info.name?.startsWith('_quill_') && !(e.name === 'bookmarkEnd' && info.point)) emit(node('bookmark', { name: info.name, kind: info.point ? 'point' : e.name === 'bookmarkStart' ? 'start' : 'end' }, [], annotations))
@@ -274,7 +281,7 @@ export async function importDocx(bytes: Uint8Array): Promise<PMNode> {
     s.forEach(n => { const previous = content.at(-1); if (n.type.name === 'toc' && previous?.type.name === 'paragraph' && previous.attrs.styleId === 'TOCHeading') { content.pop(); content.push(node('toc', { ...n.attrs, title: previous.textContent })) } else content.push(n) })
     return node('section', s.attrs, content)
   })
-  const withIds = withBlockIds(node('doc', attrs, folded)), anchors = new Map<string, string>()
+  const withIds = withBlockIds(unicodeSymbols(node('doc', attrs, folded))), anchors = new Map<string, string>()
   withIds.descendants(n => { if (n.type.name === 'paragraph') { n.forEach(c => { if (c.type.name === 'bookmark') anchors.set(c.attrs.name, n.attrs.id) }); return false } return true })
   const tr = EditorState.create({ doc: withIds }).tr
   withIds.descendants((n, pos) => { if (n.type.name === 'toc') { const entries = (n.attrs.entries as Props[]).map(e => ({ ...e, target: anchors.get(e.target) ?? e.target })); tr.setNodeAttribute(pos, 'entries', entries) } })

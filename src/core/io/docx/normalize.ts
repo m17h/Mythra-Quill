@@ -14,11 +14,12 @@ const FILLS = ['noFill', 'solidFill', 'gradFill', 'pattFill', 'blipFill', 'grpFi
 
 export function normalizeParts(parts: Map<string, X>, rels: Rels): void {
   localizedStyles(parts)
+  listNumbers(parts)
   const scheme = all([...parts].find(([p]) => /theme\/theme[^/]*\.xml$/.test(p))?.[1], 'clrScheme')[0]
   const colors = new Map((scheme?.children ?? []).map(c => [c.name, c.children[0]?.attrs.lastClr ?? c.children[0]?.attrs.val ?? '']))
   for (const [path, tree] of parts) {
     if (!/^word\/(?!theme|charts|embeddings|diagrams|_rels|styles|numbering|settings|fontTable|webSettings)[^/]+\.xml$/.test(path) && !/\/document[^/]*\.xml$/.test(path)) continue
-    visit(tree, x => { resolveColor(x, colors); shapeStyle(x) })
+    visit(tree, x => resolveColor(x, colors)); visit(tree, shapeStyle) // a shape reads the colours of its parts
     rewrite(tree, path, parts, rels, colors)
   }
 }
@@ -38,6 +39,57 @@ function localizedStyles(parts: Map<string, X>): void {
     if (['pStyle', 'rStyle', 'tblStyle', 'basedOn', 'next', 'link'].includes(x.name) && renamed.has(x.attrs.val)) x.attrs.val = renamed.get(x.attrs.val)!
     if (x.name === 'style' && renamed.has(x.attrs.styleId)) x.attrs.styleId = renamed.get(x.attrs.styleId)!
   })
+}
+/**
+ * Lists that come from a style (numbered headings, List Bullet) become direct list formatting, which is what the
+ * model numbers. A direct numId of 0 still switches the style's list off. Lists that share one definition and
+ * restart nothing count on together, so they become one list.
+ */
+function listNumbers(parts: Map<string, X>): void {
+  const root = (file: string, name: string) => all([...parts].find(([p]) => p.endsWith(`/${file}.xml`))?.[1], name)[0]
+  const numbering = root('numbering', 'numbering')
+  if (!numbering) return
+  const abstracts = new Map(kids(numbering, 'abstractNum').map(a => [a.attrs.abstractNumId, a]))
+  // A definition may only point at a list style; that style's own list holds the levels.
+  const numOf = new Map(kids(numbering, 'num').map(n => [n.attrs.numId, n]))
+  const styles = new Map(kids(root('styles', 'styles'), 'style').map(s => [s.attrs.styleId, s]))
+  for (const a of abstracts.values()) {
+    const link = val(a, 'numStyleLink'); if (!link || kids(a, 'lvl').length) continue
+    const target = abstracts.get(val(numOf.get(val(child(child(styles.get(link), 'pPr'), 'numPr'), 'numId') ?? ''), 'abstractNumId') ?? '')
+    if (target && target !== a) a.children.push(...kids(target, 'lvl'))
+  }
+  const shared = new Map<string, string>(), first = new Map<string, string>()
+  for (const [id, n] of numOf) { const a = val(n, 'abstractNumId'); if (!a || kids(n, 'lvlOverride').length) continue; if (first.has(a)) shared.set(id, first.get(a)!); else first.set(a, id) }
+  for (const tree of parts.values()) if (tree !== numbering) visit(tree, x => { if (x.name === 'numId' && shared.has(x.attrs.val)) x.attrs.val = shared.get(x.attrs.val)! })
+  const levelOf = (numId: string, style: string) => kids(abstracts.get(val(numOf.get(numId), 'abstractNumId') ?? ''), 'lvl').find(l => val(l, 'pStyle') === style)?.attrs.ilvl
+  const cache = new Map<string, { numId: string; ilvl: string; ind?: X } | null>()
+  const fromStyle = (id: string) => {
+    if (cache.has(id)) return cache.get(id)!
+    let numId: string | undefined, ilvl: string | undefined, ind: X | undefined
+    const seen = new Set<string>()
+    for (let s = styles.get(id); s && !seen.has(s.attrs.styleId); s = styles.get(val(s, 'basedOn') ?? '')) {
+      seen.add(s.attrs.styleId)
+      const pPr = child(s, 'pPr'), num = child(pPr, 'numPr')
+      ind ??= child(pPr, 'ind'); ilvl ??= val(num, 'ilvl'); numId = val(num, 'numId')
+      if (numId) break
+    }
+    const found = numId && numId !== '0' && numOf.has(numId) ? { numId, ilvl: levelOf(numId, id) ?? ilvl ?? '0', ind } : null
+    cache.set(id, found); return found
+  }
+  const normal = [...styles.values()].find(s => s.attrs.type === 'paragraph' && /^(1|true|on)$/.test(s.attrs.default ?? ''))?.attrs.styleId
+  for (const [path, tree] of parts) {
+    if (/\/(styles|numbering|settings|theme\d*)\.xml$/.test(path)) continue
+    for (const p of all(tree, 'p')) {
+      let pPr = child(p, 'pPr'); const direct = child(pPr, 'numPr')
+      if (val(direct, 'numId')) continue
+      const style = val(pPr, 'pStyle') ?? normal, list = style ? fromStyle(style) : null
+      if (!list) continue
+      if (!pPr) { pPr = el('pPr'); p.children.unshift(pPr) }
+      if (direct) pPr.children.splice(pPr.children.indexOf(direct), 1)
+      pPr.children.push(el('numPr', {}, [el('ilvl', { val: val(direct, 'ilvl') ?? list.ilvl }), el('numId', { val: list.numId })]))
+      if (list.ind) { const own = child(pPr, 'ind'); if (own) own.attrs = { ...list.ind.attrs, ...own.attrs }; else pPr.children.push(el('ind', { ...list.ind.attrs })) }
+    }
+  }
 }
 function visit(x: X, f: (x: X) => void): void { f(x); for (const c of x.children) visit(c, f) }
 
@@ -160,7 +212,7 @@ function drawings(d: X, part: string, parts: Map<string, X>, rels: Rels, colors:
   } else if (canvas) collect(canvas, b => b)
   else if (art) {
     const links = rels(part), model = parts.get(links.get(art.attrs.dm)?.target ?? ''), id = all(model, 'dataModelExt')[0]?.attrs.relId, tree = parts.get(links.get(id ?? '')?.target ?? '')
-    if (tree) { visit(tree, x => { resolveColor(x, colors); shapeStyle(x) }); for (const spTree of all(tree, 'spTree')) collect(spTree, b => b) }
+    if (tree) { visit(tree, x => resolveColor(x, colors)); visit(tree, shapeStyle); for (const spTree of all(tree, 'spTree')) collect(spTree, b => b) }
     if (!leaves.some(l => txt(l.leaf).trim())) {
       const lines = all(model, 'pt').map(p => txt(child(p, 't')).trim()).filter(Boolean)
       leaves.length = 0

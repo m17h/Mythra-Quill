@@ -11,6 +11,7 @@ import { styleId } from '../docx/properties'
 import { dataUrl, MIME_BY_EXT } from '../binary'
 import { directPara, linkGenerated, runMarks, type Props } from '../formatting'
 import { fieldNode } from '../fieldCodes'
+import { unicodeBullets, unicodeSymbols } from '../symbols'
 import { mathmlToLatex } from './mathml'
 
 const UNITS: Record<string, number> = { pt: 1, in: 72, cm: 72 / 2.54, mm: 72 / 25.4, pc: 12, px: .75, '': 1 }
@@ -161,8 +162,9 @@ class OdtReader {
     }
     walk(body.children)
     if (blocks.length || !this.sections.length) { started = true; close() }
+    unicodeBullets([...this.numbering.values()])
     this.attrs.numbering = [...this.attrs.numbering, ...this.numbering.values()]
-    const doc = linkGenerated(withBlockIds(schema.nodes.doc.create(this.attrs, this.sections)))
+    const doc = linkGenerated(withBlockIds(unicodeSymbols(schema.nodes.doc.create(this.attrs, this.sections))))
     doc.check()
     return doc
   }
