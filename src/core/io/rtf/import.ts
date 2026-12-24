@@ -39,7 +39,7 @@ interface CellDef { right: number; props: Props }
 interface RowDef { left: number; cells: CellDef[]; next: Props; props: Props; first?: boolean }
 interface Level { content: PMNode[]; cells: PMNode[][]; rows: { def: RowDef; cells: PMNode[][] }[] }
 /** Somewhere paragraphs go: the body, a header, a note, a text box. */
-interface Frame { blocks: PMNode[]; items: Item[]; levels: Level[]; serial: number; touched: boolean; toc?: { from: number; code: string }; blank?: boolean }
+interface Frame { blocks: PMNode[]; items: Item[]; levels: Level[]; serial: number; touched: boolean; toc?: { from: number; code: string }; blank?: boolean; fieldAt?: number }
 
 const PT = 20
 const NFC: Record<number, NumFormat> = { 0: 'decimal', 1: 'upperRoman', 2: 'lowerRoman', 3: 'upperLetter', 4: 'lowerLetter', 5: 'decimal', 22: 'decimalZero', 23: 'bullet', 255: 'none' }
@@ -96,6 +96,8 @@ class RtfReader {
   private comment: { id: string; initials: string; author: string; ref: string | null; date: string } = { id: '', initials: '', author: '', ref: null, date: '' }
   private commentNo = 0
   private stylesReady = false
+  /** The text ended without a paragraph mark. */
+  openEnd = false
   private levelBytes: { text: string; places: number[] } | null = null
 
   constructor(private readonly data: Uint8Array) { this.sheet = this.attrs.styles }
@@ -114,6 +116,7 @@ class RtfReader {
     }
     this.flush()
     while (this.stack.length) this.close()
+    this.openEnd = this.frame.items.length > 0
     if (this.frame.items.length || !this.sections.length && !this.frame.blocks.length && !this.frame.levels.length) this.endParagraph()
     this.closeTables(this.frame, 0)
     if (this.frame.blocks.length || !this.sections.length) this.endSection()
@@ -235,7 +238,8 @@ class RtfReader {
   private addText(text: string): void {
     const frame = this.frame, last = frame.items.at(-1), char = this.s.char, extra = this.annotations()
     frame.touched = true; frame.blank = false
-    if (last?.text !== undefined && last.char === char && last.extra.length === extra.length && last.extra.every((m, i) => m.eq(extra[i]))) last.text += text
+    // A field's text doesn't run into the words before the field.
+    if (last?.text !== undefined && frame.items.length !== frame.fieldAt && last.char === char && last.extra.length === extra.length && last.extra.every((m, i) => m.eq(extra[i]))) last.text += text
     else frame.items.push({ text, char, extra })
   }
   private addNode(node: PMNode): void { this.frame.touched = true; this.frame.items.push({ node, char: this.s.char, extra: this.annotations() }) }
@@ -590,7 +594,7 @@ class RtfReader {
     this.prepareStyles()
     const frame = this.frame, p = this.s.para
     const node = this.paragraph(frame.items, p)
-    frame.items = []; frame.serial++; frame.touched = true
+    frame.items = []; frame.fieldAt = undefined; frame.serial++; frame.touched = true
     const rule = !node.childCount && node.attrs.borders?.bottom && Object.keys(node.attrs.borders).length === 1 && !p.itap && node.attrs.styleId === 'Normal' && !node.attrs.markRevision
     this.place(frame, p.itap, rule ? schema.nodes.horizontal_rule.create() : node)
     if (frame.toc) { const { from, code } = frame.toc; frame.toc = undefined; this.toc(frame, from, code) }
@@ -648,7 +652,7 @@ class RtfReader {
     // The cell mark is also a paragraph mark.
     const p = { ...this.s.para, itap: depth }, node = this.paragraph(frame.items, p)
     const afterTable = !frame.items.length && frame.levels.length > depth
-    frame.items = []; frame.serial++
+    frame.items = []; frame.fieldAt = undefined; frame.serial++
     this.closeTables(frame, depth)
     while (frame.levels.length < depth) frame.levels.push({ content: [], cells: [], rows: [] })
     const level = frame.levels[depth - 1]
@@ -767,7 +771,7 @@ class RtfReader {
   }
   private openField(s: State): void {
     const frame = this.frame, field: Field = { inst: '', frame, items: frame.items.length, serial: frame.serial, block: frame.blocks.length }
-    s.field = field
+    s.field = field; frame.fieldAt = frame.items.length
     s.end = () => this.closeField(field)
   }
   private closeField(f: Field): void {
@@ -898,9 +902,10 @@ export function importRtf(bytes: Uint8Array): PMNode {
   if (!isRtf(bytes)) throw new Error('This file is not a Rich Text document.')
   return new RtfReader(bytes).read()
 }
-/** Used by paste: RTF as a string of bytes or text. */
-export function importRtfText(rtf: string): PMNode {
+/** Used by paste: RTF as a string of bytes or text. `openEnd`: the last paragraph has no paragraph mark. */
+export function importRtfText(rtf: string): { doc: PMNode; openEnd: boolean } {
   const bytes = new Uint8Array(rtf.length)
   for (let i = 0; i < rtf.length; i++) bytes[i] = rtf.charCodeAt(i) & 255
-  return importRtf(bytes)
+  const reader = new RtfReader(bytes), doc = reader.read()
+  return { doc, openEnd: reader.openEnd }
 }

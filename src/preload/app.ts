@@ -17,6 +17,8 @@ export const appApi = {
   addToDictionary: (word: string): void => ipcRenderer.send('app:add-to-dictionary', word),
   spell: { isMisspelled: (word: string): boolean => webFrame.isWordMisspelled(word), suggestions: (word: string): string[] => webFrame.getWordSuggestions(word) },
   saveRecovery: (bytes: Uint8Array, protection?: string | null): Promise<void> => ipcRenderer.invoke('app:save-recovery', bytes, protection),
+  /** The recovery copy at this path is open now, so main may delete it once the document is saved or closed. */
+  recovered: (path: string): void => ipcRenderer.send('app:recovered', path),
   onRecovery: (cb: (path: string) => void): (() => void) => listen('app:restore-recovery', cb),
   onCommand: (cb: (command: AppCommand) => void): (() => void) => listen('app:command', cb),
   setTitle: (state: DocumentState): void => ipcRenderer.send('app:document-state', state),
@@ -36,6 +38,6 @@ export const appApi = {
   /** Checks GitHub for a newer Mythra Quill; main shows the result (or the restart prompt) itself. */
   checkForUpdates: (): Promise<void> => ipcRenderer.invoke('app:check-updates'),
   /** Read the system clipboard via main (renderer clipboard-read permission is denied). */
-  readClipboard: (): Promise<{ html?: string; text?: string; image: string | null }> => ipcRenderer.invoke('app:read-clipboard')
+  readClipboard: (): Promise<{ html?: string; text?: string; rtf?: string; image: string | null }> => ipcRenderer.invoke('app:read-clipboard')
 }
 

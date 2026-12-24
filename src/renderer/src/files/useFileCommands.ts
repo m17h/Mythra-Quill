@@ -116,6 +116,7 @@ export function useFileCommands(): void {
       if (place.name || place.dirty) useDoc.setState({ ...(place.name ? { untitledName: place.name } : {}), ...(place.dirty ? { dirty: true } : {}) })
       setFileInfo({ protection: file.protection, stamp: place.path ? file.stamp : null, macros: file.macros, leftOut: [...(file.customXml ? ['custom XML data'] : []), ...(file.macros ? ['macros'] : [])] })
       syncTitle()
+      if (recovery) api.app.recovered(path)
       if (file.macros) tell('Macros Are Not Included', 'This file contains macros. Mythra Quill never runs macros and doesn’t keep them, so its contents opened as a new document. The original file is unchanged; a copy you save here won’t contain the macros.')
     }
     const open = async (path?: string, recovery = false) => {

@@ -49,7 +49,7 @@ export class Documents {
     }
     const found = sniff(path, plain)
     if (found.kind === 'unsupported') return { status: 'unsupported', message: found.message }
-    if (found.kind === 'encrypted') return { status: 'unsupported', message: `“${basename(path)}” can't be opened.` }
+    if (found.kind === 'encrypted') return { status: 'unsupported', message: `“${basename(path)}” can’t be opened.` }
     return { status: 'ok', path, bytes: plain, format: found.format, stamp: null, protection, macros: found.macros, customXml: !!found.customXml }
   }
 

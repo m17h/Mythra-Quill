@@ -9,7 +9,7 @@ export type Sniffed =
   | { kind: 'encrypted' }
   | { kind: 'unsupported'; message: string }
 
-const WORD97 = (name: string) => `“${name}” is in the old Word 97–2003 format (.doc), which Mythra Quill can't read. Open it in Word, LibreOffice or Google Docs, save it as a Word Document (.docx), and open that copy here.`
+const WORD97 = (name: string) => `“${name}” is in the old Word 97–2003 format (.doc), which Mythra Quill can’t read. Open it in Word, LibreOffice or Google Docs, save it as a Word Document (.docx), and open that copy here.`
 const PAGES = (name: string) => `“${name}” is a Pages document, which only Apple's Pages can read. In Pages (on a Mac, an iPad or at icloud.com), choose Export To › Word, then open the .docx file here.`
 const unsupported = (message: string): Sniffed => ({ kind: 'unsupported', message })
 
@@ -35,7 +35,7 @@ export function sniff(path: string, bytes: Uint8Array): Sniffed {
   if (ext === 'pages') return unsupported(PAGES(name))
   if (ext === 'doc' || ext === 'dot') return unsupported(WORD97(name))
   if (ext === 'gdoc') return unsupported(`“${name}” is only a shortcut to a Google Docs document. In Google Docs, choose File › Download › Microsoft Word, then open the .docx file here.`)
-  if (ext === 'wps' || ext === 'wpd') return unsupported(`Mythra Quill can't read “${name}”. Open it in the program that made it or in LibreOffice, save it as a Word Document (.docx), and open that copy here.`)
+  if (ext === 'wps' || ext === 'wpd') return unsupported(`Mythra Quill can’t read “${name}”. Open it in the program that made it or in LibreOffice, save it as a Word Document (.docx), and open that copy here.`)
   if (!bytes.length) return unsupported(`“${name}” is empty, so there is nothing to open.`)
   return unsupported(`“${name}” is damaged or is not the kind of file its name says.`)
 }

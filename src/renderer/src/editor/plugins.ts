@@ -14,11 +14,13 @@ import { formattingPlugin } from './formatting'
 import { paginationPlugin } from './pagination'
 import { searchPlugin } from './search'
 import { interactionPlugin } from './interaction'
+import { pasteRtfPlugin } from './pasteRtf'
 
 export function editorPlugins(): Plugin[] {
   return [
     viewOptionsPlugin(),
     interactionPlugin(),
+    pasteRtfPlugin(),
     quillInputRules(),
     ...editingKeymaps(),
     columnResizing({ cellMinWidth: 24, lastColumnResizable: true, View: QuillTableView }),

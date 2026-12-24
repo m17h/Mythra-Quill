@@ -7,7 +7,7 @@ import { formatForPath, isForeignPath } from '../../core/io/paths'
 import { atomicWrite } from './disk'
 import { protections } from './stores'
 
-interface Session extends DocumentState { ready: boolean; pending: string[]; bypassClose: boolean; checking: boolean; recoveryPending: string[]; recoverySource?: string }
+interface Session extends DocumentState { ready: boolean; pending: string[]; bypassClose: boolean; checking: boolean; recoveryPending: string[]; recoverySource?: string; recovered?: boolean }
 const sessions = new Map<number, Session>()
 const queries = new Map<string, { windowId: number; resolve: (value: DirtyResponse | null) => void }>()
 const discardChecks = new Map<number, Promise<boolean>>()
@@ -66,8 +66,6 @@ export function attachSession(win: BrowserWindow): void {
   })
   win.on('closed', () => {
     if (sessions.get(win.id)?.bypassClose) void clearRecovery(win.id)
-    const source = sessions.get(win.id)?.recoverySource
-    if (sessions.get(win.id)?.bypassClose && source) void unlink(source).catch(() => {})
     sessions.delete(win.id)
     protections.release(win.id)
     for (const [id, query] of queries) if (query.windowId === win.id) { queries.delete(id); query.resolve(null) }
@@ -132,6 +130,7 @@ export function registerFileIpc(createWindow: () => BrowserWindow): void {
   })
   ipcMain.on('app:replace-misspelling', (event, word: unknown) => { const win = owner(event); if (typeof word === 'string' && word.length <= 256) win.webContents.replaceMisspelling(word) })
   ipcMain.on('app:add-to-dictionary', (event, word: unknown) => { const win = owner(event); if (typeof word === 'string' && word.length > 0 && word.length <= 256 && !/[\r\n\0]/.test(word)) win.webContents.session.addWordToSpellCheckerDictionary(word) })
+  ipcMain.on('app:recovered', (event, path: unknown) => { const state = sessions.get(owner(event).id); if (state?.recoverySource && state.recoverySource === path) state.recovered = true })
   ipcMain.handle('app:save-recovery', async (event, bytes: unknown, protection?: string | null) => {
     const win = owner(event), held = protections.get(win.id, protection)
     if (!(bytes instanceof Uint8Array) || bytes.length > 128 * 1024 * 1024) throw new Error('Invalid recovery snapshot')
@@ -142,13 +141,14 @@ export function registerFileIpc(createWindow: () => BrowserWindow): void {
   ipcMain.handle('app:new-window', event => { owner(event); createWindow() })
   ipcMain.handle('app:read-clipboard', async event => {
     owner(event)
-    const out: { html?: string; text?: string; image: string | null } = { image: null }
+    const out: { html?: string; text?: string; rtf?: string; image: string | null } = { image: null }
     for (const item of await clipboard.read()) {
       for (const type of item.types) {
         const value = await item.getType(type)
         if (!(value instanceof Blob)) continue
         if (type === 'text/html' && !out.html) out.html = await value.text()
         else if (type === 'text/plain' && !out.text) out.text = await value.text()
+        else if (type === 'text/rtf' && !out.rtf && value.size < 60_000_000) out.rtf = await value.text()
         else if (type.startsWith('image/') && !out.image) out.image = `data:${type};base64,${Buffer.from(await value.arrayBuffer()).toString('base64')}`
       }
     }
@@ -172,7 +172,8 @@ function recoveryWork(id: number, work: () => Promise<void>): Promise<void> {
   return pending
 }
 export async function clearRecovery(id: number): Promise<void> {
-  const source = sessions.get(id)?.recoverySource
+  // A copy that was never opened (its password prompt was cancelled) stays for the next start.
+  const session = sessions.get(id), source = session?.recovered ? session.recoverySource : undefined
   await recoveryWork(id, async () => { await unlink(recoveryPath(id)).catch(() => {}); if (source) await unlink(source).catch(() => {}) })
 }
 /** Move old window ids aside before new windows can write snapshots with the same id. */
@@ -189,7 +190,7 @@ export async function findRecoveries(): Promise<string[]> {
 }
 export function restoreInWindow(win: BrowserWindow, path: string): void {
   const state = sessions.get(win.id); if (!state) return
-  state.recoverySource = path
+  state.recoverySource = path; state.recovered = false
   if (state.ready) win.webContents.send('app:restore-recovery', path)
   else state.recoveryPending.push(path)
 }
