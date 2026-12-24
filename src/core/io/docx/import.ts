@@ -9,6 +9,10 @@ import { parse, all, child, kids, val, txt, on, pathTo, type X } from './xml'
 import { readGeometry } from './drawing'
 import { readChart, hydrateChartCaches } from './charts'
 import { ommlToLatex } from './math'
+import { lineMark, readCitationResult, readListEntries, readSources } from './references'
+import { parseListCode } from '../../refs/listCodes'
+import type { ListEntry } from '../../refs/indexEntries'
+import { findStyleByName } from '../../model/styles'
 import { readRevision, readPara, readRun, readStyles, readBorders, styleId, type Props } from './properties'
 const node = (name: string, attrs: Props = {}, content: PMNode[] = [], marks: Mark[] = []) => schema.nodes[name].create(attrs, content, marks)
 const para = () => node('paragraph')
@@ -94,6 +98,7 @@ export async function importDocx(bytes: Uint8Array): Promise<PMNode> {
     const shape = all(part, 'shape').find(s => all(s, 'textpath').length)
     if (shape) { const textpath = all(shape, 'textpath')[0], fill = all(shape, 'fill')[0], style = shape.attrs.style ?? ''; attrs.settings.watermark = { text: textpath.attrs.string ?? '', color: shape.attrs.fillcolor ?? '#bfbfbf', font: /font-family:["']?([^;"']+)/.exec(textpath.attrs.style ?? '')?.[1] ?? 'Calibri', opacity: Number(fill?.attrs.opacity ?? .5), layout: /rotation:(315|-45)/.test(style) ? 'diagonal' : 'horizontal' }; break }
   }
+  for (const r of rels.values()) if (r.type.endsWith('/customXml')) { const found = readSources(parts.get(r.target)); if (found) { attrs.settings.bibliography = found; break } }
   const partComments = new Map<string, Set<string>>()
   const comments = all(parts.get(partFor('comments')), 'comment')
   const extended = all(parts.get('word/commentsExtended.xml'), 'commentEx')
@@ -106,9 +111,14 @@ export async function importDocx(bytes: Uint8Array): Promise<PMNode> {
     inspect(tree); bookmarkInfo.set(path, info)
   }
   const noteBusy = new Set<string>()
-  type FieldState = { instruction: string; result: PMNode[]; separate: boolean; depth: number }
+  type FieldState = { instruction: string; result: PMNode[]; separate: boolean; depth: number; tabs?: Props[]; flushed?: boolean }
   const unfinishedFields = new Map<string, FieldState>()
-  const tocCache = new WeakMap<PMNode, Props[]>()
+  const tocCache = new WeakMap<PMNode, Props>()
+  /** Attributes of a generated list node from its field code and result. */
+  const listAttrs = (code: string, result: PMNode[], tabs?: Props[]): Props | null => {
+    const list = parseListCode(code, name => (findStyleByName(attrs.styles, name) ?? attrs.styles.styles.find(s => s.id === name))?.id)
+    return list && { ...list, title: '', leader: tabs?.find((t: Props) => t.align === 'right')?.leader ?? 'dot', entries: readListEntries(result, list.kind, list.showPageNumbers) }
+  }
   function inlines(x: X, part: string, inherited: Mark[] = []): PMNode[] {
     const out: PMNode[] = [], r = relationships(part)
     const activeComments = partComments.get(part) ?? new Set<string>()
@@ -116,23 +126,18 @@ export async function importDocx(bytes: Uint8Array): Promise<PMNode> {
     const push = (n: PMNode) => out.push(n)
     let field: FieldState | null = unfinishedFields.get(part) ?? null
     unfinishedFields.delete(part)
-    const level = Number(/^TOC([1-9])$/.exec(readPara(child(x, 'pPr')).styleId ?? '')?.[1] ?? 1)
-    if (field?.separate && field.result.length && x.name === 'p') field.result.push(node('bookmark', { name: '__toc_level_' + level }))
-    const emit = (n: PMNode) => { if (field) { if (field.separate) { if (!field.result.length) field.result.push(node('bookmark', { name: '__toc_level_' + level })); field.result.push(n) } } else push(n) }
-    const finish = (instruction: string, result: PMNode[], marks: Mark[]) => {
-      const code = instruction.trim(), type = code.split(/\s/)[0]?.toUpperCase() ?? 'OTHER', text = result.map(n => n.type.name === 'tab' ? '\t' : n.type.name === 'hard_break' ? '\n' : n.text ?? n.attrs.result ?? '').join('')
+    const paraProps = readPara(child(x, 'pPr')), level = lineMark(paraProps.styleId)
+    if (field?.separate && x.name === 'p') field.tabs ??= paraProps.tabs
+    if (field?.separate && field.result.length && x.name === 'p') field.result.push(node('bookmark', { name: level }))
+    const emit = (n: PMNode) => { if (field) { if (field.separate) { if (!field.result.length) { field.result.push(node('bookmark', { name: level })); field.tabs ??= paraProps.tabs } field.result.push(n) } } else push(n) }
+    const finish = (instruction: string, result: PMNode[], marks: Mark[], tabs?: Props[]) => {
+      const code = instruction.trim(), type = code.startsWith('=') ? 'FORMULA' : code.split(/\s/)[0]?.toUpperCase() ?? 'OTHER', text = result.map(n => n.type.name === 'tab' ? '\t' : n.type.name === 'hard_break' ? '\n' : n.text ?? n.attrs.result ?? '').join('')
       if (type === 'HYPERLINK') { const href = /HYPERLINK\s+"([^"]+)"/i.exec(code)?.[1] ?? /HYPERLINK\s+(\S+)/i.exec(code)?.[1] ?? ''; const anchor = /\\l\s+"([^"]+)"/.exec(code)?.[1]; for (const n of result) emit(n.mark([...n.marks, schema.marks.link.create({ href: anchor ? '#' + anchor : href })])); return }
+      if (type === 'CITATION') { const c = readCitationResult(result); if (c.lead) emit(schema.text(c.lead, marks)); emit(node('field', { fieldType: type, instruction: code, result: c.result, format: c.format }, [], marks.filter(m => m.type.name !== 'italic'))); return }
+      if (type === 'XE') { emit(node('field', { fieldType: type, instruction: code }, [], marks.filter(m => m.type.name !== 'hidden'))); return }
       const output = node('field', { fieldType: type, instruction: code, result: text, format: /\\[@#]\s+"([^"]+)"/.exec(code)?.[1] ?? null }, [], marks)
-      if (type === 'TOC') {
-        const entries: Props[] = []; let entry: Props = { text: '', level: 1, target: '', page: null }, page = false
-        const flush = () => { if (entry.text || entry.page != null) entries.push(entry) }
-        for (const n of result) {
-          if (n.type.name === 'bookmark' && n.attrs.name.startsWith('__toc_level_')) { flush(); entry = { text: '', level: Number(n.attrs.name.slice(12)) || 1, target: '', page: null }; page = false }
-          else if (n.type.name === 'tab') page = true
-          else { const s = n.text ?? n.attrs.result ?? ''; if (page) entry.page = /^\d+$/.test(s) ? Number(s) : entry.page; else entry.text += s; const link = n.marks.find(m => m.type.name === 'link'); if (link?.attrs.href.startsWith('#')) entry.target = link.attrs.href.slice(1) }
-        }
-        flush(); tocCache.set(output, entries)
-      }
+      const list = listAttrs(code, result, tabs)
+      if (list) tocCache.set(output, list)
       emit(output)
     }
     const walk = (e: X, marks: Mark[]) => {
@@ -141,8 +146,8 @@ export async function importDocx(bytes: Uint8Array): Promise<PMNode> {
       const annotations = [...marks, ...[...activeComments].filter(id => !marks.some(m => m.type.name === 'comment' && m.attrs.id === id)).map(id => schema.marks.comment.create({ id }))]
       if (e.name === 'r') { const ms = [...annotations, ...marksFor(child(e, 'rPr'))]; for (const c of e.children) if (c.name !== 'rPr') walk(c, ms); return }
       if (e.name === 't' || e.name === 'delText') { const s = txt(e); if (s) emit(schema.text(s, annotations)); return }
-      if (e.name === 'instrText') { if (field) field.instruction += txt(e); return }
-      if (e.name === 'fldChar') { if (e.attrs.fldCharType === 'begin') { if (field) field.depth++; else field = { instruction: '', result: [], separate: false, depth: 0 } } else if (e.attrs.fldCharType === 'separate' && field && !field.depth) field.separate = true; else if (e.attrs.fldCharType === 'end' && field) { if (field.depth) field.depth--; else { const f = field; field = null; finish(f.instruction, f.result, annotations) } } return }
+      if (e.name === 'instrText') { if (field && !(field.depth && field.separate)) field.instruction += txt(e); return }
+      if (e.name === 'fldChar') { if (e.attrs.fldCharType === 'begin') { if (field) field.depth++; else field = { instruction: '', result: [], separate: false, depth: 0 } } else if (e.attrs.fldCharType === 'separate' && field && !field.depth) field.separate = true; else if (e.attrs.fldCharType === 'end' && field) { if (field.depth) field.depth--; else { const f = field; field = null; if (!f.flushed) finish(f.instruction, f.result, annotations, f.tabs) } } return }
       if (e.name === 'fldSimple') { finish(e.attrs.instr ?? '', inlines(e, part, annotations), annotations); return }
       if (e.name === 'hyperlink') { const href = e.attrs.anchor ? '#' + e.attrs.anchor : r.get(e.attrs.id)?.target ?? ''; for (const c of e.children) walk(c, [...annotations, schema.marks.link.create({ href, title: e.attrs.tooltip ?? null })]); return }
       if (e.name === 'ins' || e.name === 'del') { for (const c of e.children) walk(c, [...annotations, schema.marks[e.name === 'ins' ? 'insertion' : 'deletion'].create({ id: e.attrs.id, author: e.attrs.author ?? '', date: e.attrs.date ?? '' })]); return }
@@ -207,12 +212,16 @@ export async function importDocx(bytes: Uint8Array): Promise<PMNode> {
         if (anchor) a.id = anchor.attrs.name
         for (const n of inline) {
           if (n.type.name === 'field' && n.attrs.fieldType === '__PAGE_BREAK') { if (run.length) flush(); out.push(node('page_break')) }
-          else if (n.type.name === 'field' && n.attrs.fieldType === 'TOC') {
+          else if (tocCache.has(n)) {
             if (run.length) flush()
-            out.push(node('toc', { levels: Number(/"1-(\d)"/.exec(n.attrs.instruction)?.[1] ?? 3), title: '', entries: tocCache.get(n) ?? [], hyperlinks: /\\h\b/.test(n.attrs.instruction), showPageNumbers: !/\\n\b/.test(n.attrs.instruction), leader: a.tabs?.find((t: Props) => t.align === 'right')?.leader ?? 'dot' }))
+            out.push(node('toc', tocCache.get(n)!))
           } else run.push(n)
         }
         if (run.length || !inline.length && !unfinishedFields.has(part)) flush()
+      } else if (c.name === 'tbl' && /^\s*BIBLIOGRAPHY\b/i.test(unfinishedFields.get(part)?.instruction ?? '')) {
+        // Word lays numbered bibliographies (IEEE) out as a table inside the field: one entry per row.
+        const tab: X = { name: 'r', attrs: {}, text: '', children: [{ name: 'tab', attrs: {}, text: '', children: [] }] }
+        for (const tr of kids(c, 'tr')) inlines({ name: 'p', attrs: {}, text: '', children: kids(tr, 'tc').flatMap((tc, i) => [...(i ? [tab] : []), ...all(tc, 'p').flatMap(p => p.children.filter(x => x.name !== 'pPr'))]) }, part, inherited)
       } else if (c.name === 'tbl') out.push(table(c, part, inherited))
       else if (c.name === 'sdt') { const content = child(c, 'sdtContent'); if (content) out.push(...blocks(content, part, inherited)) }
       else if (c.name === 'customXml') out.push(...blocks(c, part, inherited))
@@ -232,17 +241,20 @@ export async function importDocx(bytes: Uint8Array): Promise<PMNode> {
     return a
   }
   const sections: PMNode[] = []; let pending: PMNode[] = []
+  // A columned INDEX field spans three sections; its entries belong to the middle one.
+  const flushIndex = () => { const f = unfinishedFields.get(main); if (!f?.separate || f.flushed || !f.result.length || !/^\s*INDEX\b/i.test(f.instruction)) return; const list = listAttrs(f.instruction, f.result, f.tabs); if (list) { pending.push(node('toc', list)); f.result = []; f.flushed = true } }
   for (const c of root.children) { if (c.name === 'sectPr') { sections.push(node('section', section(c), pending.length ? pending : [para()])); pending = []; continue }
     const sect = child(child(c, 'pPr'), 'sectPr')
+    if (sect && c.children.every(x => x.name === 'pPr')) flushIndex()
     const carrier = sect && pending.length && pending.at(-1)?.type.name !== 'paragraph' && c.children.every(x => x.name === 'pPr') && child(c, 'pPr')?.children.every(x => x.name === 'sectPr')
     if (!carrier) pending.push(...blocks({ name: 'container', attrs: {}, text: '', children: [c] }, main))
-    if (sect) { sections.push(node('section', section(sect), pending.length ? pending : [para()])); pending = [] }
+    if (sect) { flushIndex(); sections.push(node('section', section(sect), pending.length ? pending : [para()])); pending = [] }
   }
   if (pending.length || !sections.length) sections.push(node('section', section(), pending.length ? pending : [para()]))
   // Fold Word's preceding TOC Heading into the model's atomic TOC title.
   const folded = sections.map(s => {
     const content: PMNode[] = []
-    s.forEach(n => { const previous = content.at(-1); if (n.type.name === 'toc' && previous?.type.name === 'paragraph' && previous.attrs.styleId === 'TOCHeading') { content.pop(); content.push(node('toc', { ...n.attrs, title: previous.textContent })) } else content.push(n) })
+    s.forEach(n => { const previous = content.at(-1); if (n.type.name === 'toc' && n.attrs.kind === 'toc' && previous?.type.name === 'paragraph' && previous.attrs.styleId === 'TOCHeading') { content.pop(); content.push(node('toc', { ...n.attrs, title: previous.textContent })) } else content.push(n) })
     return node('section', s.attrs, content)
   })
   const withIds = withBlockIds(node('doc', attrs, folded)), anchors = new Map<string, string>()

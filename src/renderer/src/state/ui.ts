@@ -39,7 +39,7 @@ export type DialogState =
   | { type: 'chart'; pos?: number }
   | { type: 'shape' }
   | { type: 'image' }
-  | { type: 'toc' }
+  | import('@renderer/dialogs/references/state').ReferenceDialogState
   | { type: 'watermark' }
   | { type: 'message'; title: string; message: string; buttons?: string[]; onResult?: (button: string) => void }
   | { type: 'prompt'; title: string; label: string; value?: string; onOk: (value: string) => void }

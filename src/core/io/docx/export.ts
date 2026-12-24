@@ -6,6 +6,9 @@ import { tag, esc, w, xml, wrap, orderedXml } from './xml'
 import { drawing, shapeXml, SHAPE_URI } from './drawing'
 import { chartXml, chartWorkbook } from './charts'
 import { latexToOmml } from './math'
+import { citationXml, fieldBegin, fieldEnd, listXml, markerFieldXml, sourcesPropsXml, sourcesXml } from './references'
+import { listCode, type ListAttrs } from '../../refs/listCodes'
+import { findStyle } from '../../model/styles'
 import { revisionAttrs, writePara, writeRun, writeBorders, rgb, type Props } from './properties'
 const REL = 'http://schemas.openxmlformats.org/officeDocument/2006/relationships/'
 const CT = 'application/vnd.openxmlformats-officedocument.wordprocessingml.'
@@ -46,6 +49,11 @@ export async function exportDocx(doc: PMNode): Promise<Uint8Array> {
     return extra + writeRun(p)
   }
   function field(instruction: string, result: string, props = ''): string { return run(tag('w:fldChar', { 'w:fldCharType': 'begin' })) + run(tag('w:instrText', { 'xml:space': 'preserve' }, esc(' ' + instruction + ' '))) + run(tag('w:fldChar', { 'w:fldCharType': 'separate' })) + textRun(result, props) + run(tag('w:fldChar', { 'w:fldCharType': 'end' })) }
+  let sdtId = 910000000, textWidth = 468
+  // Word has no notes-and-bibliography style: locked fields keep the text Quill formatted.
+  const notesStyle = attrs.settings.bibliography?.style === 'chicago-notes'
+  const refs = (part: string) => ({ run, textRun, anchorName, sdtId: () => ++sdtId, hyperlink: (url: string, body: string) => tag('w:hyperlink', { 'r:id': rel(part, 'hyperlink', url, true) }, body) })
+  const codeOf = (n: PMNode) => listCode(n.attrs as ListAttrs, id => findStyle(attrs.styles, id)?.name ?? id)
   function image(n: PMNode, part: string): string {
     const a = n.attrs, match = /^data:([^;,]+);base64,([\s\S]+)$/.exec(a.src)
     if (!match) return textRun(a.alt || '[Image]') // Never fetch external URLs during export.
@@ -61,7 +69,8 @@ export async function exportDocx(doc: PMNode): Promise<Uint8Array> {
       case 'text': out = textRun(n.text!, props, deleted); break
       case 'tab': out = run(tag('w:tab'), props); break
       case 'hard_break': out = run(tag('w:br', { 'w:type': a.type === 'column' ? 'column' : 'textWrapping' }), props); break
-      case 'field': out = field(a.instruction || a.fieldType, a.result ?? '', props); break
+      case 'field': if (a.fieldType === 'CITATION') { out = citationXml(refs(part), a as { instruction: string; result: string; format: string | null }, props, notesStyle); break } if (a.fieldType === 'XE') { out = markerFieldXml(refs(part), a.instruction); break }
+        out = field(a.instruction || a.fieldType, a.result ?? '', props); break
       case 'bookmark': {
         if (a.kind === 'end') { const id = bookmarkRanges.get(part + ':' + a.name); if (id != null) { out = tag('w:bookmarkEnd', { 'w:id': id }); bookmarkRanges.delete(part + ':' + a.name) } }
         else { const id = bookmarkId++; out = tag('w:bookmarkStart', { 'w:id': id, 'w:name': a.name }); if (a.kind === 'start') bookmarkRanges.set(part + ':' + a.name, id); else out += tag('w:bookmarkEnd', { 'w:id': id }) }
@@ -111,18 +120,13 @@ export async function exportDocx(doc: PMNode): Promise<Uint8Array> {
     })
     return tag('w:tbl', {}, tag('w:tblPr', {}, pr) + tag('w:tblGrid', {}, Array.from({ length: Math.max(grid.length, maxCol) }, (_, i) => tag('w:gridCol', { 'w:w': Math.round((grid[i] ?? 96) * 15) })).join('')) + rows.join(''))
   }
-  function block(n: PMNode, part: string, sect = '', prefix = ''): string {
+  function block(n: PMNode, part: string, sect = '', prefix = '', suffix = '', open = true, close = true): string {
     const a = n.attrs
-    if (n.type.name === 'paragraph') { let content = prefix; n.forEach(c => { content += inline(c, part) }); if (a.id) { const id = bookmarkId++; content = tag('w:bookmarkStart', { 'w:id': id, 'w:name': anchorName(a.id) }) + content + tag('w:bookmarkEnd', { 'w:id': id }) } return tag('w:p', {}, tag('w:pPr', {}, writePara(a, nums) + sect) + content) }
+    if (n.type.name === 'paragraph') { let content = prefix; n.forEach(c => { content += inline(c, part) }); content += suffix; if (a.id) { const id = bookmarkId++; content = tag('w:bookmarkStart', { 'w:id': id, 'w:name': anchorName(a.id) }) + content + tag('w:bookmarkEnd', { 'w:id': id }) } return tag('w:p', {}, tag('w:pPr', {}, writePara(a, nums) + sect) + content) }
     if (n.type.name === 'table') return table(n, part)
     if (n.type.name === 'page_break') return tag('w:p', {}, run(tag('w:br', { 'w:type': 'page' })))
     if (n.type.name === 'horizontal_rule') return tag('w:p', {}, tag('w:pPr', {}, writeBorders('pBdr', { bottom: { style: 'single', width: .5, color: '#000000' } })))
-    if (n.type.name === 'toc') {
-      const entries = a.entries as Props[], instruction = `TOC \\o "1-${a.levels}"${a.hyperlinks ? ' \\h' : ''}${a.showPageNumbers ? '' : ' \\n "1-9"'} \\z \\u`
-      const begin = run(tag('w:fldChar', { 'w:fldCharType': 'begin' })) + run(tag('w:instrText', { 'xml:space': 'preserve' }, esc(' ' + instruction + ' '))) + run(tag('w:fldChar', { 'w:fldCharType': 'separate' }))
-      const cached = (entries.length ? entries : [{ text: '', level: 1 }]).map((e, i) => { const value = textRun(e.text) + (a.showPageNumbers ? run(tag('w:tab')) + textRun(e.page == null ? '' : String(e.page)) : ''); return tag('w:p', {}, tag('w:pPr', {}, w('pStyle', 'TOC' + e.level)) + (i === 0 ? begin : '') + (a.hyperlinks && e.target ? tag('w:hyperlink', { 'w:anchor': anchorName(e.target) }, value) : value) + (i === Math.max(entries.length, 1) - 1 ? run(tag('w:fldChar', { 'w:fldCharType': 'end' })) : '')) }).join('')
-      return (a.title ? tag('w:p', {}, tag('w:pPr', {}, w('pStyle', 'TOCHeading')) + textRun(a.title)) : '') + cached
-    }
+    if (n.type.name === 'toc') return listXml(refs(part), n, codeOf(n), textWidth, { open, close, lock: a.kind === 'bibliography' && notesStyle })
     return ''
   }
   function blocks(parent: PMNode, part: string): string { let s = ''; parent.forEach(c => { s += block(c, part) }); return s }
@@ -145,7 +149,12 @@ export async function exportDocx(doc: PMNode): Promise<Uint8Array> {
     if (a.titlePage) out += w('titlePg'); out += tag('w:pgNumType', { 'w:start': a.pageNumberStart, 'w:fmt': a.pageNumberFormat }) + w('vAlign', a.vAlign)
     return tag('w:sectPr', {}, out)
   }
-  let body = ''; doc.forEach((s, _offset, i) => { const sp = section(s.attrs); s.forEach((b, _o, j) => { body += block(b, 'word/document.xml', i < doc.childCount - 1 && j === s.childCount - 1 && b.type.name === 'paragraph' ? sp : '') }); if (i === doc.childCount - 1) body += sp; else if (s.lastChild?.type.name !== 'paragraph') body += tag('w:p', {}, tag('w:pPr', {}, sp)) })
+  // Word starts an INDEX field in the section before a columned index and ends it in the one after.
+  const indexSection = (i: number) => { const s = i > 0 && i < doc.childCount - 1 ? doc.child(i) : null, n = s?.childCount === 1 && s.attrs.breakType === 'continuous' ? s.firstChild! : null; return n?.type.name === 'toc' && n.attrs.kind === 'index' ? n : null }
+  let body = ''; doc.forEach((s, _offset, i) => { const sp = section(s.attrs), next = indexSection(i + 1), start = next ? fieldBegin(refs('word/document.xml'), codeOf(next)) : '', own = indexSection(i), end = indexSection(i - 1) ? fieldEnd(refs('word/document.xml')) : '', cols = s.attrs.columns
+    textWidth = s.attrs.pageWidth - s.attrs.margins.left - s.attrs.margins.right; if (cols?.count > 1) textWidth = (textWidth - cols.space * (cols.count - 1)) / cols.count
+    if (end && s.firstChild?.type.name !== 'paragraph') body += tag('w:p', {}, end)
+    s.forEach((b, _o, j) => { const last = j === s.childCount - 1 && b.type.name === 'paragraph'; body += block(b, 'word/document.xml', i < doc.childCount - 1 && last ? sp : '', j === 0 && b.type.name === 'paragraph' ? end : '', last ? start : '', !own, !own) }); if (i === doc.childCount - 1) body += sp; else if (s.lastChild?.type.name !== 'paragraph') body += tag('w:p', {}, tag('w:pPr', {}, sp) + start) })
   addPart('word/document.xml', wrap('document', (attrs.settings.pageColor ? tag('w:background', { 'w:color': rgb(attrs.settings.pageColor) }) : '') + tag('w:body', {}, body)), CT + 'document.main+xml')
   let styles = tag('w:docDefaults', {}, tag('w:rPrDefault', {}, tag('w:rPr', {}, writeRun(attrs.styles.defaults.run) + tag('w:lang', { 'w:val': attrs.settings.language }))) + tag('w:pPrDefault', {}, tag('w:pPr', {}, writePara(attrs.styles.defaults.para, nums))))
   for (const s of attrs.styles.styles) { let content = w('name', s.name) + (s.basedOn ? w('basedOn', s.basedOn) : '') + (s.next ? w('next', s.next) : '') + (s.quick ? w('qFormat') : '') + (s.hidden ? w('hidden') : '') + (s.priority != null ? w('uiPriority', s.priority) : '') + tag('w:pPr', {}, writePara(s.para ?? {}, nums)) + tag('w:rPr', {}, writeRun(s.run ?? {}))
@@ -160,6 +169,7 @@ export async function exportDocx(doc: PMNode): Promise<Uint8Array> {
   addPart('word/fontTable.xml', wrap('fonts', [...fonts].map(name => tag('w:font', { 'w:name': name })).join('')), CT + 'fontTable+xml'); rel('word/document.xml', 'fontTable', 'fontTable.xml')
   for (const kind of ['footnote', 'endnote']) if (noteLists[kind].length) { const part = `word/${kind}s.xml`; let notes = [-1, 0].map((id, i) => tag(`w:${kind}`, { 'w:type': i ? 'continuationSeparator' : 'separator', 'w:id': id }, tag('w:p', {}, run(tag(i ? 'w:continuationSeparator' : 'w:separator'))))).join(''); for (let i = 0; i < noteLists[kind].length && i < 10000; i++) { const note = noteLists[kind][i]; notes += tag(`w:${kind}`, { 'w:id': note.id }, (note.content[0]?.type.name !== 'paragraph' ? tag('w:p', {}, run(tag('w:' + kind + 'Ref'))) : '') + note.content.map((n, j) => block(n, part, '', j === 0 ? run(tag('w:' + kind + 'Ref')) : '')).join('')) } addPart(part, wrap(kind + 's', notes), CT + kind + 's+xml'); rel('word/document.xml', kind + 's', kind + 's.xml') }
   if (attrs.comments.length) { let content = '', extended = ''; attrs.comments.forEach((c, i) => { const pid = (i + 1).toString(16).toUpperCase().padStart(8, '0'); content += tag('w:comment', { 'w:id': i, 'w:author': c.author, 'w:initials': c.initials, 'w:date': c.date || undefined }, tag('w:p', { 'w14:paraId': pid }, textRun(c.text))); extended += tag('w15:commentEx', { 'w15:paraId': pid, 'w15:done': c.resolved ? 1 : 0, 'w15:paraIdParent': c.parentId && comments.has(c.parentId) ? (comments.get(c.parentId)! + 1).toString(16).toUpperCase().padStart(8, '0') : undefined }) }); addPart('word/comments.xml', wrap('comments', content), CT + 'comments+xml'); rel('word/document.xml', 'comments', 'comments.xml'); addPart('word/commentsExtended.xml', xml(`<w15:commentsEx xmlns:w15="http://schemas.microsoft.com/office/word/2012/wordml">${extended}</w15:commentsEx>`), 'application/vnd.ms-word.commentsExtended+xml'); const rid = rel('word/document.xml', 'commentsExtended', 'commentsExtended.xml'); relationships.get('word/document.xml')!.find(r => r.id === rid)!.type = 'http://schemas.microsoft.com/office/2011/relationships/commentsExtended' }
+  if (attrs.settings.bibliography && (attrs.settings.bibliography.sources.length || attrs.settings.bibliography.style !== 'apa')) { let k = 1; while (zip.file(`customXml/item${k}.xml`)) k++; addPart(`customXml/item${k}.xml`, sourcesXml(attrs.settings.bibliography), 'application/xml'); addPart(`customXml/itemProps${k}.xml`, sourcesPropsXml(), 'application/vnd.openxmlformats-officedocument.customXmlProperties+xml'); rel('word/document.xml', 'customXml', `../customXml/item${k}.xml`); rel(`customXml/item${k}.xml`, 'customXmlProps', `itemProps${k}.xml`) }
   const meta = attrs.metadata; const core = Object.entries({ 'dc:title': meta.title, 'dc:subject': meta.subject, 'dc:creator': meta.author, 'cp:keywords': meta.keywords, 'dc:description': meta.description, 'cp:lastModifiedBy': meta.lastModifiedBy, 'cp:revision': meta.revision }).map(([k, v]) => tag(k, {}, esc(v))).join('') + ['created', 'modified'].map(k => tag('dcterms:' + k, { 'xsi:type': 'dcterms:W3CDTF' }, esc((meta as unknown as Props)[k]))).join('')
   addPart('docProps/core.xml', xml(`<cp:coreProperties xmlns:cp="http://schemas.openxmlformats.org/package/2006/metadata/core-properties" xmlns:dc="http://purl.org/dc/elements/1.1/" xmlns:dcterms="http://purl.org/dc/terms/" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance">${core}</cp:coreProperties>`), 'application/vnd.openxmlformats-package.core-properties+xml')
   addPart('docProps/app.xml', xml('<Properties xmlns="http://schemas.openxmlformats.org/officeDocument/2006/extended-properties"><Application>Mythra Quill</Application><AppVersion>1.0</AppVersion></Properties>'), 'application/vnd.openxmlformats-officedocument.extended-properties+xml')

@@ -1,4 +1,4 @@
-/** Insert Table, Convert Text to Table, Link, Bookmark, Symbol, Equation, Date & Time, Field, Caption, Chart, TOC, Table Properties. */
+/** Insert Table, Convert Text to Table, Link, Bookmark, Symbol, Equation, Date & Time, Field, Chart, Table Properties. */
 import { useEffect, useMemo, useState, type JSX } from 'react'
 import { KATEX_MACROS, loadKatex } from '@renderer/editor/render'
 import * as core from '@core/commands'
@@ -186,30 +186,6 @@ export function FieldDialog(): JSX.Element {
   return <Modal title="Field" width={380} onOk={() => exec(core.insertField(type, type === 'DATE' || type === 'TIME' ? { format: type === 'TIME' ? 'h:mm am/pm' : format } : {}), true, 'text')}>
     <div className="list-box" style={{ height: 200 }} role="listbox" aria-label="Field names">{FIELDS.map(([t, d]) => <div key={t} role="option" aria-selected={type === t} className={`list-item ${type === t ? 'active' : ''}`} onClick={() => setType(t)}><b className="mono">{t}</b><span className="muted">{d}</span></div>)}</div>
     {type === 'DATE' && <Field label="Date format:"><select value={format} onChange={e => setFormat(e.target.value)}>{DATE_FORMATS.slice(0, 11).map(f => <option key={f} value={f}>{f}</option>)}</select></Field>}
-  </Modal>
-}
-
-export function CaptionDialog(): JSX.Element {
-  const inTable = Boolean(tableAt())
-  const [label, setLabel] = useState<'Figure' | 'Table' | 'Equation'>(inTable ? 'Table' : 'Figure')
-  const [text, setText] = useState('')
-  const [position, setPosition] = useState<'above' | 'below'>(inTable ? 'above' : 'below')
-  return <Modal title="Caption" width={360} onOk={() => exec(core.insertCaption(label, text.trim(), position))}>
-    <Field label="Caption:"><div className="caption-input"><span>{label} 1</span><input value={text} placeholder=": description" onChange={e => setText(e.target.value)} data-autofocus /></div></Field>
-    <div className="grid2">
-      <Field label="Label:"><select value={label} onChange={e => setLabel(e.target.value as typeof label)}><option>Figure</option><option>Table</option><option>Equation</option></select></Field>
-      <Field label="Position:"><select value={position} onChange={e => setPosition(e.target.value as 'above' | 'below')}><option value="above">Above selected item</option><option value="below">Below selected item</option></select></Field>
-    </div>
-  </Modal>
-}
-
-export function TocDialog(): JSX.Element {
-  const [levels, setLevels] = useState(3)
-  const [title, setTitle] = useState('Contents')
-  return <Modal title="Table of Contents" width={340} onOk={() => exec(core.insertToc({ levels, title }))}>
-    <Field label="Title:"><input value={title} onChange={e => setTitle(e.target.value)} /></Field>
-    <Field label="Show levels:"><input type="number" min={1} max={9} value={levels} onChange={e => setLevels(Math.max(1, Math.min(9, Number(e.target.value) || 3)))} /></Field>
-    <div className="toc-preview">{Array.from({ length: Math.min(levels, 4) }, (_, i) => <div key={i} style={{ paddingLeft: i * 14 }}>Heading {i + 1} <span className="toc-dots" /> {i + 1}</div>)}</div>
   </Modal>
 }
 

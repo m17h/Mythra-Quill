@@ -4,6 +4,7 @@ import { editingCommands } from './editing'
 import { formattingCommands } from './formatting'
 import { insertingCommands } from './inserting'
 import { layoutCommands } from './layout'
+import { referenceCommands } from './references'
 import { reviewCommands } from './review'
 import { viewCommands } from './view'
 import { tableCommands } from './tables'
@@ -22,7 +23,7 @@ let registered = false
 export function registerAllCommands(): void {
   if (registered) return
   registered = true
-  const defs = [...editingCommands(), ...formattingCommands(), ...insertingCommands(), ...layoutCommands(), ...reviewCommands(), ...viewCommands(), ...tableCommands()]
+  const defs = [...editingCommands(), ...formattingCommands(), ...insertingCommands(), ...layoutCommands(), ...reviewCommands(), ...viewCommands(), ...tableCommands(), ...referenceCommands()]
   for (const d of defs) d.scope ??= scopeOf(d.id)
   register(defs)
 }

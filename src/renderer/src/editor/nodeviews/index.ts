@@ -11,6 +11,8 @@ import { docAttrs } from '@core/model/document'
 import { applyImageAttrs, applyWrap, renderChart, renderEquation, renderShape } from '../render'
 import { requestRelayout } from '../events'
 import { openPopover } from '../popover'
+import { GeneratedListView } from './generatedList'
+import { renderField } from '../fieldText'
 import { openNoteEditor } from '../noteEditor'
 import { effectiveParagraph, paragraphRender } from '../layout/props'
 import { authorColor, noteLabel } from '../layout/pure'
@@ -215,7 +217,7 @@ class FieldView implements NodeView {
     const ctx = specOf<{ page?: number; numPages?: number; sectionPages?: number }>(decos, 'fieldContext') ?? {}
     let text: string
     try { text = (String(this.node.attrs.fieldType).toUpperCase() === 'PAGE' && (ctx as { pageLabel?: string }).pageLabel) ? (ctx as { pageLabel: string }).pageLabel : fieldResult(this.node, { ...ctx, doc: this.view.state.doc }) } catch { text = this.node.attrs.result ?? '' }
-    this.dom.textContent = text || '​'
+    renderField(this.dom, this.node, text || '​')
     this.dom.dataset.field = String(this.node.attrs.fieldType)
     this.dom.title = `{ ${this.node.attrs.instruction || this.node.attrs.fieldType} }`
   }
@@ -229,75 +231,6 @@ class FieldView implements NodeView {
   }
   ignoreMutation(): boolean { return true }
 }
-
-// ---------- table of contents ----------
-interface TocEntry { text: string; level: number; target?: string | null; page?: number | null }
-class TocView implements NodeView {
-  dom: HTMLElement
-  constructor(private node: PMNode, private view: EditorView, decos: readonly Decoration[]) {
-    this.dom = document.createElement('div')
-    this.dom.className = 'q-toc'
-    this.dom.contentEditable = 'false'
-    this.render(decos)
-  }
-  private render(decos: readonly Decoration[]): void {
-    const pages = specOf<Record<string, number>>(decos, 'tocPages') ?? {}
-    const sheet = docAttrs(this.view.state.doc).styles
-    const a = this.node.attrs
-    this.dom.textContent = ''
-    if (a.title) {
-      const t = document.createElement('p')
-      const r = paragraphRender(effectiveParagraph(sheet, { styleId: sheet.styles.some(s => s.id === 'TOCHeading') ? 'TOCHeading' : 'Heading1' }), 'TOCHeading')
-      t.setAttribute('style', r.style)
-      t.className = 'q-toc-title'
-      t.textContent = a.title
-      this.dom.appendChild(t)
-    }
-    const entries = (a.entries ?? []) as TocEntry[]
-    if (!entries.length) {
-      const p = document.createElement('p'); p.className = 'q-toc-empty'; p.textContent = 'No table of contents entries found. Apply heading styles, then update the table.'
-      this.dom.appendChild(p)
-    }
-    for (const e of entries) {
-      const level = Math.max(1, Math.min(9, e.level || 1))
-      const styleId = sheet.styles.some(s => s.id === `TOC${level}`) ? `TOC${level}` : 'Normal'
-      const eff = effectiveParagraph(sheet, { styleId, ...(styleId === 'Normal' ? { indentLeft: (level - 1) * 12 } : {}) })
-      const r = paragraphRender(eff, styleId)
-      const p = document.createElement('p')
-      p.className = 'q-toc-entry'
-      p.setAttribute('style', `${r.style};text-indent:0`)
-      const text = document.createElement('span'); text.className = 'q-toc-text'; text.textContent = e.text
-      p.appendChild(text)
-      if (a.showPageNumbers !== false) {
-        const leader = document.createElement('span'); leader.className = `q-toc-leader q-leader-${a.leader ?? 'dot'}`
-        const page = document.createElement('span'); page.className = 'q-toc-page'
-        const live = e.target ? pages[e.target] : undefined
-        page.textContent = String(live ?? e.page ?? '')
-        p.append(leader, page)
-      }
-      if (e.target) {
-        p.dataset.target = e.target
-        if (a.hyperlinks !== false) p.title = `${isMac() ? 'Cmd' : 'Ctrl'}+Click to follow link`
-        p.addEventListener('mousedown', ev => {
-          if (!(ev.ctrlKey || ev.metaKey) || a.hyperlinks === false) return
-          ev.preventDefault(); ev.stopPropagation()
-          jumpToBlock(this.view, e.target!)
-        })
-      }
-      this.dom.appendChild(p)
-    }
-  }
-  update(node: PMNode, decos: readonly Decoration[]): boolean {
-    if (node.type !== this.node.type) return false
-    this.node = node
-    this.render(decos)
-    return true
-  }
-  stopEvent(e: Event): boolean { return e.type === 'mousedown' && this.node.attrs.hyperlinks !== false && !!(e.target as HTMLElement).closest?.('.q-toc-entry[data-target]') && ((e as MouseEvent).ctrlKey || (e as MouseEvent).metaKey) }
-  ignoreMutation(): boolean { return true }
-}
-
-const isMac = () => typeof navigator !== 'undefined' && /Mac|iPhone|iPad/.test(navigator.platform || navigator.userAgent)
 
 /** Move the cursor to the start of a block (paragraph id) and scroll it into view. */
 export function jumpToBlock(view: EditorView, id: string): boolean {
@@ -366,7 +299,7 @@ export function createNodeViews(opts: { nested?: boolean } = {}): Record<string,
     chart: (node, view, getPos) => new ChartView(node, view, getPos),
     footnote: (node, view, getPos, decos) => new NoteView(node, view, getPos, decos, !!opts.nested),
     field: (node, view, _getPos, decos) => new FieldView(node, view, decos),
-    toc: (node, view, _getPos, decos) => new TocView(node, view, decos),
+    toc: (node, view, _getPos, decos) => new GeneratedListView(node, view, decos, jumpToBlock),
     equation: (node, view, getPos) => new EquationView(node, view, getPos),
     bookmark: node => new SimpleView(node, n => { const s = document.createElement('span'); s.className = 'q-bookmark'; s.dataset.bookmark = n.attrs.name; s.id = `bm-${n.attrs.name}`; s.contentEditable = 'false'; s.title = `Bookmark: ${n.attrs.name}`; return s }),
     page_break: node => new SimpleView(node, () => { const d = document.createElement('div'); d.className = 'q-page-break'; d.contentEditable = 'false'; const l = document.createElement('span'); l.textContent = 'Page Break'; d.appendChild(l); return d })

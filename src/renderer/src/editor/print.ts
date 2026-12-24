@@ -10,6 +10,23 @@ import { whenEquationsReady } from './render'
 
 const PT = (n: number) => `${Math.round(n * 1000) / 1000}pt`
 
+/**
+ * Columns are drawn by shifting text up from one long flow, and Chromium would break that hidden flow at page
+ * edges, opening gaps and adding pages. Size containment makes the document one box that is cut exactly where
+ * the page sheets end. The height is whole pages: continuous sections add up to a hair more, which would print
+ * as an empty page. Call it last, when nothing changes the layout any more. Needs one paper size throughout.
+ */
+export function lockPrintLayout(): void {
+  const style = document.getElementById('q-print-pages'), editor = document.querySelector<HTMLElement>('.q-canvas .q-editor')
+  if (!style || !editor?.querySelector('section.q-sec-columns, section.q-sec-continuous') || (style.textContent ?? '').includes('@page q-size-1 ')) return
+  const root = document.documentElement
+  root.style.setProperty('--q-gap', '0px') // as in print
+  const page = Number(editor.querySelector<HTMLElement>('section.q-section')!.dataset.pageHeight) || 1056
+  const height = Math.max(1, Math.round(editor.getBoundingClientRect().height / page)) * page
+  root.style.removeProperty('--q-gap')
+  style.textContent += `\n@media print { html.q-printing .q-canvas .q-editor { contain: size; height: ${height}px !important; overflow: clip; } }`
+}
+
 export async function preparePrint(): Promise<() => void> {
   const vs = useEditorView.getState()
   const saved = { mode: vs.mode, zoom: vs.zoom, showMarks: vs.showMarks }
@@ -33,15 +50,19 @@ export async function preparePrint(): Promise<() => void> {
       for (const sib of Array.from(parent.children) as HTMLElement[]) if (sib !== el && !sib.classList.contains('q-print-path') && sib.tagName !== 'STYLE' && sib.tagName !== 'SCRIPT') { sib.classList.add('q-print-hide'); hidden.push(sib) }
     }
   }
-  // Named pages per section so each section prints on its own paper size.
+  // Named pages per paper size. Chromium starts a new page wherever the name changes, so sections of the
+  // same size must share one, or a continuous section break would print as a next-page break.
   const style = document.createElement('style')
   style.id = 'q-print-pages'
   const rules: string[] = []
   const sections = Array.from(document.querySelectorAll<HTMLElement>('.q-canvas section.q-section'))
+  const sizes = new Map<string, number>()
   sections.forEach((sec, i) => {
     const w = parseFloat(sec.style.width) || 816
     const h = Number(sec.dataset.pageHeight) || 1056
-    rules.push(`@page q-sec-${i} { size: ${PT(w * 0.75)} ${PT(h * 0.75)}; margin: 0; }`, `html.q-printing .q-canvas section.q-section[data-index="${i}"] { page: q-sec-${i}; }`)
+    const key = `${w}x${h}`
+    if (!sizes.has(key)) { sizes.set(key, sizes.size); rules.push(`@page q-size-${sizes.get(key)} { size: ${PT(w * 0.75)} ${PT(h * 0.75)}; margin: 0; }`) }
+    rules.push(`html.q-printing .q-canvas section.q-section[data-index="${i}"] { page: q-size-${sizes.get(key)}; }`)
     if (i === 0) rules.unshift(`@page { size: ${PT(w * 0.75)} ${PT(h * 0.75)}; margin: 0; }`)
   })
   style.textContent = rules.join('\n')

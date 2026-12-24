@@ -5,6 +5,7 @@ import { sections } from '@core/model/document'
 import type { CommandDef } from '../registry'
 import { can, docState, exec } from '../focus'
 import { dialogCmd, docCmd, markRangeAt, readOnly, selectRange, uiCmd } from './common'
+import { selectedList } from './references'
 import { toast, useUi } from '@renderer/state/ui'
 import { useEditorView } from '@renderer/editor/viewState'
 import { pxToPt } from '@core/model/units'
@@ -100,7 +101,7 @@ export function insertingCommands(): CommandDef[] {
     dialogCmd('insert.equation', 'Equation…', { type: 'equation' }, { enabled: () => !readOnly() && can(core.insertEquation('x', false)) }),
     docCmd('insert.horizontalRule', 'Horizontal Line', () => core.insertHorizontalRule()),
     { id: 'insert.toc', label: 'Table of Contents', doc: true, run: arg => {
-      if (arg === 'custom') { useUi.getState().openDialog({ type: 'toc' }); return }
+      if (arg === 'custom') { useUi.getState().openDialog({ type: 'toc', id: selectedList('toc')?.node.attrs.id }); return }
       const a = (arg ?? {}) as { levels?: number; title?: string }
       exec(core.insertToc({ levels: a.levels ?? 3, title: a.title ?? 'Contents' }))
     }, enabled: () => !readOnly() && can(core.insertToc({})) },

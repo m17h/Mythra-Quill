@@ -2,7 +2,8 @@
 import { useEffect } from 'react'
 import { formatForPath } from '@core/io/paths'
 import { documentTitle, useDoc } from '@renderer/state/doc'
-import { preparePrint } from '@renderer/editor/print'
+import { lockPrintLayout, preparePrint } from '@renderer/editor/print'
+import { refreshFieldsForPrint } from '@renderer/editor/refreshFields'
 import type { AppCommand } from '../../../shared/appCommands'
 export type ExportFormat = 'pdf' | 'docx' | 'md' | 'html' | 'txt'
 const formats = new Set<string>(['pdf', 'docx', 'md', 'html', 'txt'])
@@ -59,7 +60,7 @@ export function useFileCommands(): void {
     }
     const print = async (pdf: boolean) => {
       const restore = await preparePrint()
-      try { if (pdf) await api.files.exportPdf(useDoc.getState().filePath ?? undefined); else await api.app.print() } finally { restore() }
+      try { await refreshFieldsForPrint(); lockPrintLayout(); if (pdf) await api.files.exportPdf(useDoc.getState().filePath ?? undefined); else await api.app.print() } finally { restore() }
     }
     const doExport = async (format: ExportFormat): Promise<void> => {
       if (!formats.has(format)) throw new Error('Unsupported export type.')

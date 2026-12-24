@@ -31,7 +31,6 @@ const WatermarkDialog = dialog(documentDialogs, m => m.WatermarkDialog)
 const WordCountDialog = dialog(documentDialogs, m => m.WordCountDialog)
 const ZoomDialog = dialog(documentDialogs, m => m.ZoomDialog)
 const BookmarkDialog = dialog(insertDialogs, m => m.BookmarkDialog)
-const CaptionDialog = dialog(insertDialogs, m => m.CaptionDialog)
 const ChartDialog = dialog(insertDialogs, m => m.ChartDialog)
 const DateTimeDialog = dialog(insertDialogs, m => m.DateTimeDialog)
 const EquationDialog = dialog(insertDialogs, m => m.EquationDialog)
@@ -41,7 +40,6 @@ const LinkDialog = dialog(insertDialogs, m => m.LinkDialog)
 const SymbolDialog = dialog(insertDialogs, m => m.SymbolDialog)
 const TablePropertiesDialog = dialog(insertDialogs, m => m.TablePropertiesDialog)
 const TextToTableDialog = dialog(insertDialogs, m => m.TextToTableDialog)
-const TocDialog = dialog(insertDialogs, m => m.TocDialog)
 const FindDialog = dialog(() => import('./FindDialog'), m => m.FindDialog)
 const ColumnsDialog = dialog(layoutDialogs, m => m.ColumnsDialog)
 const LineNumbersDialog = dialog(layoutDialogs, m => m.LineNumbersDialog)
@@ -49,6 +47,9 @@ const SortDialog = dialog(() => import('./SortDialog'), m => m.SortDialog)
 const PasteSpecialDialog = dialog(() => import('./PasteSpecialDialog'), m => m.PasteSpecialDialog)
 const PictureLayoutDialog = dialog(() => import('./PictureDialogs'), m => m.PictureLayoutDialog)
 const CrossReferenceDialog = dialog(() => import('./CrossReferenceDialog'), m => m.CrossReferenceDialog)
+const referenceDialogs = () => import('./references')
+const CaptionDialog = dialog(referenceDialogs, m => m.CaptionDialog)
+const ReferenceDialog = dialog(referenceDialogs, m => m.ReferenceDialog)
 
 function MessageDialog({ d }: { d: Extract<DialogState, { type: 'message' }> }): JSX.Element {
   const buttons = d.buttons ?? ['OK']
@@ -105,7 +106,7 @@ function DialogBody({ d }: { d: DialogState }): JSX.Element | null {
     case 'settings': return <SettingsDialog />
     case 'chart': return <ChartDialog pos={d.pos} />
     case 'shape': return <ShapeDialog />
-    case 'toc': return <TocDialog />
+    case 'toc': case 'tableOfFigures': case 'index': case 'markIndexEntry': case 'citation': case 'source': case 'manageSources': case 'formula': return <ReferenceDialog d={d} />
     case 'watermark': return <WatermarkDialog />
     case 'message': return <MessageDialog d={d} />
     case 'prompt': return <PromptDialog d={d} />

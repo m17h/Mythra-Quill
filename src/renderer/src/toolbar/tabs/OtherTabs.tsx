@@ -15,6 +15,7 @@ import { run, isEnabled } from '@renderer/commands/registry'
 import { RButton, RCheck, RColor, RDropdown, RSpin, RSplit, RStack } from '../controls'
 import { AdaptiveGroup as RGroup } from '../AdaptiveRibbon'
 import * as menus from '../menus'
+import { AddTextButton, CitationsGroup, FiguresButtons, IndexGroup } from './ReferenceGroups'
 import { STYLE_SETS } from '@renderer/commands/actions/layout'
 import { ClaudeLogo } from '@renderer/claude/ClaudeLogo'
 import { useSettings } from '@renderer/state/settings'
@@ -122,7 +123,7 @@ export function ReferencesTab(): JSX.Element {
   return <>
     <RGroup label="Table of Contents" icon={TableOfContents} priority={-1}>
       <RDropdown icon={TableOfContents} label="Table of Contents" large items={menus.tocMenu} />
-      <RStack><RButton icon={RefreshCw} label="Update Table" command="references.updateToc" showLabel /></RStack>
+      <RStack><RButton icon={RefreshCw} label="Update Table" command="references.updateToc" showLabel /><AddTextButton /></RStack>
     </RGroup>
     <RGroup label="Footnotes" icon={FileSignature} priority={-1} compact>
       <RButton icon={FileSignature} label="Insert Footnote" command="insert.footnote" large />
@@ -131,10 +132,12 @@ export function ReferencesTab(): JSX.Element {
         <RSplit icon={ChevronsDown} label="Next Footnote" command="references.nextFootnote" showLabel items={menus.footnoteNavMenu} />
       </RStack>
     </RGroup>
+    <CitationsGroup />
     <RGroup label="Captions" icon={Captions} compact>
       <RButton icon={Captions} label="Insert Caption" command="insert.caption" large />
-      <RStack><RButton icon={Link2} label="Cross-reference" command="references.crossReference" showLabel /></RStack>
+      <RStack><RButton icon={Link2} label="Cross-reference" command="references.crossReference" showLabel /><FiguresButtons /></RStack>
     </RGroup>
+    <IndexGroup />
     <RGroup label="Fields" icon={Braces} compact>
       <RButton icon={RefreshCw} label="Update Fields" command="references.updateFields" large />
       <RButton icon={Braces} label="Insert Field" command="insert.field" large />

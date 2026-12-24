@@ -13,6 +13,8 @@ import { cellContext, cellCss, effectiveParagraph, paragraphRender, tableCss, ty
 import { listLabelLayout, noteLabel } from './layout/pure'
 import { applyImageAttrs, applyWrap, renderChart, renderEquation, renderShape } from './render'
 import { layoutParagraphTabs } from './layout/tabs'
+import { renderField } from './fieldText'
+import { renderGeneratedList } from './generatedList'
 
 export interface StaticContext extends FieldContext {
   sheet: StyleSheet
@@ -29,7 +31,7 @@ function getSerializer(ctx: () => StaticContext): DOMSerializer {
   return new DOMSerializer({
     ...base.nodes,
     tab: () => { const s = document.createElement('span'); s.className = 'q-tab'; s.style.width = '48px'; return s },
-    field: node => { const s = document.createElement('span'); s.className = 'q-field'; const c = ctx(); s.textContent = (String(node.attrs.fieldType).toUpperCase() === 'PAGE' && c.pageLabel) ? c.pageLabel : fieldResult(node, c) || ''; return s },
+    field: node => { const s = document.createElement('span'); s.className = 'q-field'; const c = ctx(); renderField(s, node, (String(node.attrs.fieldType).toUpperCase() === 'PAGE' && c.pageLabel) ? c.pageLabel : fieldResult(node, c) || ''); return s },
     image: node => { const wrap = document.createElement('span'); wrap.className = 'q-object q-image'; const img = document.createElement('img'); applyImageAttrs(img, node.attrs); applyWrap(wrap, node.attrs.wrap, node.attrs.align); wrap.appendChild(img); return wrap },
     shape: node => { const s = document.createElement('span'); s.className = 'q-object'; const inner = document.createElement('span'); renderShape(inner, node.attrs); s.appendChild(inner); applyWrap(s, node.attrs.wrap, node.attrs.align); return s },
     chart: node => { const s = document.createElement('span'); s.className = 'q-object'; const inner = document.createElement('span'); renderChart(inner, node.attrs); s.appendChild(inner); return s },
@@ -37,7 +39,7 @@ function getSerializer(ctx: () => StaticContext): DOMSerializer {
     footnote: node => { const s = document.createElement('sup'); s.className = 'q-note-ref'; const n = ctx().noteNumber?.(node.attrs.id); s.textContent = n ? noteLabel(n, node.attrs.kind) : '*'; return s },
     bookmark: () => document.createElement('span'),
     page_break: () => document.createElement('span'),
-    toc: node => { const d = document.createElement('div'); d.className = 'q-toc'; d.textContent = node.attrs.title || 'Contents'; return d }
+    toc: node => { const d = document.createElement('div'); d.className = 'q-toc'; renderGeneratedList(d, node, ctx().sheet); return d }
   }, base.marks)
 }
 

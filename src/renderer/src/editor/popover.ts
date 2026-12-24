@@ -17,7 +17,7 @@ export function openPopover(anchor: DOMRect, className: string, onClose: () => v
     onClose()
     el.remove()
   }
-  const outside = (e: MouseEvent) => { if (!el.contains(e.target as Node)) close() }
+  const outside = (e: MouseEvent) => { if (!el.contains(e.target as Node) && !(e.target as Element).closest?.('.rb-keep-note, .menu, .modal-backdrop')) close() }
   setTimeout(() => document.addEventListener('mousedown', outside, true), 0)
   return { el, close }
 }

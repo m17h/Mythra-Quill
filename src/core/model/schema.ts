@@ -274,7 +274,7 @@ const nodes: Record<string, NodeSpec> = {
     attrs: { id: { default: null }, kind: { default: 'toc' }, options: { default: null }, levels: { default: 3 }, title: { default: 'Contents' }, entries: { default: [] }, hyperlinks: { default: true }, showPageNumbers: { default: true }, leader: { default: 'dot' } },
     parseDOM: [{ tag: 'nav.q-toc', getAttrs: el => { try { return JSON.parse((el as unknown as El).getAttribute('data-toc') || '{}') } catch { return {} } } }],
     toDOM: node => {
-      const entries = (node.attrs.entries as { text: string; level: number; page?: number | null }[]).map(e => ['p', { style: `margin-left:${(e.level - 1) * 12}pt` }, `${e.text}${e.page ? `\t${e.page}` : ''}`] as DOMOutputSpec)
+      const entries = (node.attrs.entries as { text: string; level: number; page?: number | null; pages?: string; runs?: { text: string; italic?: boolean; bold?: boolean }[] }[]).map(e => ['p', { style: `margin-left:${(e.level - 1) * 12}pt` }, ...(e.runs?.length ? e.runs : [{ text: e.text, italic: false, bold: false }]).map(r => r.italic ? ['em', r.text] : r.bold ? ['strong', r.text] : ['span', r.text]), ...(e.runs?.some(r => r.text === '\t') && node.attrs.kind === 'index' || node.attrs.kind === 'bibliography' ? [] : node.attrs.kind === 'index' ? (e.pages ? [`\t${e.pages}`] : []) : node.attrs.showPageNumbers !== false && e.page ? [`\t${e.page}`] : [])] as DOMOutputSpec)
       return ['nav', { class: 'q-toc', 'data-toc': JSON.stringify(node.attrs) }, ['p', { class: 'q-toc-title' }, node.attrs.title ?? ''], ...entries]
     }
   },
@@ -330,8 +330,8 @@ const nodes: Record<string, NodeSpec> = {
      * instruction: raw Word field code (e.g. 'DATE \\@ "MMMM d, yyyy"'); result: last computed display text.
      */
     attrs: { fieldType: { default: 'OTHER' }, instruction: { default: '' }, format: { default: null }, result: { default: '' } },
-    parseDOM: [{ tag: 'span.q-field', getAttrs: el => ({ fieldType: (el as unknown as El).getAttribute('data-field') || 'OTHER', instruction: (el as unknown as El).getAttribute('data-instruction') || '', result: el.textContent ?? '' }) }],
-    toDOM: node => ['span', { class: 'q-field', 'data-field': node.attrs.fieldType, 'data-instruction': node.attrs.instruction }, node.attrs.result || ' ']
+    parseDOM: [{ tag: 'span.q-field', getAttrs: el => ({ fieldType: (el as unknown as El).getAttribute('data-field') || 'OTHER', instruction: (el as unknown as El).getAttribute('data-instruction') || '', format: (el as unknown as El).getAttribute('data-format') || null, result: el.textContent ?? '' }) }],
+    toDOM: node => ['span', { class: 'q-field', 'data-field': node.attrs.fieldType, 'data-instruction': node.attrs.instruction, ...(node.attrs.format ? { 'data-format': node.attrs.format } : {}) }, node.attrs.result || ' ']
   },
   bookmark: {
     inline: true, group: 'inline', atom: true, selectable: false,

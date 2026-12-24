@@ -100,16 +100,24 @@ section.q-section { display: flow-root; position: relative; z-index: 0; box-sizi
 .q-editor hr { border: none; border-top: 1px solid #8c8c8c; margin: 6pt 0; }
 
 /* TOC */
-.q-toc { user-select: none; cursor: default; padding: 2pt 0; }
+.q-toc { display: flow-root; user-select: none; cursor: default; }
 .q-toc:hover { background: rgba(0, 0, 0, 0.03); outline: 1px solid #d0d0d0; }
 .q-toc.ProseMirror-selectednode { outline: 2px solid #8cb4ff; }
-.q-toc-entry { display: flex; align-items: baseline; gap: 2pt; }
+.q-toc-entry.q-toc-row { display: flex; align-items: last baseline; gap: 2pt; }
 .q-toc-entry[data-target] { cursor: pointer; }
-.q-toc-text { flex: 0 1 auto; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.q-toc-text { flex: 0 1 auto; min-width: 0; overflow-wrap: anywhere; }
+.q-list-num { display: inline-block; text-indent: 0; padding-right: 0.4em; box-sizing: border-box; }
 .q-toc-leader { flex: 1 1 auto; min-width: 12pt; border-bottom: 1.5px dotted currentColor; transform: translateY(-0.25em); }
 .q-toc-leader.q-leader-none { border: none; } .q-toc-leader.q-leader-hyphen { border-bottom-style: dashed; } .q-toc-leader.q-leader-underscore { border-bottom-style: solid; }
-.q-toc-page { flex: none; }
+.q-toc-page { flex: 0 1 auto; max-width: 60%; text-indent: 0; text-align: right; }
 .q-toc-empty { color: #666; font-style: italic; }
+
+/* index entry fields show only with formatting marks */
+.q-field.q-field-xe { display: none; }
+.show-marks .q-field.q-field-xe { display: inline; color: #4a7fd6; font-weight: 400; font-style: normal; border-bottom: 1px dotted #4a7fd6; }
+.q-field-citation { cursor: pointer; }
+/* A paragraph ending in a field: keep its ¶ on the same line. */
+.show-marks .q-p > .q-field ~ br.ProseMirror-trailingBreak { display: none; }
 
 /* annotations */
 .q-editor .q-comment, .q-editor span[data-comment] { background: rgba(255, 213, 0, 0.32); border-bottom: 1px solid rgba(214, 160, 0, 0.6); }
@@ -134,6 +142,8 @@ section.q-section { display: flow-root; position: relative; z-index: 0; box-sizi
 
 /* ---------- page-break widgets ---------- */
 .q-pbw { display: block; position: relative; user-select: none; pointer-events: none; text-indent: 0; text-align: left; line-height: 1.2; font-weight: 400; font-style: normal; text-decoration: none; white-space: normal; }
+/* A pull and the section end after it are both empty: keep their negative margins from collapsing into one. */
+.q-pull { display: flow-root; }
 .q-pbw-cell { position: relative; }
 .q-pbw-inner { position: absolute; top: 0; left: 0; }
 .q-pbw-inner > * { position: absolute; }
@@ -177,6 +187,7 @@ section.q-section { display: flow-root; position: relative; z-index: 0; box-sizi
 
 /* popovers (equation / footnote / shape text) */
 .q-popover { z-index: 100000; background: var(--surface, #fff); border: 1px solid var(--border, #d9dce0); border-radius: 6px; box-shadow: var(--shadow, 0 4px 16px rgba(0,0,0,.14)); padding: 8px; width: 400px; max-width: calc(100vw - 16px); font: 12px var(--ui-font, sans-serif); }
+.q-popover.q-pop-note { z-index: 700; }
 .q-popover textarea { width: 100%; box-sizing: border-box; font: 13px var(--mono, monospace); resize: vertical; border: 1px solid var(--border, #ccc); border-radius: 4px; padding: 4px 6px; }
 .q-pop-label { color: var(--text-muted, #5f6670); margin-bottom: 4px; }
 .q-pop-preview { margin-top: 6px; min-height: 24px; overflow-x: auto; }

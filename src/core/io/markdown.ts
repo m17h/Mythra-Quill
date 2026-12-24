@@ -4,6 +4,8 @@ import type { Node as PMNode, Mark } from 'prosemirror-model'
 import { schema } from '../model/schema'
 import { createDocument, textWithTabs } from '../model/document'
 import { withBlockIds } from '../model/state'
+import { resultToRuns } from '../refs/engine'
+import { listToMarkdown, runsToMarkdown } from './listText'
 import { defaultNumbering, orderedLevels, bulletLevels, type NumberingDef } from '../model/numbering'
 const node = (type: string, attrs = {}, children: PMNode[] = []) => schema.nodes[type].create(attrs, children)
 const md = new MarkdownIt({ html: false, linkify: false, breaks: false })
@@ -53,7 +55,7 @@ const escapeMd = (s: string): string => s.replace(/([\\`*_[\]<>|])/g, '\\$1')
 function inlineMarkdown(n: PMNode): string {
   let out = ''
   n.forEach(c => {
-    let s = c.isText ? escapeMd(c.text!) : c.type.name === 'tab' ? '\t' : c.type.name === 'hard_break' ? '  \n' : c.type.name === 'image' ? `![${escapeMd(c.attrs.alt)}](<${String(c.attrs.src).replace(/>/g, '%3E')}>)` : c.type.name === 'field' ? escapeMd(c.attrs.result) : c.type.name === 'equation' ? `$${c.attrs.latex}$` : ''
+    let s = c.isText ? escapeMd(c.text!) : c.type.name === 'tab' ? '\t' : c.type.name === 'hard_break' ? '  \n' : c.type.name === 'image' ? `![${escapeMd(c.attrs.alt)}](<${String(c.attrs.src).replace(/>/g, '%3E')}>)` : c.type.name === 'field' ? runsToMarkdown(resultToRuns(c.attrs.result, c.attrs.format), escapeMd) : c.type.name === 'equation' ? `$${c.attrs.latex}$` : ''
     if (c.marks.some(m => m.type.name === 'deletion')) return
     for (const m of [...c.marks].reverse()) { if (m.type.name === 'bold') s = '**' + s + '**'; else if (m.type.name === 'italic') s = '*' + s + '*'; else if (m.type.name === 'strike') s = '~~' + s + '~~'; else if (m.type.name === 'link') s = `[${s}](<${String(m.attrs.href).replace(/>/g, '%3E')}>)` }
     out += s
@@ -68,6 +70,7 @@ export function exportMarkdown(doc: PMNode): string {
       else lines.push(prefix + inlineMarkdown(n), n.attrs.numId ? '' : '\n')
     } else if (n.type.name === 'table') { const rows: string[] = []; n.forEach(r => { const cells: string[] = []; r.forEach(c => { const ps: string[] = []; c.forEach(p => ps.push(inlineMarkdown(p).replace(/\n/g, '<br>'))); cells.push(ps.join('<br>')) }); rows.push('| ' + cells.join(' | ') + ' |'); if (rows.length === 1) rows.push('| ' + cells.map(() => '---').join(' | ') + ' |') }); lines.push(rows.join('\n'), '\n') }
     else if (n.type.name === 'horizontal_rule' || n.type.name === 'page_break') lines.push('---', '\n')
+    else if (n.type.name === 'toc') lines.push(listToMarkdown(n, escapeMd), '\n')
     else if (n.type.name === 'section') n.forEach(block)
   }
   doc.forEach(block); return lines.join('\n').replace(/\n{3,}/g, '\n\n').trimEnd() + '\n'

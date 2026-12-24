@@ -169,7 +169,8 @@ export function registerFileIpc(createWindow: () => BrowserWindow): void {
   })
   const exportTypes: Record<string, { name: string; ext: string }> = {
     docx: { name: 'Word Document', ext: 'docx' }, pdf: { name: 'PDF', ext: 'pdf' }, txt: { name: 'Plain Text', ext: 'txt' },
-    md: { name: 'Markdown', ext: 'md' }, html: { name: 'Web Page', ext: 'html' }
+    md: { name: 'Markdown', ext: 'md' }, html: { name: 'Web Page', ext: 'html' },
+    bib: { name: 'BibTeX', ext: 'bib' }, ris: { name: 'RIS', ext: 'ris' }
   }
   const saveDialog = async (win: BrowserWindow, suggested?: string, kind = 'docx') => {
     const type = exportTypes[kind] ?? exportTypes.docx
@@ -193,7 +194,9 @@ export function registerFileIpc(createWindow: () => BrowserWindow): void {
     if (typeof data !== 'string' && !(data instanceof Uint8Array)) throw new Error('Expected export data')
     const target = await saveDialog(owner(event), suggested, kind)
     if (!target) return null
-    const valid = checkedPath(target)
+    // Source lists (BibTeX, RIS) are exports only, so the document file check does not know their extensions.
+    if (!isAbsolute(target)) throw new Error('Expected an absolute file path')
+    const valid = ['bib', 'ris'].includes(kind) ? resolve(target) : checkedPath(target)
     if (extname(valid).toLowerCase() !== '.' + exportTypes[kind].ext) throw new Error('Export extension does not match the selected format')
     await atomicWrite(valid, data); return valid
   })

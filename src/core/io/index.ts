@@ -1,6 +1,7 @@
 /** DOM-free format dispatch; HTML parsing is supplied by the renderer adapter. */
 import type { Node as PMNode } from 'prosemirror-model'
-import { documentFromText, plainText } from '../model/document'
+import { documentFromText } from '../model/document'
+import { documentText } from './listText'
 import { importDocx } from './docx/import'
 import { importMarkdown } from './markdown'
 export { exportDocx } from './docx/export'
@@ -18,4 +19,4 @@ export async function importDocument(bytes: Uint8Array, format: ImportFormat): P
   if (htmlImporter) return htmlImporter(text)
   throw new Error('HTML import requires the renderer HTML adapter.')
 }
-export function exportText(doc: PMNode): string { return plainText(doc) }
+export function exportText(doc: PMNode): string { return documentText(doc) }

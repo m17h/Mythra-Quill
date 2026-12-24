@@ -4,6 +4,7 @@ import { newId } from '../model/document'
 import { nextSequence, parseFieldCode } from './fields'
 import { insertInline } from './insert'
 import { ancestorOfType, paragraphAt } from './query'
+import { sequenceName } from '../refs/listCodes'
 /** Attribute payloads (including JSON imported by tools) are data, never executable markup. */
 export function assertObjectAttrs(node: import('prosemirror-model').Node): void {
   const a = node.attrs, type = node.type.name
@@ -46,13 +47,14 @@ export const insertBookmark = (name: string): Command => (state, dispatch) => {
   return true
 }
 export const insertRangeBookmark = insertBookmark
-export const insertCaption = (label: 'Figure' | 'Table' | 'Equation', text: string, position: 'above' | 'below'): Command => (state, dispatch) => {
+export const insertCaption = (label: string, text: string, position: 'above' | 'below'): Command => (state, dispatch) => {
   const block = ancestorOfType(state, 'table') ?? paragraphAt(state)
   if (!block) return false
-  const counters = new Map<string, number>()
+  const counters = new Map<string, number>(), sequence = sequenceName(label)
+  if (!/^\p{L}[\p{L}\p{N}_]{0,39}$/u.test(sequence)) throw new Error('A caption label starts with a letter and holds up to 40 letters, digits and spaces.')
   state.doc.nodesBetween(0, position === 'above' ? block.pos : block.pos + block.node.nodeSize, n => { if (n.type.name === 'field' && n.attrs.fieldType === 'SEQ' && !n.marks.some(m => m.type.name === 'deletion')) nextSequence(parseFieldCode(n.attrs.instruction), counters) })
-  const number = nextSequence(parseFieldCode(`SEQ ${label}`), counters)
-  const paragraph = schema.nodes.paragraph.create({ id: newId('p'), styleId: 'Caption' }, [schema.text(`${label} `), schema.nodes.field.create({ fieldType: 'SEQ', instruction: `SEQ ${label}`, result: String(number) }), ...(text ? [schema.text(`: ${text}`)] : [])])
+  const number = nextSequence(parseFieldCode(`SEQ ${sequence}`), counters)
+  const paragraph = schema.nodes.paragraph.create({ id: newId('p'), styleId: 'Caption' }, [schema.text(`${label} `), schema.nodes.field.create({ fieldType: 'SEQ', instruction: `SEQ ${sequence}`, result: String(number) }), ...(text ? [schema.text(`: ${text}`)] : [])])
   if (dispatch) dispatch(state.tr.insert(position === 'above' ? block.pos : block.pos + block.node.nodeSize, paragraph))
   return true
 }
