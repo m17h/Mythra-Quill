@@ -29,6 +29,8 @@ import { Dialogs } from '@renderer/dialogs/Dialogs'
 import { MOTION, motionState, usePresence } from '@renderer/motion/presence'
 import { useClosingSurface } from '@renderer/motion/surface'
 import { lazyComponent } from '@renderer/util/lazyComponent'
+import { ProtectionBar } from '@renderer/panes/RestrictPane'
+import { MailingsHost } from '@renderer/mailings/MailingsHost'
 
 // Not needed for the first paint or typing: separate chunks loaded on first use (see Dialogs.tsx too).
 const ClaudePanel = lazyComponent(() => import('@renderer/claude/ClaudePanel'), m => m.ClaudePanel, {
@@ -146,8 +148,10 @@ export function App(): JSX.Element {
 
   return <div className={`app ${intro ? 'app-intro' : ''} ${painter ? 'painting' : ''}`}>
     <FileCommands />
+    <MailingsHost />
     <TitleBar />
     <Ribbon />
+    <ProtectionBar />
     <div className="main">
       {showNavigation && <NavigationPane />}
       <div className="workspace"><div className="workspace-row"><Editor /><CommentBalloons /></div></div>

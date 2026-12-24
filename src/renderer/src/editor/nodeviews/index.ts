@@ -14,6 +14,7 @@ import { openPopover } from '../popover'
 import { openNoteEditor } from '../noteEditor'
 import { effectiveParagraph, paragraphRender } from '../layout/props'
 import { authorColor, noteLabel } from '../layout/pure'
+import { ControlView } from './controlView'
 
 const PX = 96 / 72
 type GetPos = () => number | undefined
@@ -214,7 +215,8 @@ class FieldView implements NodeView {
   private render(decos: readonly Decoration[]): void {
     const ctx = specOf<{ page?: number; numPages?: number; sectionPages?: number }>(decos, 'fieldContext') ?? {}
     let text: string
-    try { text = (String(this.node.attrs.fieldType).toUpperCase() === 'PAGE' && (ctx as { pageLabel?: string }).pageLabel) ? (ctx as { pageLabel: string }).pageLabel : fieldResult(this.node, { ...ctx, doc: this.view.state.doc }) } catch { text = this.node.attrs.result ?? '' }
+    const merged = specOf<string>(decos, 'mergeText') // Mailings > Preview Results
+    try { text = merged ?? ((String(this.node.attrs.fieldType).toUpperCase() === 'PAGE' && (ctx as { pageLabel?: string }).pageLabel) ? (ctx as { pageLabel: string }).pageLabel : fieldResult(this.node, { ...ctx, doc: this.view.state.doc })) } catch { text = this.node.attrs.result ?? '' }
     this.dom.textContent = text || '​'
     this.dom.dataset.field = String(this.node.attrs.fieldType)
     this.dom.title = `{ ${this.node.attrs.instruction || this.node.attrs.fieldType} }`
@@ -366,6 +368,7 @@ export function createNodeViews(opts: { nested?: boolean } = {}): Record<string,
     chart: (node, view, getPos) => new ChartView(node, view, getPos),
     footnote: (node, view, getPos, decos) => new NoteView(node, view, getPos, decos, !!opts.nested),
     field: (node, view, _getPos, decos) => new FieldView(node, view, decos),
+    content_control: (node, view, getPos) => new ControlView(node, view, getPos),
     toc: (node, view, _getPos, decos) => new TocView(node, view, decos),
     equation: (node, view, getPos) => new EquationView(node, view, getPos),
     bookmark: node => new SimpleView(node, n => { const s = document.createElement('span'); s.className = 'q-bookmark'; s.dataset.bookmark = n.attrs.name; s.id = `bm-${n.attrs.name}`; s.contentEditable = 'false'; s.title = `Bookmark: ${n.attrs.name}`; return s }),

@@ -268,3 +268,44 @@ section.q-section { display: flow-root; position: relative; z-index: 0; box-sizi
 /* anchored objects */
 .q-object[data-positioned="absolute"] { position: absolute; z-index: 3; }
 .q-object[data-positioned="absolute"].q-wrap-behind { z-index: -1; }
+
+/* ---------- content controls ---------- */
+.q-control { position: relative; border-radius: 2px; box-decoration-break: clone; -webkit-box-decoration-break: clone; cursor: text; }
+.q-control-field { outline: none; white-space: pre-wrap; }
+.q-control.empty .q-control-field, .q-control.empty:not(:has(.q-control-field)) { color: #666; }
+.q-control-field:empty::before { content: attr(data-placeholder); color: #767676; }
+.q-control:hover { background: #eef3fb; box-shadow: 0 0 0 1px #a9c2ea; }
+.q-control.focused, .q-control.open { background: #f5f8fd; box-shadow: 0 0 0 1px #185abd; }
+.q-control.ProseMirror-selectednode { outline: none; box-shadow: 0 0 0 1px #185abd; }
+.q-control.locked { box-shadow: 0 0 0 2px #c42b1c; }
+.q-control-checkbox, .q-control-dropdown { cursor: pointer; }
+.q-control-checkbox .q-control-field, .q-control-checkbox:not(:has(.q-control-field)) { font-family: "MS Gothic", "Segoe UI Symbol", "Apple Symbols", sans-serif; }
+/* Title tab above the control being filled in, as in Word. */
+.q-control.focused[data-title]:not([data-title=""])::after { content: attr(data-title); position: absolute; left: -1px; bottom: calc(100% + 1px); z-index: 5; padding: 1px 6px; border-radius: 2px 2px 0 0; background: #185abd; color: #fff; font: 11px/16px var(--ui-font, sans-serif); letter-spacing: 0; white-space: nowrap; pointer-events: none; }
+/* The arrow floats over the end of the line, so text does not move when it appears. */
+.q-control-button { display: none; position: absolute; right: -17px; bottom: 0; z-index: 4; width: 16px; height: 100%; min-height: 16px; max-height: 22px; background: #e5edf9; box-shadow: 0 0 0 1px #185abd; cursor: pointer; }
+.q-control-button::before { content: ""; position: absolute; inset: 0; margin: auto; width: 0; height: 0; border: 4px solid transparent; border-top-color: #124391; border-bottom-width: 0; }
+.q-control:hover > .q-control-button, .q-control.focused > .q-control-button, .q-control.open > .q-control-button { display: block; }
+.q-protected .q-control { background: #eef3fb; }
+.q-pop-list { width: auto; min-width: 160px; max-width: 420px; padding: 4px; }
+.q-pop-list ul { list-style: none; margin: 0; padding: 0; max-height: 260px; overflow: auto; outline: none; }
+.q-pop-list li { padding: 5px 10px; border-radius: 4px; color: var(--text, #1f2328); cursor: default; overflow-wrap: anywhere; }
+.q-pop-list li[aria-selected="true"] { background: var(--accent, #185abd); color: #fff; }
+.q-pop-calendar { width: 236px; color: var(--text, #1f2328); }
+.q-cal-head { display: flex; align-items: center; justify-content: space-between; margin-bottom: 4px; }
+.q-cal-grid > div { display: grid; grid-template-columns: repeat(7, 1fr); text-align: center; }
+.q-cal-grid span { color: var(--text-muted, #5f6670); padding: 3px 0; }
+.q-pop-calendar button { font: inherit; color: inherit; background: none; border: 1px solid transparent; border-radius: 4px; min-width: 28px; height: 26px; cursor: pointer; }
+.q-pop-calendar button:hover { background: var(--hover, #e9ecef); }
+.q-pop-calendar button:focus-visible { outline: 2px solid var(--focus, #185abd); outline-offset: -1px; }
+.q-pop-calendar .other { color: var(--text-muted, #5f6670); }
+.q-pop-calendar .today { border-color: var(--accent, #185abd); }
+.q-pop-calendar [aria-selected="true"] { background: var(--accent, #185abd); color: #fff; }
+.q-cal-foot { text-align: center; margin-top: 4px; }
+/* ---------- mail merge fields ---------- */
+.q-field.q-merge-value, .q-field[data-merge] { white-space: pre-line; }
+html[data-merge-highlight]:not(.q-printing) .q-field:is([data-field="MERGEFIELD"], [data-field="ADDRESSBLOCK"], [data-field="GREETINGLINE"], [data-field="IF"], [data-field="SKIPIF"], [data-field="NEXT"], [data-field="NEXTIF"], [data-field="MERGEREC"], [data-field="MERGESEQ"], [data-merge]) { background: #bfbfbf; }
+@media print {
+  html.q-printing .q-control, html.q-printing .q-control * { background: none !important; box-shadow: none !important; }
+  html.q-printing .q-control::after, html.q-printing .q-control-button { display: none !important; }
+}

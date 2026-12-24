@@ -4,7 +4,7 @@ import { schema } from '@core/model/schema'
 import { sections } from '@core/model/document'
 import type { CommandDef } from '../registry'
 import { can, docState, exec } from '../focus'
-import { dialogCmd, docCmd, markRangeAt, readOnly, selectRange, uiCmd } from './common'
+import { commentsReadOnly, dialogCmd, docCmd, markRangeAt, readOnly, selectRange, uiCmd } from './common'
 import { toast, useUi } from '@renderer/state/ui'
 import { useEditorView } from '@renderer/editor/viewState'
 import { pxToPt } from '@core/model/units'
@@ -85,7 +85,7 @@ export function insertingCommands(): CommandDef[] {
     }, enabled: () => Boolean(core.formattingAt(docState()).link) },
     dialogCmd('insert.bookmark', 'Bookmark…', { type: 'bookmark' }, { enabled: () => !readOnly() && can(core.insertBookmark('x')) }),
     { id: 'insert.comment', label: 'New Comment', doc: true, shortcut: 'Mod+Alt+M', run: () => { useUi.getState().set({ rightPane: 'comments', composingComment: true }) },
-      enabled: () => !readOnly() && core.paragraphAt(docState()) !== null },
+      enabled: () => !commentsReadOnly() && core.paragraphAt(docState()) !== null },
     docCmd('insert.footnote', 'Insert Footnote', () => core.insertNote('footnote'), { shortcut: 'Mod+Alt+F' }),
     docCmd('insert.endnote', 'Insert Endnote', () => core.insertNote('endnote'), { shortcut: 'Mod+Alt+D' }),
     uiCmd('insert.header', 'Edit Header', () => editHeaderFooter('header'), { enabled: () => !readOnly() }),

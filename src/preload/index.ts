@@ -6,12 +6,14 @@ import { contextBridge } from 'electron'
 import { claudeApi } from './claude'
 import { filesApi } from './files'
 import { appApi } from './app'
+import { mergeApi } from './merge'
 
 const api = {
   platform: process.platform,
   files: filesApi,
   app: appApi,
-  claude: claudeApi
+  claude: claudeApi,
+  merge: mergeApi
 }
 
 export type AppApi = typeof api

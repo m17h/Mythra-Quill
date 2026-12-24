@@ -16,12 +16,13 @@ import { run } from '@renderer/commands/registry'
 import { HomeTab } from './tabs/HomeTab'
 import { InsertTab } from './tabs/InsertTab'
 import { DesignTab, LayoutTab, ReferencesTab, ReviewTab, ViewTab } from './tabs/OtherTabs'
+import { MailingsTab } from './tabs/MailingsTab'
 import { PictureFormatTab, TableDesignTab, TableLayoutTab } from './tabs/ContextTabs'
 import { useFonts } from './fonts'
 import { AdaptiveRibbon } from './AdaptiveRibbon'
 import type { EditorState } from 'prosemirror-state'
 
-export const MAIN_TABS: [RibbonTab, string][] = [['home', 'Home'], ['insert', 'Insert'], ['design', 'Design'], ['layout', 'Layout'], ['references', 'References'], ['review', 'Review'], ['view', 'View']]
+export const MAIN_TABS: [RibbonTab, string][] = [['home', 'Home'], ['insert', 'Insert'], ['design', 'Design'], ['layout', 'Layout'], ['references', 'References'], ['mailings', 'Mailings'], ['review', 'Review'], ['view', 'View']]
 
 type ContextGroup = { group: string; tabs: [RibbonTab, string][] }
 /** Node type name of the selected image/shape/chart/equation, or null. A primitive the ribbon can subscribe to. */
@@ -81,6 +82,7 @@ export function Ribbon(): JSX.Element {
         {active === 'design' && <DesignTab />}
         {active === 'layout' && <LayoutTab />}
         {active === 'references' && <ReferencesTab />}
+        {active === 'mailings' && <MailingsTab />}
         {active === 'review' && <ReviewTab />}
         {active === 'view' && <ViewTab />}
         {active === 'tableDesign' && <TableDesignTab />}

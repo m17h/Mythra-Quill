@@ -23,6 +23,7 @@ import { useEditorView } from '@renderer/editor/viewState'
 import { markupSupported } from '@renderer/commands/actions/review'
 import { splitViewAvailable } from '@renderer/util/editorBridge'
 import { fontStack } from '@core/model/styles'
+import { ProtectGroup } from './ProtectGroup'
 
 function useUnit() { return useSettings(s => s.unit) }
 
@@ -175,6 +176,7 @@ export function ReviewTab(): JSX.Element {
         <RButton icon={ChevronRight} label="Next" command="review.nextChange" showLabel />
       </RStack>
     </RGroup>
+    <ProtectGroup />
   </>
 }
 

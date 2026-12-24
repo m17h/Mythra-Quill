@@ -7,7 +7,7 @@ import { useUi, type BackstagePage, toast } from '@renderer/state/ui'
 import { fileCommand } from '@renderer/util/native'
 import { exec, focusEditor, focusEditorSoon } from '@renderer/commands/focus'
 import * as core from '@core/commands'
-import { run } from '@renderer/commands/registry'
+import { isChecked, isEnabled, run } from '@renderer/commands/registry'
 import { SettingsForm } from '@renderer/dialogs/DocumentDialogs'
 import { TEMPLATES } from './templates'
 import { useSettings } from '@renderer/state/settings'
@@ -51,6 +51,9 @@ function InfoPage(): JSX.Element {
         <section className="bs-card"><h3>Inspect Document</h3><p>Before sharing, be aware that this document contains:</p>
           <ul><li>{comments} comment{comments === 1 ? '' : 's'}</li><li>{changes} tracked change{changes === 1 ? '' : 's'}</li><li>Document properties and author name</li></ul>
           <div className="row gap"><button type="button" className="btn" disabled={!comments} onClick={() => { close(); run('review.reviewingPane') }}>Review</button><button type="button" className="btn" disabled={!changes} onClick={() => { close(); run('review.acceptAll') }}>Accept All Changes</button></div>
+        </section>
+        <section className="bs-card"><h3>Protect Document</h3><p>{docAttrs(doc).settings.protection ? 'Editing is restricted in this document.' : 'Control what changes people can make to this document.'}</p>
+          <div className="row gap wrap">{[['review.markFinal', 'Mark as Final'], ['review.readOnlyRecommended', 'Always Open Read-Only']].map(([id, label]) => <button type="button" key={id} className="btn" aria-pressed={isChecked(id)} disabled={!isEnabled(id)} onClick={() => run(id)}>{isChecked(id) ? '✓ ' : ''}{label}</button>)}<button type="button" className="btn" onClick={() => { close(); useUi.getState().set({ rightPane: 'restrict' }) }}>Restrict Editing…</button></div>
         </section>
         <section className="bs-card"><h3>Document Settings</h3><div className="row gap"><button type="button" className="btn" onClick={() => { close(); run('layout.pageSetup') }}>Page Setup…</button><button type="button" className="btn" onClick={() => { close(); run('file.properties') }}>Advanced Properties…</button></div></section>
       </div>

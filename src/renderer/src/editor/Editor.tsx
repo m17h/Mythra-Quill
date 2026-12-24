@@ -24,6 +24,7 @@ import { preparePrint } from './print'
 import { installFontMetrics } from './fontMetrics'
 import { viewOptionsKey } from './options'
 import { SplitPane } from './SplitPane'
+import { reportBlocked, textLocked } from '@core/protection'
 import './editor.css'
 
 const READ_SCALE = 1.2
@@ -104,6 +105,7 @@ export function Editor(): JSX.Element {
     const sync = () => {
       const s = vs()
       if (view.isDestroyed) return
+      if (s.headerFooter && textLocked(view.state)) { reportBlocked(view.state); s.set({ headerFooter: null }); return }
       view.setProps({ editable: () => s.mode !== 'read' && !s.headerFooter })
       pushViewOptions(view, { mode: s.mode, showMarks: s.showMarks, activeCommentId: s.activeCommentId, hfEditing: !!s.headerFooter, markup: s.markup })
       const target = s.headerFooter

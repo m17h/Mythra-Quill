@@ -13,6 +13,8 @@ import { cellContext, cellCss, effectiveParagraph, paragraphRender, tableCss, ty
 import { listLabelLayout, noteLabel } from './layout/pure'
 import { applyImageAttrs, applyWrap, renderChart, renderEquation, renderShape } from './render'
 import { layoutParagraphTabs } from './layout/tabs'
+import { renderControl } from './nodeviews/controlView'
+import { isMergeField } from '@core/mailmerge/fields'
 
 export interface StaticContext extends FieldContext {
   sheet: StyleSheet
@@ -29,7 +31,8 @@ function getSerializer(ctx: () => StaticContext): DOMSerializer {
   return new DOMSerializer({
     ...base.nodes,
     tab: () => { const s = document.createElement('span'); s.className = 'q-tab'; s.style.width = '48px'; return s },
-    field: node => { const s = document.createElement('span'); s.className = 'q-field'; const c = ctx(); s.textContent = (String(node.attrs.fieldType).toUpperCase() === 'PAGE' && c.pageLabel) ? c.pageLabel : fieldResult(node, c) || ''; return s },
+    field: node => { const s = document.createElement('span'); s.className = 'q-field'; const c = ctx(); s.textContent = (String(node.attrs.fieldType).toUpperCase() === 'PAGE' && c.pageLabel) ? c.pageLabel : fieldResult(node, c) || ''; if (isMergeField(node.attrs.fieldType)) s.dataset.merge = String(node.attrs.instruction || node.attrs.fieldType); return s },
+    content_control: node => renderControl(node),
     image: node => { const wrap = document.createElement('span'); wrap.className = 'q-object q-image'; const img = document.createElement('img'); applyImageAttrs(img, node.attrs); applyWrap(wrap, node.attrs.wrap, node.attrs.align); wrap.appendChild(img); return wrap },
     shape: node => { const s = document.createElement('span'); s.className = 'q-object'; const inner = document.createElement('span'); renderShape(inner, node.attrs); s.appendChild(inner); applyWrap(s, node.attrs.wrap, node.attrs.align); return s },
     chart: node => { const s = document.createElement('span'); s.className = 'q-object'; const inner = document.createElement('span'); renderChart(inner, node.attrs); s.appendChild(inner); return s },

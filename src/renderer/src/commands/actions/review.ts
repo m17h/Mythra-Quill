@@ -2,7 +2,7 @@
 import { docAttrs } from '@core/model/document'
 import type { CommandDef } from '../registry'
 import { can, docState, exec } from '../focus'
-import { dialogCmd, docCmd, readOnly, selectRange, uiCmd } from './common'
+import { commentsReadOnly, dialogCmd, docCmd, readOnly, selectRange, uiCmd } from './common'
 import * as core from '@core/commands'
 import { togglePane } from './formatting'
 import { toast, useUi } from '@renderer/state/ui'
@@ -88,11 +88,11 @@ export function reviewCommands(): CommandDef[] {
     uiCmd('review.nextComment', 'Next Comment', () => { goToComment(1) }, { enabled: () => core.listComments(docState().doc).length > 0 }),
     uiCmd('review.previousComment', 'Previous Comment', () => { goToComment(-1) }, { enabled: () => core.listComments(docState().doc).length > 0 }),
     { id: 'review.deleteComment', label: 'Delete Comment', doc: true, run: () => { const id = useUi.getState().activeComment ?? commentAtCursor()?.def.id; if (id) exec(core.deleteComment(id)) },
-      enabled: () => !readOnly() && Boolean(useUi.getState().activeComment ?? commentAtCursor()) },
+      enabled: () => !commentsReadOnly() && Boolean(useUi.getState().activeComment ?? commentAtCursor()) },
     { id: 'review.deleteAllComments', label: 'Delete All Comments in Document', doc: true, run: () => {
       for (const t of core.listComments(docState().doc)) exec(core.deleteComment(t.def.id), false)
-    }, enabled: () => !readOnly() && core.listComments(docState().doc).length > 0 },
-    { id: 'review.resolveComment', label: 'Resolve Comment', doc: true, run: () => { const t = commentAtCursor(); if (t) exec(core.resolveComment(t.def.id, !t.def.resolved)) }, enabled: () => !readOnly() && commentAtCursor() !== null },
+    }, enabled: () => !commentsReadOnly() && core.listComments(docState().doc).length > 0 },
+    { id: 'review.resolveComment', label: 'Resolve Comment', doc: true, run: () => { const t = commentAtCursor(); if (t) exec(core.resolveComment(t.def.id, !t.def.resolved)) }, enabled: () => !commentsReadOnly() && commentAtCursor() !== null },
     uiCmd('view.toggleComments', 'Show Comments', () => togglePane('comments'), { checked: () => useUi.getState().rightPane === 'comments' }),
     uiCmd('review.balloons', 'Show Comments in Balloons', () => { const on = !useUi.getState().commentBalloons; useUi.getState().set({ commentBalloons: on }); try { localStorage.setItem('quill.commentBalloons', on ? '1' : '0') } catch { /* ignore */ } }, { checked: () => useUi.getState().commentBalloons }),
     uiCmd('review.reviewingPane', 'Reviewing Pane', () => togglePane('reviewing'), { checked: () => useUi.getState().rightPane === 'reviewing' }),

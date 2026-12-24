@@ -7,6 +7,10 @@ import { layoutCommands } from './layout'
 import { reviewCommands } from './review'
 import { viewCommands } from './view'
 import { tableCommands } from './tables'
+import { mailingsCommands } from './mailings'
+import { protectCommands } from './protect'
+import { activeRestriction } from '@core/protection'
+import { docState } from '../focus'
 
 /** Document-level ids under otherwise text-level prefixes (always act on the main document). */
 const DOCUMENT_LEVEL = new Set(['format.columns', 'format.styles', 'format.newStyle', 'format.modifyStyle', 'format.deleteStyle', 'format.updateStyleFromSelection', 'format.showMarks', 'edit.find', 'edit.advancedFind', 'edit.replace', 'edit.goTo'])
@@ -22,7 +26,9 @@ let registered = false
 export function registerAllCommands(): void {
   if (registered) return
   registered = true
-  const defs = [...editingCommands(), ...formattingCommands(), ...insertingCommands(), ...layoutCommands(), ...reviewCommands(), ...viewCommands(), ...tableCommands()]
+  const defs = [...editingCommands(), ...formattingCommands(), ...insertingCommands(), ...layoutCommands(), ...reviewCommands(), ...viewCommands(), ...tableCommands(), ...mailingsCommands(), ...protectCommands()]
+  // Restrict Editing > Tracked changes: tracking stays on and changes are not resolved.
+  for (const d of defs) if (/^review\.(trackChanges|accept|reject)/.test(d.id)) { const enabled = d.enabled; d.enabled = arg => activeRestriction(docState()) !== 'trackedChanges' && (enabled?.(arg) ?? true) }
   for (const d of defs) d.scope ??= scopeOf(d.id)
   register(defs)
 }

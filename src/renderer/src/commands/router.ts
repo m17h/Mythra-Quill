@@ -30,7 +30,9 @@ export function routeCommand(id: string, env: RouteEnv, arg?: unknown): RouteRes
   if (id.startsWith('file.') && !CHROME_FILE.has(id)) return 'ignored'
   const native = NATIVE_TEXT[id]
   const inText = isTextField(env.active)
-  if (native && inText) { env.execNative(native); return 'native' }
+  // Clipboard commands act on the text of a form control; undo stays with the document.
+  const inControl = Boolean(env.active?.closest?.('.q-control-field')) && id !== 'edit.undo' && id !== 'edit.redo'
+  if (native && (inText || inControl)) { env.execNative(native); return 'native' }
   const def = getCommand(id)
   if (!def) return 'unknown'
   if (def.doc && (inText || env.modalOpen)) return 'ignored'

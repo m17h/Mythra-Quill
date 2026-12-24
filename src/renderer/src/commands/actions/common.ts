@@ -8,6 +8,7 @@ import { useDoc } from '@renderer/state/doc'
 import { useUi, type DialogState } from '@renderer/state/ui'
 import { useEditorView } from '@renderer/editor/viewState'
 import type { Selection } from 'prosemirror-state'
+import { activeRestriction, textLocked } from '@core/protection'
 
 /** A document command: runs `make(arg)` on the live state; enabled when its dry run succeeds. */
 export function docCmd(id: string, label: string, make: (arg?: unknown) => Command, extra: Partial<CommandDef> = {}): CommandDef {
@@ -27,9 +28,13 @@ export function uiCmd(id: string, label: string, run: (arg?: unknown) => void, e
   return { id, label, run, ...extra }
 }
 
-/** Read mode is read-only (Word). */
+/** Read mode is read-only (Word), and so is a document with editing restrictions. */
 export function readOnly(): boolean {
-  return useEditorView.getState().mode === 'read'
+  return useEditorView.getState().mode === 'read' || textLocked(docState())
+}
+/** Comments can still be added in a document restricted to comments. */
+export function commentsReadOnly(): boolean {
+  return readOnly() && !(useEditorView.getState().mode !== 'read' && activeRestriction(docState()) === 'comments')
 }
 
 /** Selected image/shape/chart node, if the selection is a node selection on one. */

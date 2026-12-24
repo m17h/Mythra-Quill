@@ -14,10 +14,13 @@ import { formattingPlugin } from './formatting'
 import { paginationPlugin } from './pagination'
 import { searchPlugin } from './search'
 import { interactionPlugin } from './interaction'
+import { protectionViewPlugin } from './protectionView'
+import { mergePreviewPlugin } from '@renderer/mailings/previewPlugin'
 
 export function editorPlugins(): Plugin[] {
   return [
     viewOptionsPlugin(),
+    protectionViewPlugin(),
     interactionPlugin(),
     quillInputRules(),
     ...editingKeymaps(),
@@ -27,6 +30,7 @@ export function editorPlugins(): Plugin[] {
     gapCursor(),
     formattingPlugin(),
     searchPlugin(),
+    mergePreviewPlugin(),
     paginationPlugin()
   ]
 }
