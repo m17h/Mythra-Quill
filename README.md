@@ -3,6 +3,16 @@
 A desktop word processor (Windows + macOS) aiming for near feature parity with Microsoft Word,
 with a built-in Claude agent that can create and manage your documents through the Claude Agent SDK.
 
+## What it does
+
+- Word documents (.docx) in and out, plus RTF, OpenDocument, EPUB, PDF, Markdown and web pages; passwords, AutoSave
+  and version history.
+- Styles, themes, sections, tables with formulas, pictures, shapes, icons, diagrams, charts, equations, cover pages.
+- Contents, footnotes, citations and bibliography, index, table of figures, cross-references.
+- Track changes, comments, compare and combine, restricted editing, forms, mail merge.
+- Offline spelling and grammar, AutoCorrect, thesaurus, Read Aloud, readability and an accessibility checker.
+- Claude, working on the open document.
+
 ## Develop
 
 ```bash

@@ -27,6 +27,8 @@ src/core/            Pure TypeScript. No DOM lib, no Node APIs. Runs in renderer
   commands/          Document operations as ProseMirror commands (UI and Claude both call these)
   io/                docx / html / markdown / txt import & export
   mailmerge/         Recipient lists, merge fields and rules, merging, envelopes and labels
+  refs/              Sources, citation styles, BibTeX/RIS, index entries, list codes, table formulas
+  proofing/          Languages, AutoCorrect, readability, building blocks
   protection/        Editing restrictions: password hash and the one plugin that blocks edits
   compare/           Compare and Combine: paragraph alignment + word diff -> a document with tracked changes
   accessibility/     Accessibility rules and automatic fixes (results cached per immutable node)
@@ -42,8 +44,8 @@ src/renderer/src/    React UI
   state/doc.ts       Zustand doc store: EditorState, view, file path, dirty, layout (LEAD contract)
   editor/            ProseMirror view, pagination/print layout, node views, rulers, header/footer editing
   claude/            Claude chat panel + renderer-side tool executor
-  mailings/          Mail merge session of the window, preview, merge output, hidden PDF/print page (Press)
     quick/           Selection toolbar, "Write with Claude" card, comments (@Claude), alt text suggestions
+  mailings/          Mail merge session of the window, preview, merge output, hidden PDF/print page (Press)
   compare/           Compare worker, result window summary
   accessibility/     Idle checker, pane, status bar item
   files/             Renderer side of open/save/export

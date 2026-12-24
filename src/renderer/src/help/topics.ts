@@ -24,10 +24,11 @@ export const HELP_TOPICS: HelpTopic[] = [
     'The ribbon works like Word’s. Tabs run across the top; each holds groups of related buttons. A tab for tables or pictures appears when you click in a table or on a picture.',
     '- **Home**: font, paragraph, lists, styles, find and replace',
     '- **Insert**: pages, tables, pictures, shapes, charts, links, headers and footers, symbols',
-    '- **Design**: style sets, paragraph spacing, watermark, page color',
+    '- **Design**: themes, style sets, paragraph spacing, watermark, page color and borders',
     '- **Layout**: margins, orientation, paper size, columns, breaks, indents and spacing',
-    '- **References**: table of contents, footnotes, captions, cross-references, fields',
-    '- **Review**: spelling, word count, comments, tracked changes',
+    '- **References**: table of contents, footnotes, citations, captions, index, fields',
+    '- **Mailings**: letters, labels and envelopes for a list of people',
+    '- **Review**: spelling and grammar, comments, tracked changes, compare, protection, accessibility',
     '- **View**: page views, Outline, Focus Mode, ruler, Navigation pane, zoom, windows',
     'The small arrow in the corner of a group opens its full dialog. **File** has document info, templates, export, print and options.'
   ] },
@@ -70,6 +71,26 @@ export const HELP_TOPICS: HelpTopic[] = [
     'The arrow under **Paste** offers keep source formatting, merge formatting, picture and text only. {key:edit.pasteText} pastes text only; {key:edit.pasteSpecial} shows every choice.'
   ] },
 
+  { id: 'autocorrect', title: 'Automatic corrections', section: 'Writing and formatting', keywords: 'autocorrect autoformat as you type smart quotes capital symbols math replace typo dash', body: [
+    'Mythra Quill fixes common slips while you type: “teh” becomes “the”, sentences start with a capital, straight quotes become curly, (c) becomes © and 1/2 becomes ½. Typing “- ” or “1. ” at the start of a line begins a list.',
+    'If you don’t want a correction, press {key:edit.undo} once: only the correction is undone. **Review > AutoCorrect** has every rule, your own replacements and the exceptions.'
+  ], show: [{ label: 'AutoCorrect Options', command: 'review.autoCorrect' }] },
+  { id: 'quickparts', title: 'Quick Parts and AutoText', section: 'Writing and formatting', keywords: 'building blocks reuse snippet boilerplate text save insert gallery', body: [
+    'Keep text, tables or pictures you use often. Select them, then choose **Insert > Quick Parts > Save Selection to Quick Part Gallery**.',
+    'To use one, pick it from **Quick Parts**, or type its name and press {key:insert.autoText}. The Building Blocks Organizer lists, renames and deletes them.'
+  ], show: [{ label: 'Building Blocks Organizer', command: 'insert.quickParts' }] },
+  { id: 'mailmerge', title: 'Letters, labels and envelopes for many people', section: 'Writing and formatting', keywords: 'mail merge mailings recipients csv excel list address greeting', body: [
+    '1. Choose what to make in **Mailings > Start Mail Merge**.',
+    '2. In **Select Recipients**, open a list (Excel or CSV) or type a new one.',
+    '3. Place **Insert Merge Field**, **Address Block** or **Greeting Line** where each person’s details go. **Rules** can show text only for some people.',
+    '4. Check the result with **Preview Results**, then use **Finish & Merge** for one long document, separate files, a PDF or the printer.',
+    'Your list stays on this computer and is not saved in the document.'
+  ], show: [{ label: 'Use an Existing List', command: 'mailings.useList' }] },
+  { id: 'forms', title: 'Forms people can fill in', section: 'Writing and formatting', keywords: 'content control checkbox drop-down date picker fillable form fields', body: [
+    'Use **Insert > Forms** to add text boxes, check boxes, drop-down lists and date pickers. **Properties** sets the title, the choices and whether the field can be deleted.',
+    'To let people change only the fields, open **Review > Restrict Editing**, choose **Filling in forms** and start protection. Tab moves from field to field. The fields also work in Word.'
+  ], show: [{ label: 'Insert a Field', command: 'forms.insert' }] },
+
   // ---------- Pages ----------
   { id: 'pagesetup', title: 'Margins, paper and orientation', section: 'Pages and layout', keywords: 'page setup landscape portrait a4 letter size', body: [
     'Use **Layout > Page Setup**. Changes apply to the current section. For one landscape page in a portrait document, put a **Next Page** section break before and after it, then change the orientation in between.'
@@ -81,6 +102,11 @@ export const HELP_TOPICS: HelpTopic[] = [
   { id: 'breaks', title: 'Page, column and section breaks', section: 'Pages and layout', keywords: 'new page break columns', body: [
     '{key:insert.pageBreak} starts a new page. **Layout > Breaks** has column and section breaks. Turn on formatting marks ({key:view.toggleFormattingMarks}) to see and delete breaks.'
   ] },
+
+  { id: 'design', title: 'Themes, page borders and cover pages', section: 'Pages and layout', keywords: 'theme colors fonts cover title page border blank page look', body: [
+    '**Design > Themes** changes the colors and fonts of the whole document at once: headings, tables, shapes and charts follow. **Colors** and **Fonts** change just one of them, and you can make your own.',
+    '**Design > Page Borders** draws a border around the page. **Insert > Cover Page** adds a designed first page; it uses the document’s title and author.'
+  ], show: [{ label: 'Page Borders', command: 'design.pageBorders' }, { label: 'Cover Page', command: 'insert.coverPage' }] },
 
   // ---------- Tables, pictures ----------
   { id: 'tables', title: 'Work with tables', section: 'Tables, pictures and charts', keywords: 'rows columns merge cells sort header', body: [
@@ -94,6 +120,16 @@ export const HELP_TOPICS: HelpTopic[] = [
     'A picture **In Line with Text** behaves like a letter. Choose another wrapping to place it freely.'
   ] },
 
+  { id: 'graphics', title: 'Icons, diagrams, text boxes and WordArt', section: 'Tables, pictures and charts', keywords: 'smartart icon svg diagram process cycle hierarchy text box wordart effects shadow crop', body: [
+    '- **Icons**: search the collection, then change the color and line weight',
+    '- **Diagram**: type an outline and it becomes a process, cycle, hierarchy or another layout. You can edit the outline later',
+    '- **Text Box** and **WordArt**: text you can place anywhere on the page',
+    'Click a picture or shape for its own tab: styles, corrections, recoloring, shadows and other effects, cropping to a shape or ratio, and lining several objects up. **Compress Pictures** makes the file smaller.'
+  ], show: [{ label: 'Icons', command: 'insert.icons' }, { label: 'Diagram', command: 'insert.diagram' }] },
+  { id: 'formulas', title: 'Calculate in a table', section: 'Tables, pictures and charts', keywords: 'formula sum average total table layout cell reference', body: [
+    'Click in a cell and choose **Table Layout > Formula**. =SUM(ABOVE) adds the column; you can also use cells such as =B2*C2, and functions such as AVERAGE, MIN, MAX, COUNT and IF. Results update with {key:references.updateFields}.'
+  ], show: [{ label: 'Formula', command: 'table.formula' }] },
+
   // ---------- References ----------
   { id: 'toc', title: 'Table of contents', section: 'References', keywords: 'toc contents index headings update page numbers', body: [
     'Give your headings a Heading style, then choose **References > Table of Contents**. After editing, press **Update Table** to refresh titles and page numbers.'
@@ -104,6 +140,17 @@ export const HELP_TOPICS: HelpTopic[] = [
     'To freeze a field as normal text, select it and press {key:references.unlinkFields}.'
   ] },
 
+  { id: 'citations', title: 'Citations and bibliography', section: 'References', keywords: 'source reference apa mla chicago ieee harvard bibtex ris works cited', body: [
+    '1. Pick a style in **References > Style**: APA, MLA, Chicago, IEEE or Harvard.',
+    '2. Use **Insert Citation** where you cite something, and add the source the first time.',
+    '3. Add the list with **Bibliography**. Choosing another style rewrites every citation and the list.',
+    '**Manage Sources** keeps your sources for other documents too, and reads and writes BibTeX and RIS files from reference managers.'
+  ], show: [{ label: 'Insert Citation', command: 'references.insertCitation' }, { label: 'Manage Sources', command: 'references.manageSources' }] },
+  { id: 'index', title: 'Index and table of figures', section: 'References', keywords: 'index entry mark list of figures tables captions', body: [
+    'Select a word and press {key:references.markIndexEntry} to mark it for the index; **Mark All** marks it everywhere. Then use **References > Insert Index**.',
+    '**Insert Table of Figures** lists everything with a caption. Update either with {key:references.updateList}.'
+  ], show: [{ label: 'Insert Index', command: 'references.insertIndex' }, { label: 'Insert Table of Figures', command: 'references.insertTableOfFigures' }] },
+
   // ---------- Review ----------
   { id: 'track', title: 'Track changes', section: 'Reviewing', keywords: 'revisions accept reject redline markup compare', body: [
     'Turn on **Review > Track Changes** ({key:review.trackChanges}). Insertions, deletions and formatting changes are marked with the author’s name, and Word shows them the same way.',
@@ -112,10 +159,24 @@ export const HELP_TOPICS: HelpTopic[] = [
   { id: 'comments', title: 'Comments', section: 'Reviewing', keywords: 'note reply resolve annotate', body: [
     'Select text and press {key:insert.comment}. Others can reply, resolve and reopen comments. **Show Comments** lists them all in a pane.'
   ] },
-  { id: 'spelling', title: 'Spelling and word count', section: 'Reviewing', keywords: 'proof dictionary grammar words characters', body: [
-    'Misspelled words have a red wavy line: right-click for suggestions or to add the word to your dictionary. {key:review.spelling} goes through the document.',
+  { id: 'spelling', title: 'Spelling, grammar and word count', section: 'Reviewing', keywords: 'proof dictionary grammar words characters', body: [
+    'Misspelled words have a red wavy line, and grammar suggestions a blue one: right-click for corrections. {key:review.spelling} opens the Editor, which goes through the document and shows how easy it is to read.',
+    'Grammar is checked on this computer, for English. **Review > Language** sets the language of a passage, or leaves it unchecked.',
     'The word count is in the status bar; click it for characters, paragraphs and pages.'
   ] },
+
+  { id: 'thesaurus', title: 'Synonyms and reading aloud', section: 'Reviewing', keywords: 'thesaurus synonym antonym read aloud listen voice speech readability', body: [
+    'Click a word and press {key:review.thesaurus} for synonyms, or right-click it.',
+    '**Review > Read Aloud** ({key:review.readAloud}) reads from the cursor with your computer’s voices and marks each word. You can change the voice and speed.'
+  ], show: [{ label: 'Thesaurus', command: 'review.thesaurus' }, { label: 'Read Aloud', command: 'review.readAloud' }] },
+  { id: 'compare', title: 'Compare or combine documents', section: 'Reviewing', keywords: 'compare difference versions merge reviewers redline', body: [
+    '**Review > Compare** shows what changed between two documents as tracked changes in a new window. **Combine** brings together the changes two people made to the same document. Your own files stay as they are.'
+  ], show: [{ label: 'Compare', command: 'review.compare' }, { label: 'Combine', command: 'review.combine' }] },
+  { id: 'restrict', title: 'Limit what others can change', section: 'Reviewing', keywords: 'restrict editing protect read only mark as final password lock', body: [
+    '**Review > Restrict Editing** can allow no changes, only comments, only tracked changes, or only filling in forms, with or without a password. Word follows the same limits.',
+    'This is not encryption: to keep people from opening the file, use a password in **File > Info**.',
+    '**Mark as Final** tells readers the document is finished; they can still choose to edit it.'
+  ], show: [{ label: 'Restrict Editing', command: 'review.restrictEditing' }] },
 
   // ---------- Views ----------
   { id: 'views', title: 'Choose a view', section: 'Views and finding things', keywords: 'print layout web read mode dark page zoom column spacing sepia', body: [
@@ -164,14 +225,39 @@ export const HELP_TOPICS: HelpTopic[] = [
     'Claude can only use the document at first. Web access and local tools are off until you turn them on in the panel’s settings.'
   ] },
 
+  { id: 'claude-write', title: 'Claude while you write', section: 'Claude', keywords: 'improve rewrite shorten translate tone summarize selection draft proofread', body: [
+    'Select some text and press the Claude button on the small toolbar, or press {key:claude.write}. Improve it, fix mistakes, change its length or tone, translate it, or describe what you want. You see the changes first and decide.',
+    'With nothing selected, Claude drafts new text at the cursor.',
+    'In a comment, **Ask Claude** answers or suggests a change as a tracked change. For pictures, **Suggest with Claude** writes the alt text.'
+  ], show: [{ label: 'Write with Claude', command: 'claude.write' }] },
+  { id: 'claude-review', title: 'Let Claude review a document', section: 'Claude', keywords: 'suggest only review mode attach file pdf', body: [
+    'Turn on **Suggest only** in the Claude panel. Claude then makes every edit as a tracked change that you accept or reject, and adds comments for the rest. Asking for a review or proofreading does this by itself.',
+    'You can attach documents, PDFs and pictures to a message as reference material. Chat history shows which chats belong to this document.'
+  ], show: [{ label: 'Ask Claude', command: 'claude.focus' }] },
+
   // ---------- Files ----------
   { id: 'formats', title: 'File formats', section: 'Files', keywords: 'docx word markdown html text pdf compatible convert open save', body: [
     'Mythra Quill saves Word documents (.docx) that open in Microsoft Word, and it opens documents made in Word.',
-    'It also opens plain text, Markdown and web pages. **File > Export** makes a PDF, Markdown, web page or plain text copy.'
+    'It also opens and saves Rich Text (.rtf) and OpenDocument (.odt), and opens plain text, Markdown and web pages. **File > Export** makes a PDF, e-book (EPUB), Markdown, web page or plain text copy. PDF options include a page range, bookmarks and tags for screen readers.'
   ], show: [{ label: 'Export as PDF', command: 'file.exportPdf' }] },
   { id: 'recovery', title: 'If something goes wrong', section: 'Files', keywords: 'crash recover autosave lost undo', body: [
     'While a document has unsaved changes, Mythra Quill keeps a recovery copy on this computer. After a crash, it offers the copy the next time it starts.',
     'Undo ({key:edit.undo}) goes back step by step through everything since the document was opened, Claude’s edits included.'
+  ] },
+
+  { id: 'autosave', title: 'AutoSave and earlier versions', section: 'Files', keywords: 'version history restore previous auto save', body: [
+    'Turn on **AutoSave** in the title bar and changes are saved to the file while you work. It is set for each file.',
+    'Every time you save, Mythra Quill keeps the earlier version on this computer. **File > Info > Version History** opens one to look at, restore or save as a copy.'
+  ], show: [{ label: 'File', command: 'app.backstage' }] },
+  { id: 'password', title: 'Open a file only with a password', section: 'Files', keywords: 'encrypt password protect lock security forgotten', body: [
+    '**File > Info > Protect Document** encrypts the file with a password. It is Word’s own encryption, so Word asks for the same password.',
+    'Nobody can recover a forgotten password, so keep it somewhere safe.'
+  ] },
+  { id: 'inspect', title: 'Check a document before you share it', section: 'Files', keywords: 'inspect hidden personal information metadata remove comments', body: [
+    '**File > Info** can look for comments, tracked changes, hidden text, names and other personal details, and remove what you choose. You can undo it.'
+  ] },
+  { id: 'templates', title: 'Your own templates', section: 'Files', keywords: 'template dotx reuse start new', body: [
+    'Save a document as a template from **File**, and it appears under **My Templates** when you start a new document. Opening a Word template (.dotx) starts a new document from it.'
   ] },
 
   // ---------- Keyboard ----------
@@ -191,6 +277,6 @@ export const HELP_TOPICS: HelpTopic[] = [
   ] },
   { id: 'accessibility', title: 'Accessibility', section: 'Keyboard and accessibility', keywords: 'screen reader motion contrast dark alt text', body: [
     'Every button has a name for screen readers, and everything can be reached from the keyboard. **File > Options** has dark mode and **Reduce animations**.',
-    'For your readers: use heading styles, add alt text to pictures (**Picture Format > Alt Text**) and mark the header row of tables.'
-  ] }
+    'For your readers: **Review > Check Accessibility** finds missing alt text, low contrast, skipped heading levels and tables without a header row, and fixes many of them with one click.'
+  ], show: [{ label: 'Check Accessibility', command: 'review.accessibility' }] }
 ]
