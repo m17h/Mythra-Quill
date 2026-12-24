@@ -6,6 +6,8 @@
  */
 import type { BlockJSON } from '@core/model/schema'
 import type { Watermark } from '@core/model/schema'
+import type { PageBorders } from '@core/model/schema'
+import { pageBordersSvg } from './layout/pageBorders'
 import { layoutStaticTabs, renderBlocks, type StaticContext } from './staticRender'
 import type { NoteArea, PageGeometry, PlanColumn, PlannedBreak, PlannedPage } from './layout/plan'
 import { noteLabel } from './layout/pure'
@@ -24,6 +26,8 @@ export interface WidgetPage {
   endnotes: WidgetNote[]
   /** Column boxes when the page's section has several columns. */
   columns?: PlanColumn[] | null
+  /** Page border shown on this page. */
+  borders?: PageBorders | null
   ctx: StaticContext
 }
 export interface WidgetSpec {
@@ -80,6 +84,15 @@ export function watermarkEl(w: Watermark, g: PageGeometry): HTMLElement {
   const t = el('span', '', { color: w.color || '#c0c0c0', opacity: String(w.opacity ?? 0.5), fontFamily: w.font || 'Calibri, sans-serif', transform: `translate(-50%, -50%) rotate(${w.layout === 'horizontal' ? 0 : -45}deg)`, fontSize: px(Math.min(g.width, g.height) / Math.max(4, (w.text || '').length * 0.62) * (w.layout === 'horizontal' ? 1 : 1.3)) })
   t.textContent = w.text
   m.appendChild(t)
+  return m
+}
+
+/** Border of a page, drawn from its top edge over the full page height. */
+export function pageBordersEl(wp: WidgetPage): HTMLElement | null {
+  if (!wp.borders) return null
+  const g = wp.geom, header = !!wp.header?.length, footer = !!wp.footer?.length, m = el('div', 'q-page-borders', { position: 'absolute', left: '0', top: '0', width: px(g.width), height: px(g.height) })
+  // Like Word, a border measured from the text surrounds the header and footer.
+  m.innerHTML = pageBordersSvg(wp.borders, { width: g.width, height: g.height, marginLeft: g.marginLeft, marginRight: g.marginRight, textTop: header ? Math.min(g.headerDist, g.marginTop) : g.marginTop, textBottom: footer ? Math.min(g.footerDist, g.marginBottom) : g.marginBottom })
   return m
 }
 
@@ -174,6 +187,7 @@ export function buildWidget(spec: WidgetSpec, tag: 'div' | 'span' | 'tr'): HTMLE
       top.dataset.page = String(spec.after.page.index); top.dataset.kind = 'header'; top.dataset.section = spec.after.sectionId
       top.appendChild(hfBlock('header', spec.after))
       if (spec.watermark?.text) top.appendChild(watermarkEl(spec.watermark, spec.after.geom))
+      const frame = pageBordersEl(spec.after); if (frame) top.appendChild(frame)
       inner.appendChild(top)
     }
     return outer
@@ -202,6 +216,7 @@ export function buildWidget(spec: WidgetSpec, tag: 'div' | 'span' | 'tr'): HTMLE
     top.dataset.page = String(a.page.index); top.dataset.kind = 'header'; top.dataset.section = a.sectionId
     top.appendChild(hfBlock('header', a))
     if (spec.watermark?.text) top.appendChild(watermarkEl(spec.watermark, a.geom))
+    const frame = pageBordersEl(a); if (frame) top.appendChild(frame)
     inner.appendChild(top)
     y += a.page.topZone
   }
@@ -221,6 +236,7 @@ export function buildWidget(spec: WidgetSpec, tag: 'div' | 'span' | 'tr'): HTMLE
     gapEl()
     const sheet = el('div', 'q-blank-page', { top: gy(y), height: px(blank.geom.height), width: '100%', ...(spec.pageColor ? { background: spec.pageColor } : {}) })
     sheet.dataset.page = String(blank.page.index)
+    const frame = pageBordersEl(blank); if (frame) sheet.appendChild(frame)
     inner.appendChild(sheet)
     y += blank.geom.height
   }

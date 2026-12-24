@@ -1,6 +1,6 @@
 /** Shapes <-> wps:wsp: preset and custom geometry, fills, lines, arrowheads and text formatting. */
 import { all, child, esc, kids, tag, txt, w, type X } from './xml'
-import { rgb, writeRun, type Props } from './properties'
+import { writeRun, type Props } from './properties'
 import type { ArrowEnd, ObjectEffects, ShapeOptions, ShapeTextStyle } from '../../model/schema'
 import { arcSegment, SHAPES, shapePaths } from '../../model/shapeGeometry'
 import { effectList, gradientFill, readEffects, readGradient, solidFill, textEffectXml } from './effects'

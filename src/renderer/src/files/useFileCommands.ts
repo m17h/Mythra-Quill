@@ -10,7 +10,7 @@ const formats = new Set<string>(['pdf', 'docx', 'md', 'html', 'txt'])
 let io: Promise<typeof import('@core/io')> | null = null
 export function loadFileFormats(): Promise<typeof import('@core/io')> {
   if (!io) {
-    io = Promise.all([import('@core/io'), import('./html')]).then(([m, html]) => { m.registerHtmlImporter(html.importHtml); return m })
+    io = Promise.all([import('@core/io'), import('./html'), import('@renderer/pictures/raster')]).then(([m, html]) => { m.registerHtmlImporter(html.importHtml); return m })
     io.catch(() => { io = null }) // a failed chunk load can be retried by the next operation
   }
   return io

@@ -1,6 +1,7 @@
 import { resolve } from 'node:path'
 import { defineConfig, externalizeDepsPlugin } from 'electron-vite'
 import react from '@vitejs/plugin-react'
+import { lucideData } from './build/lucide-data'
 
 const alias = { '@core': resolve(import.meta.dirname, 'src/core') }
 
@@ -9,6 +10,6 @@ export default defineConfig({
   preload: { plugins: [externalizeDepsPlugin()], resolve: { alias } },
   renderer: {
     resolve: { alias: { ...alias, '@renderer': resolve(import.meta.dirname, 'src/renderer/src') } },
-    plugins: [react()]
+    plugins: [react(), lucideData()]
   }
 })

@@ -104,12 +104,12 @@ function defaultParagraphAttrs(): Record<string, unknown> {
 }
 
 const FONT_STEPS = [8, 9, 10, 10.5, 11, 12, 14, 16, 18, 20, 22, 24, 26, 28, 36, 48, 72]
+export const nextFontSize = (size: number, direction: 1 | -1): number => direction > 0 ? FONT_STEPS.find(s => s > size) ?? Math.min(1638, size + 10) : [...FONT_STEPS].reverse().find(s => s < size) ?? Math.max(1, size - 1)
 /** Grow/shrink font to the next standard size (Ctrl+Shift+> / <). */
 export function stepFontSize(direction: 1 | -1): Command {
   return (state, dispatch) => {
     const size = formattingAt(state).fontSize ?? 12
-    const next = direction > 0 ? FONT_STEPS.find(s => s > size) ?? Math.min(1638, size + 10) : [...FONT_STEPS].reverse().find(s => s < size) ?? Math.max(1, size - 1)
-    return setFormat('font_size', { size: next })(state, dispatch)
+    return setFormat('font_size', { size: nextFontSize(size, direction) })(state, dispatch)
   }
 }
 

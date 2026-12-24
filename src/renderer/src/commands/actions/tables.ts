@@ -7,7 +7,8 @@ import { dialogCmd, docCmd, readOnly, selectedObject } from './common'
 import { useUi } from '@renderer/state/ui'
 import { ptToPx } from '@core/model/units'
 import { NodeSelection } from 'prosemirror-state'
-import type { ObjectPosition } from '@core/model/schema'
+import type { ObjectEffects, ObjectPosition } from '@core/model/schema'
+import { anchoredPosition } from './visual'
 
 export type TableLook = { firstRow: boolean; lastRow: boolean; firstCol: boolean; lastCol: boolean; bandedRows: boolean; bandedCols: boolean }
 export const DEFAULT_LOOK: TableLook = { firstRow: true, lastRow: false, firstCol: true, lastCol: false, bandedRows: true, bandedCols: false }
@@ -73,7 +74,7 @@ export function tableCommands(): CommandDef[] {
       if (!o) return false
       const wrap = String(arg ?? 'inline')
       const pos = o.node.attrs.position as ObjectPosition | null | undefined
-      return setObjectAttrs(o.pos, objectPatch(o.node, { wrap, ...(wrap === 'inline' ? { position: null } : pos ? { position: { ...pos, behindText: wrap === 'behind' } } : {}) }))(s, d)
+      return setObjectAttrs(o.pos, objectPatch(o.node, { wrap, ...(wrap === 'inline' ? { position: null } : pos ? { position: { ...pos, behindText: wrap === 'behind' } } : wrap === 'behind' || wrap === 'front' ? { position: anchoredPosition(o.pos, wrap === 'behind') } : {}) }))(s, d)
     }),
     docCmd('picture.positionPreset', 'Position', arg => (s, d) => {
       const o = selectedObject(s)
@@ -96,20 +97,20 @@ export function tableCommands(): CommandDef[] {
       if (!o || o.node.attrs.wrap === 'inline') return false
       const behind = arg === 'back'
       const pos = o.node.attrs.position as ObjectPosition | null | undefined
-      return setObjectAttrs(o.pos, objectPatch(o.node, { wrap: behind ? 'behind' : 'front', ...(pos ? { position: { ...pos, behindText: behind } } : {}) }))(s, d)
+      return setObjectAttrs(o.pos, objectPatch(o.node, { wrap: behind ? 'behind' : 'front', position: pos ? { ...pos, behindText: behind } : anchoredPosition(o.pos, behind) }))(s, d)
     }),
     dialogCmd('picture.layout', 'More Layout Options…', { type: 'pictureLayout' }, { enabled: () => !readOnly() && Boolean(selectedObject() && 'wrap' in selectedObject()!.node.attrs) }),
     docCmd('picture.size', 'Size', arg => (s, d) => { const o = selectedObject(s); const a = arg as { width?: number; height?: number }; return o ? setObjectAttrs(o.pos, { ...(a?.width ? { width: a.width } : {}), ...(a?.height ? { height: a.height } : {}) })(s, d) : false }),
     docCmd('picture.rotate', 'Rotate', arg => (s, d) => { const o = selectedObject(s); return o ? setObjectAttrs(o.pos, { rotation: (((o.node.attrs.rotation as number) ?? 0) + Number(arg ?? 90) + 360) % 360 })(s, d) : false }),
     docCmd('picture.align', 'Position', arg => (s, d) => { const o = selectedObject(s); return o ? setObjectAttrs(o.pos, { align: arg ?? null })(s, d) : false }),
-    docCmd('picture.border', 'Picture Border', arg => (s, d) => { const o = selectedObject(s); return o ? setObjectAttrs(o.pos, o.node.type.name === 'image' ? { border: typeof arg === 'string' ? { color: arg, width: 1 } : null } : { stroke: typeof arg === 'string' ? arg : null })(s, d) : false }),
-    docCmd('picture.fill', 'Shape Fill', arg => (s, d) => { const o = selectedObject(s); return o && o.node.type.name === 'shape' ? setObjectAttrs(o.pos, { fill: typeof arg === 'string' ? arg : 'transparent' })(s, d) : false }),
+    docCmd('picture.border', 'Picture Border', arg => (s, d) => { const o = selectedObject(s); return o ? setObjectAttrs(o.pos, o.node.type.name === 'image' ? { border: typeof arg === 'string' ? { width: 1, ...(o.node.attrs.border as object | null), color: arg.toLowerCase() } : null } : { stroke: typeof arg === 'string' ? arg.toLowerCase() : 'none', ...(typeof arg === 'string' && !o.node.attrs.strokeWidth ? { strokeWidth: 1 } : {}) })(s, d) : false }),
+    docCmd('picture.fill', 'Shape Fill', arg => (s, d) => { const o = selectedObject(s); return o && o.node.type.name === 'shape' ? setObjectAttrs(o.pos, { fill: typeof arg === 'string' ? arg.toLowerCase() : 'none', effects: core.mergeEffects(o.node.attrs.effects as ObjectEffects | null, { gradient: null }) })(s, d) : false }),
     { id: 'picture.altText', label: 'Alt Text…', doc: true, run: () => {
       const o = selectedObject()
       if (!o) return
       useUi.getState().openDialog({ type: 'prompt', title: 'Alt Text', label: 'Describe this object for people who use screen readers:', value: String(o.node.attrs.alt ?? o.node.attrs.title ?? ''), onOk: v => { exec(setObjectAttrs(o.pos, o.node.type.name === 'image' ? { alt: v } : { title: v })) } })
     }, enabled: () => !readOnly() && selectedObject() !== null },
-    docCmd('picture.reset', 'Reset Picture', () => (s, d) => { const o = selectedObject(s); return o && o.node.type.name === 'image' ? setObjectAttrs(o.pos, { rotation: 0, crop: null, border: null, wrap: 'inline' })(s, d) : false }),
+    docCmd('picture.reset', 'Reset Picture', () => (s, d) => { const o = selectedObject(s); return o && o.node.type.name === 'image' ? setObjectAttrs(o.pos, { rotation: 0, crop: null, border: null, effects: null, wrap: 'inline', position: null })(s, d) : false }),
     dialogCmd('picture.editChart', 'Edit Data…', () => ({ type: 'chart', pos: selectedObject()?.pos }), { enabled: () => selectedObject()?.node.type.name === 'chart' })
   ]
 }

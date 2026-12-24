@@ -21,7 +21,8 @@ export const APP_COMMANDS = [
   'review.wordCount', 'review.spelling', 'review.trackChanges', 'review.acceptChange', 'review.rejectChange',
   'review.acceptAll', 'review.rejectAll', 'review.nextChange', 'review.previousChange', 'review.nextComment', 'review.previousComment',
   'references.updateToc', 'references.updateFields',
-  'claude.newChat', 'claude.focus', 'app.settings'
+  'claude.newChat', 'claude.focus', 'app.settings',
+  'insert.coverPage', 'insert.blankPage', 'insert.icons', 'insert.diagram', 'insert.wordArt', 'insert.textBox', 'design.pageBorders', 'design.customColors', 'design.customFonts', 'picture.compress'
 ] as const
 
 export type AppCommand = (typeof APP_COMMANDS)[number]

@@ -1,10 +1,11 @@
 import type { Command } from 'prosemirror-state'
 import { schema } from '../model/schema'
-import { newId } from '../model/document'
+import { docAttrs, newId } from '../model/document'
 import { nextSequence, parseFieldCode } from './fields'
 import { insertInline } from './insert'
 import { ancestorOfType, paragraphAt } from './query'
-import { SHAPE_KINDS } from '../model/shapeGeometry'
+import { defaultShapeSize, isOpenKind, SHAPE_KINDS } from '../model/shapeGeometry'
+import { accentsOf, themeOf } from '../model/themes'
 import { CHART_KINDS, checkChartOptions } from '../model/chartData'
 import { assertEffects, assertPlacement, assertShapeOptions, assertTextStyle } from './objectChecks'
 /** Attribute payloads (including JSON imported by tools) are data, never executable markup. */
@@ -62,9 +63,16 @@ export const insertCaption = (label: 'Figure' | 'Table' | 'Equation', text: stri
   if (dispatch) dispatch(state.tr.insert(position === 'above' ? block.pos : block.pos + block.node.nodeSize, paragraph))
   return true
 }
+/** New shapes and charts use the document theme's colours unless told otherwise. */
 export const insertShape = (kind: string, opts: Record<string, unknown> = {}): Command => {
   if (!SHAPE_KINDS.includes(kind)) throw new Error(`Unknown shape: ${kind}`)
-  const node = schema.nodes.shape.create({ ...opts, kind, id: newId('shape') }); assertObjectAttrs(node); return insertInline(node)
+  const make = (extra: Record<string, unknown> = {}) => { const node = schema.nodes.shape.create({ ...extra, ...opts, kind, id: newId('shape') }); assertObjectAttrs(node); return node }
+  make()
+  return (state, dispatch, view) => { const c = themeOf(docAttrs(state.doc).settings).colors, [width, height] = defaultShapeSize(kind); return insertInline(make({ width, height, fill: isOpenKind(kind) ? 'none' : c.accent1, stroke: isOpenKind(kind) ? c.accent1 : c.dark2, ...(isOpenKind(kind) ? { strokeWidth: 1.5 } : {}) }))(state, dispatch, view) }
 }
-export const insertChart = (opts: Record<string, unknown> = {}): Command => { const node = schema.nodes.chart.create({ ...opts, id: newId('chart') }); assertObjectAttrs(node); return insertInline(node) }
+export const insertChart = (opts: Record<string, unknown> = {}): Command => {
+  const make = (extra: Record<string, unknown> = {}) => { const node = schema.nodes.chart.create({ ...opts, ...extra, id: newId('chart') }); assertObjectAttrs(node); return node }
+  make()
+  return (state, dispatch, view) => { const theme = docAttrs(state.doc).settings.theme, o = opts.options as { colors?: string[] } | null | undefined; return insertInline(make(theme && !o?.colors ? { options: { ...o, colors: accentsOf(theme) } } : {}))(state, dispatch, view) }
+}
 export const insertEquation = (latex: string, display = false): Command => { const node = schema.nodes.equation.create({ latex, display }); assertObjectAttrs(node); return insertInline(node) }

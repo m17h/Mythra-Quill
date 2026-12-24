@@ -16,6 +16,7 @@
  *    is applied with a meta transaction (not undoable) only when it changed.
  * Headers/footers/footnotes are measured in an off-screen measurer and cached by content + width.
  */
+import { bordersOnPage } from './layout/pageBorders'
 import { Plugin, PluginKey, type EditorState, type Transaction } from 'prosemirror-state'
 import { Decoration, DecorationSet, type EditorView } from 'prosemirror-view'
 import { TableMap } from 'prosemirror-tables'
@@ -675,6 +676,7 @@ class Paginator {
       return {
         page: p, geom: sections[p.section].geometry, header: p.blank ? null : header.blocks, footer: p.blank ? null : footer.blocks, headerSource: header.source, footerSource: footer.source,
         sectionId: String(a?.id ?? ''), notes: p.notes.map(id => notes.get(id)!).filter(Boolean), columns: sections[p.section].columns ?? null,
+        borders: bordersOnPage(a?.pageBorders, p.pageInSection) ? a.pageBorders : null,
         endnotes: (p.endnotes ?? []).map(id => endnoteById.get(id)!).filter(Boolean),
         ctx: this.staticCtx({ page: p.number, numPages, sectionPages: sectionPages.get(p.section) ?? 1, pageLabel: pageLabel(p) } as Partial<StaticContext>)
       }
@@ -695,7 +697,7 @@ class Paginator {
     }
     const pageKey = (w: WidgetPage | null, side: 'before' | 'after') => !w ? '' : side === 'before'
       ? `${w.page.number}${w.page.variant}${w.page.notesHeight.toFixed(1)}${w.page.bottomZone.toFixed(1)}${w.notes.map(n => n.id + n.number + JSON.stringify(n.content)).join('')}${JSON.stringify(w.page.noteAreas ?? null)}${JSON.stringify(w.footer)}${w.endnotes.map(n => n.id).join(',')}`
-      : `${w.page.number}${w.page.variant}${w.page.topZone.toFixed(1)}${JSON.stringify(w.header)}${numPages}`
+      : `${w.page.number}${w.page.variant}${w.page.topZone.toFixed(1)}${JSON.stringify(w.header)}${numPages}${w.borders ? JSON.stringify([w.borders, w.geom, !!w.footer]) : ''}`
     // Widgets inside a block (line/row) that pull later content up (negative fill, multi-column pages): a block's
     // box cannot have a negative height, so the widget keeps its drawn height in the flow, is moved up with a
     // relative offset, later lines/rows of the block get the same offset and a zero-height widget after the

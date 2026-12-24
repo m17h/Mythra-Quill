@@ -7,10 +7,14 @@ import { RButton, RDropdown, RStack } from '../controls'
 import { AdaptiveGroup as RGroup } from '../AdaptiveRibbon'
 import { ShapesPopup, TableGridPicker } from '../galleries'
 import * as menus from '../menus'
+import { BookImage, CaseSensitive, Smile, Workflow } from 'lucide-react'
+import { CoversPopup, WordArtPopup } from '../visualGalleries'
+import { isEnabled } from '@renderer/commands/registry'
 
 export function InsertTab(): JSX.Element {
   return <>
-    <RGroup label="Pages" icon={FilePlus2}>
+    <RGroup label="Pages" icon={FilePlus2} compact>
+      <RDropdown icon={BookImage} label="Cover Page" large enabled={() => isEnabled('insert.coverPage')} popup={() => <CoversPopup />} />
       <RStack>
         <RButton icon={FilePlus2} label="Blank Page" command="insert.blankPage" showLabel />
         <RButton icon={SeparatorHorizontal} label="Page Break" command="insert.pageBreak" showLabel />
@@ -23,6 +27,8 @@ export function InsertTab(): JSX.Element {
     <RGroup label="Illustrations" icon={Image} priority={-1} compact>
       <RButton icon={Image} label="Pictures" command="insert.image" large />
       <RDropdown icon={Shapes} label="Shapes" large popup={() => <ShapesPopup />} />
+      <RButton icon={Smile} label="Icons" command="insert.icons" large />
+      <RButton icon={Workflow} label="Diagram" command="insert.diagram" large />
       <RButton icon={ChartColumn} label="Chart" command="insert.chart" large />
     </RGroup>
     <RGroup label="Links" icon={Link} compact>
@@ -39,6 +45,7 @@ export function InsertTab(): JSX.Element {
     </RGroup>
     <RGroup label="Text" icon={SquareDashed} compact>
       <RButton icon={SquareDashed} label="Text Box" command="insert.textBox" large />
+      <RDropdown icon={CaseSensitive} label="WordArt" large enabled={() => isEnabled('insert.wordArt')} popup={() => <WordArtPopup />} />
       <RStack>
         <RButton icon={CalendarClock} label="Date & Time" command="insert.dateTime" showLabel />
         <RButton icon={Braces} label="Field" command="insert.field" showLabel />

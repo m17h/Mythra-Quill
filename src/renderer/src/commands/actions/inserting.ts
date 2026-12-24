@@ -2,42 +2,19 @@
 import * as core from '@core/commands'
 import { schema } from '@core/model/schema'
 import { sections } from '@core/model/document'
-import type { CommandDef } from '../registry'
+import { run, type CommandDef } from '../registry'
+import { choosePictures, readPicture } from '@renderer/pictures/readPicture'
+import { selectInserted } from './visual'
 import { can, docState, exec } from '../focus'
 import { dialogCmd, docCmd, markRangeAt, readOnly, selectRange, uiCmd } from './common'
 import { toast, useUi } from '@renderer/state/ui'
 import { useEditorView } from '@renderer/editor/viewState'
-import { pxToPt } from '@core/model/units'
-
-/** Read an image file as a data URL plus its natural size in points. */
-export function readImageFile(file: File): Promise<{ src: string; width: number; height: number; alt: string }> {
-  return new Promise((resolve, reject) => {
-    if (!/^image\/(png|jpe?g|gif|webp|bmp|svg\+xml)$/i.test(file.type)) { reject(new Error('Unsupported picture format. Use PNG, JPEG, GIF, WebP, BMP or SVG.')); return }
-    const reader = new FileReader()
-    reader.onerror = () => reject(reader.error ?? new Error('Could not read the picture.'))
-    reader.onload = () => {
-      const src = String(reader.result)
-      const img = new Image()
-      img.onload = () => resolve({ src, width: pxToPt(img.naturalWidth || 300), height: pxToPt(img.naturalHeight || 200), alt: file.name.replace(/\.[^.]+$/, '') })
-      img.onerror = () => resolve({ src, width: 225, height: 150, alt: file.name })
-      img.src = src
-    }
-    reader.readAsDataURL(file)
-  })
-}
 
 /** Open a file picker for pictures and insert the chosen one(s) at the cursor. */
-export function pickPicture(): void {
-  const input = document.createElement('input')
-  input.type = 'file'
-  input.accept = 'image/png,image/jpeg,image/gif,image/webp,image/bmp,image/svg+xml'
-  input.multiple = true
-  input.onchange = async () => {
-    for (const file of Array.from(input.files ?? [])) {
-      try { const img = await readImageFile(file); exec(core.insertImage(img)) } catch (e) { toast(e instanceof Error ? e.message : String(e)) }
-    }
+export async function pickPicture(): Promise<void> {
+  for (const file of await choosePictures(true)) {
+    try { const img = await readPicture(file); exec(selectInserted(core.insertImage(img)), true, 'text') } catch (e) { toast(e instanceof Error ? e.message : String(e)) }
   }
-  input.click()
 }
 
 /** Edit the header/footer of the section at the cursor (editor shows the editing session). */
@@ -62,7 +39,7 @@ export const SYMBOLS_QUICK = ['©', '®', '™', '€', '£', '¥', '°', '±', 
 export function insertingCommands(): CommandDef[] {
   return [
     docCmd('insert.pageBreak', 'Page Break', () => core.insertPageBreak(), { shortcut: 'Mod+Enter' }),
-    { id: 'insert.blankPage', label: 'Blank Page', doc: true, run: () => { exec(core.insertPageBreak(), false); exec(core.insertPageBreak()) }, enabled: () => !readOnly() && can(core.insertPageBreak()) },
+    { id: 'insert.blankPage', label: 'Blank Page', doc: true, run: () => { exec(core.insertBlankPage) }, enabled: () => !readOnly() && can(core.insertBlankPage) },
     docCmd('insert.columnBreak', 'Column Break', () => core.insertLineBreak('column'), { shortcut: 'Mod+Shift+Enter' }),
     docCmd('insert.lineBreak', 'Text Wrapping Break', () => core.insertLineBreak('line')),
     docCmd('insert.sectionBreak', 'Section Break', arg => core.insertSectionBreak((['nextPage', 'continuous', 'evenPage', 'oddPage'].includes(String(arg)) ? arg : 'nextPage') as 'nextPage')),
@@ -73,7 +50,7 @@ export function insertingCommands(): CommandDef[] {
     }, enabled: () => !readOnly() && can(core.insertTable(1, 1)) },
     dialogCmd('insert.textToTable', 'Convert Text to Table…', { type: 'textToTable' }, { enabled: () => !readOnly() && !docState().selection.empty }),
     { id: 'insert.image', label: 'Pictures…', doc: true, run: pickPicture, enabled: () => !readOnly() && core.paragraphAt(docState()) !== null },
-    { id: 'insert.shape', label: 'Shapes', doc: true, run: arg => { if (typeof arg === 'string') exec(core.insertShape(arg, {})); else useUi.getState().openDialog({ type: 'shape' }) }, enabled: () => !readOnly() && can(core.insertShape('rect', {})) },
+    { id: 'insert.shape', label: 'Shapes', doc: true, run: arg => { if (typeof arg === 'string') exec(selectInserted(core.insertShape(arg, arg === 'textBox' ? { fill: '#ffffff', stroke: '#000000' } : {})), true, 'text'); else useUi.getState().openDialog({ type: 'shape' }) }, enabled: () => !readOnly() && can(core.insertShape('rect', {})) },
     dialogCmd('insert.chart', 'Chart…', { type: 'chart' }, { enabled: () => !readOnly() && can(core.insertChart({ chartType: 'column', categories: ['A'], series: [{ name: 'S1', values: [1] }] })) }),
     dialogCmd('insert.link', 'Link…', { type: 'link' }, { shortcut: 'Mod+K', enabled: () => !readOnly() && core.paragraphAt(docState()) !== null }),
     { id: 'insert.removeLink', label: 'Remove Link', doc: true, run: () => { removeLink() }, enabled: () => !readOnly() && Boolean(core.formattingAt(docState()).link) },
@@ -105,7 +82,7 @@ export function insertingCommands(): CommandDef[] {
       exec(core.insertToc({ levels: a.levels ?? 3, title: a.title ?? 'Contents' }))
     }, enabled: () => !readOnly() && can(core.insertToc({})) },
     dialogCmd('insert.caption', 'Insert Caption…', { type: 'caption' }, { enabled: () => !readOnly() && can(core.insertCaption('Figure', '', 'below')) }),
-    { id: 'insert.textBox', label: 'Text Box', doc: true, run: () => { exec(core.insertShape('textBox', { text: 'Text', width: 144, height: 72, fill: '#ffffff', stroke: '#000000' })) }, enabled: () => !readOnly() && can(core.insertShape('textBox', {})) },
+    { id: 'insert.textBox', label: 'Text Box', doc: true, run: () => { exec(selectInserted(core.insertShape('textBox', { width: 180, height: 72, fill: '#ffffff', stroke: '#000000' })), true, 'text'); run('picture.editText') }, enabled: () => !readOnly() && can(core.insertShape('textBox', {})) },
     docCmd('insert.dropCap', 'Drop Cap', arg => core.setParagraphAttrs({ dropCap: arg === 'none' || !arg ? null : { lines: 3, type: arg === 'margin' ? 'margin' : 'drop' } }))
   ]
 }

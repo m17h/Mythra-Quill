@@ -11,6 +11,8 @@ import { AdaptiveGroup as RGroup } from '../AdaptiveRibbon'
 import { StyleGallery, ListPopup } from '../galleries'
 import { FONT_SIZES, useFonts } from '../fonts'
 import * as menus from '../menus'
+import { CaseUpper } from 'lucide-react'
+import { TextEffectsPopup } from '../visualGalleries'
 import { parseFontSize } from '@renderer/util/units'
 import { toast } from '@renderer/state/ui'
 import { useFormatting } from '../commandState'
@@ -61,7 +63,8 @@ export function HomeTab(): JSX.Element {
           <RButton icon={Subscript} label="Subscript" command="format.subscript" />
           <RButton icon={Superscript} label="Superscript" command="format.superscript" />
           <RSep />
-          <RDropdown icon={Sparkles} label="Text Effects" items={menus.effectsMenu} />
+          <RDropdown icon={Sparkles} label="Text Effects" title="Text Effects: shadow, outline and glow" popup={() => <TextEffectsPopup />} />
+          <RDropdown icon={CaseUpper} label="Character Formatting" title="Caps, spacing and more" items={menus.effectsMenu} />
           <RColor icon={Highlighter} label="Text Highlight Color" command="format.highlight" initial="#FFFF00" noneLabel="No Color" palette="highlight" />
           <RColor icon={Baseline} label="Font Color" command="format.fontColor" initial="#C00000" noneLabel="Automatic" />
         </RRow>

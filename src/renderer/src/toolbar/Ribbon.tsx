@@ -16,7 +16,8 @@ import { run } from '@renderer/commands/registry'
 import { HomeTab } from './tabs/HomeTab'
 import { InsertTab } from './tabs/InsertTab'
 import { DesignTab, LayoutTab, ReferencesTab, ReviewTab, ViewTab } from './tabs/OtherTabs'
-import { PictureFormatTab, TableDesignTab, TableLayoutTab } from './tabs/ContextTabs'
+import { TableDesignTab, TableLayoutTab } from './tabs/ContextTabs'
+import { ObjectFormatTab } from './tabs/ObjectTabs'
 import { useFonts } from './fonts'
 import { AdaptiveRibbon } from './AdaptiveRibbon'
 import type { EditorState } from 'prosemirror-state'
@@ -32,7 +33,7 @@ export function selectedObjectKind(state: EditorState): string | null {
 export function contextualGroups(inTable: boolean, objectKind: string | null): ContextGroup[] {
   const out: ContextGroup[] = []
   if (inTable) out.push({ group: 'Table Tools', tabs: [['tableDesign', 'Table Design'], ['tableLayout', 'Layout']] })
-  if (objectKind && objectKind !== 'equation') out.push({ group: objectKind === 'image' ? 'Picture Tools' : objectKind === 'chart' ? 'Chart Tools' : 'Drawing Tools', tabs: [['pictureFormat', objectKind === 'image' ? 'Picture Format' : 'Shape Format']] })
+  if (objectKind && objectKind !== 'equation') out.push({ group: objectKind === 'image' ? 'Picture Tools' : objectKind === 'chart' ? 'Chart Tools' : 'Drawing Tools', tabs: [['pictureFormat', objectKind === 'image' ? 'Picture Format' : objectKind === 'chart' ? 'Chart Format' : 'Shape Format']] })
   return out
 }
 /** Contextual tabs available for the current selection. */
@@ -85,7 +86,7 @@ export function Ribbon(): JSX.Element {
         {active === 'view' && <ViewTab />}
         {active === 'tableDesign' && <TableDesignTab />}
         {active === 'tableLayout' && <TableLayoutTab />}
-        {active === 'pictureFormat' && <PictureFormatTab />}
+        {active === 'pictureFormat' && <ObjectFormatTab />}
       </AdaptiveRibbon>
     </div>}
   </div>

@@ -41,6 +41,13 @@ export type DialogState =
   | { type: 'image' }
   | { type: 'toc' }
   | { type: 'watermark' }
+  | { type: 'themeColors' }
+  | { type: 'themeFonts' }
+  | { type: 'pageBorders' }
+  | { type: 'icons'; pos?: number }
+  | { type: 'diagram'; pos?: number }
+  | { type: 'compress'; pos?: number }
+  | { type: 'formatObject'; tab?: string }
   | { type: 'message'; title: string; message: string; buttons?: string[]; onResult?: (button: string) => void }
   | { type: 'prompt'; title: string; label: string; value?: string; onOk: (value: string) => void }
 

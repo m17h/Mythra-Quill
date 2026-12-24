@@ -9,7 +9,8 @@ import { currentHeadingIndex, visibleOutline } from '@renderer/panes/NavigationP
 import { relativeTime, spellcheckerWorks, wordsFrom } from '@renderer/panes/RightPanes'
 import { lineFromMode, lineModeOf, runDiffCommands } from '@renderer/dialogs/FormatDialogs'
 import { matchIndexFrom, regexError } from '@renderer/state/find'
-import { parseChartGrid, symbolsOf } from '@renderer/dialogs/InsertDialogs'
+import { symbolsOf } from '@renderer/dialogs/InsertDialogs'
+import { parseChartGrid } from '@renderer/dialogs/chartSheet'
 import { initialsOf, loadSettings } from '@renderer/state/settings'
 import { TEMPLATES } from '@renderer/backstage/templates'
 

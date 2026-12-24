@@ -32,7 +32,14 @@ const WordCountDialog = dialog(documentDialogs, m => m.WordCountDialog)
 const ZoomDialog = dialog(documentDialogs, m => m.ZoomDialog)
 const BookmarkDialog = dialog(insertDialogs, m => m.BookmarkDialog)
 const CaptionDialog = dialog(insertDialogs, m => m.CaptionDialog)
-const ChartDialog = dialog(insertDialogs, m => m.ChartDialog)
+const ChartDialog = dialog(() => import('./ChartDialog'), m => m.ChartDialog)
+const ThemeColorsDialog = dialog(() => import('./ThemeDialogs'), m => m.ThemeColorsDialog)
+const ThemeFontsDialog = dialog(() => import('./ThemeDialogs'), m => m.ThemeFontsDialog)
+const PageBordersDialog = dialog(() => import('./PageBordersDialog'), m => m.PageBordersDialog)
+const IconDialog = dialog(() => import('./IconDialog'), m => m.IconDialog)
+const DiagramDialog = dialog(() => import('./DiagramDialog'), m => m.DiagramDialog)
+const CompressDialog = dialog(() => import('./CompressDialog'), m => m.CompressDialog)
+const FormatObjectDialog = dialog(() => import('./FormatObjectDialog'), m => m.FormatObjectDialog)
 const DateTimeDialog = dialog(insertDialogs, m => m.DateTimeDialog)
 const EquationDialog = dialog(insertDialogs, m => m.EquationDialog)
 const FieldDialog = dialog(insertDialogs, m => m.FieldDialog)
@@ -107,6 +114,13 @@ function DialogBody({ d }: { d: DialogState }): JSX.Element | null {
     case 'shape': return <ShapeDialog />
     case 'toc': return <TocDialog />
     case 'watermark': return <WatermarkDialog />
+    case 'themeColors': return <ThemeColorsDialog />
+    case 'themeFonts': return <ThemeFontsDialog />
+    case 'pageBorders': return <PageBordersDialog />
+    case 'icons': return <IconDialog pos={d.pos} />
+    case 'diagram': return <DiagramDialog pos={d.pos} />
+    case 'compress': return <CompressDialog pos={d.pos} />
+    case 'formatObject': return <FormatObjectDialog tab={d.tab} />
     case 'message': return <MessageDialog d={d} />
     case 'prompt': return <PromptDialog d={d} />
     default: return null

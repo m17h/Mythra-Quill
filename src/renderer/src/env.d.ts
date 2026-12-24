@@ -12,3 +12,4 @@ declare module 'nspell' {
   function nspell(aff: string | Uint8Array, dic?: string | Uint8Array): NSpell
   export default nspell
 }
+declare module 'virtual:lucide-data' { const data: Record<string, [node: [tag: string, attrs: Record<string, string | number>][], aliases: string[]]>; export default data }

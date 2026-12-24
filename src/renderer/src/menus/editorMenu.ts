@@ -16,6 +16,7 @@ import { useDoc } from '@renderer/state/doc'
 import { exec } from '@renderer/commands/focus'
 import { addToDictionary, ignoreAll, isMisspelled, startSpelling, suggestions as suggestFor, useSpelling } from '@renderer/spelling/client'
 import type { Node as PMNode } from 'prosemirror-model'
+import { objectItems } from '@renderer/toolbar/visualMenus'
 
 const sep: MenuItem = { separator: true }
 
@@ -79,6 +80,7 @@ export function editorMenuItems(state: EditorState, info: Pick<ContextMenuInfo, 
     { label: 'Paste Options', submenu: [{ label: 'Keep Source Formatting', command: 'edit.paste' }, { label: 'Merge Formatting', command: 'edit.pasteMerge' }, { label: 'Picture', command: 'edit.pastePicture' }, { label: 'Keep Text Only', command: 'edit.pasteText' }, sep, { label: 'Paste Special…', command: 'edit.pasteSpecial' }] }, sep)
   if (obj) {
     if (obj.node.type.name === 'chart') items.push({ label: 'Edit Data…', command: 'picture.editChart' })
+    items.push(...objectItems(obj.node.type.name))
     if (obj.node.type.name === 'equation') items.push({ label: 'Edit Equation…', command: 'insert.equation' })
     items.push({ label: 'Edit Alt Text…', command: 'picture.altText' },
       { label: 'Wrap Text', submenu: [['inline', 'In Line with Text'], ['square', 'Square'], ['tight', 'Tight'], ['topBottom', 'Top and Bottom'], ['behind', 'Behind Text'], ['front', 'In Front of Text']].map(([k, l]) => ({ label: l, command: 'picture.wrap', arg: k, checked: obj.node.attrs.wrap === k })) })

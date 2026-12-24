@@ -14,11 +14,15 @@ import { formattingPlugin } from './formatting'
 import { paginationPlugin } from './pagination'
 import { searchPlugin } from './search'
 import { interactionPlugin } from './interaction'
+import { objectKeysPlugin } from './nodeviews/objects'
+import { objectGroupPlugin } from './arrange'
 
 export function editorPlugins(): Plugin[] {
   return [
     viewOptionsPlugin(),
     interactionPlugin(),
+    objectKeysPlugin(),
+    objectGroupPlugin(),
     quillInputRules(),
     ...editingKeymaps(),
     columnResizing({ cellMinWidth: 24, lastColumnResizable: true, View: QuillTableView }),
