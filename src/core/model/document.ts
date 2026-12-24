@@ -30,7 +30,7 @@ export function defaultSectionAttrs(): SectionAttrs {
     id: newId('s'), pageWidth: 612, pageHeight: 792, orientation: 'portrait',
     margins: { top: 72, right: 72, bottom: 72, left: 72, header: 36, footer: 36, gutter: 0 },
     columns: { count: 1, space: 36, separator: false }, breakType: 'nextPage', titlePage: false,
-    headers: {}, footers: {}, pageNumberStart: null, pageNumberFormat: 'decimal', vAlign: 'top', lineNumbers: null
+    headers: {}, footers: {}, pageNumberStart: null, pageNumberFormat: 'decimal', vAlign: 'top', lineNumbers: null, pageBorders: null
   }
 }
 

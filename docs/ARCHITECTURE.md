@@ -122,3 +122,14 @@ All additive and backwards compatible (`src/core/model/schema.ts`):
   (Cmd+Alt+Shift+V); Paste Special = Ctrl+Alt+V (Cmd+Ctrl+V).
 - Ribbon combobox lists are portalled to `<body>` with fixed positioning (never inside overflow containers),
   and root containers use `overflow: clip` so nothing can scroll the window chrome.
+
+## Model additions (round 3, 0.3.0)
+Types in `src/core/model/schema.ts`. All additive; old documents load unchanged.
+- **toc** gains `kind` (`toc | figures | index | bibliography`) and `options`: every generated list is this one block.
+- **section** `pageBorders: PageBorders | null`.
+- **image / shape** `effects: ObjectEffects | null`; image `source` (re-editable origin of diagrams and icons);
+  shape `textStyle: ShapeTextStyle | null` (text boxes, WordArt).
+- **content_control** inline atom (Word run-level `w:sdt`): text, checkbox, dropdown, combo, date.
+- **Mark `text_effect`** `{ shadow, outline, glow }`, part of FORMAT_MARKS.
+- **field** types CITATION, XE, MERGEFIELD, FORMULA (raw Word field code stays in `instruction`).
+- **DocSettings**: `bibliography`, `theme`, `protection`, `autoHyphenation`.

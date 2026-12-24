@@ -45,7 +45,30 @@ export interface SectionAttrs {
   vAlign: 'top' | 'center' | 'bottom' | 'both'
   /** Line numbering in the margin (Word w:lnNumType), or null when off. */
   lineNumbers: LineNumbering | null
+  /** Page border (Word w:pgBorders), or null when off. */
+  pageBorders: PageBorders | null
 }
+export interface PageBorderSide { style: string; width: number; color: string; space: number }
+export interface PageBorders { offsetFrom: 'page' | 'text'; display: 'allPages' | 'firstPage' | 'notFirstPage'; top?: PageBorderSide | null; right?: PageBorderSide | null; bottom?: PageBorderSide | null; left?: PageBorderSide | null }
+/** Picture/shape appearance. Every key optional; percentages are 0-200 with 100 = unchanged. Colours #rrggbb, lengths in points. */
+export interface ObjectEffects {
+  brightness?: number; contrast?: number; saturation?: number; grayscale?: boolean; sepia?: boolean
+  /** 0-1 */
+  opacity?: number
+  cornerRadius?: number; softEdges?: number
+  shadow?: { x: number; y: number; blur: number; color: string; opacity: number } | null
+  glow?: { radius: number; color: string } | null
+  reflection?: boolean
+  gradient?: { from: string; to: string; angle: number } | null
+  flipH?: boolean; flipV?: boolean
+}
+/** Text formatting of a shape / WordArt. */
+export interface ShapeTextStyle { font?: string; size?: number; color?: string; bold?: boolean; italic?: boolean; align?: 'left' | 'center' | 'right'; vAlign?: 'top' | 'center' | 'bottom'; outline?: string | null; gradient?: { from: string; to: string; angle: number } | null; warp?: string | null }
+/** A bibliography source (Word b:Source). `type` uses Word's SourceType names (Book, JournalArticle, InternetSite, ...). */
+export interface BibSource { tag: string; type: string; authors: { first?: string; middle?: string; last: string }[]; corporateAuthor?: string; title: string; year?: string; fields: Record<string, string> }
+export interface DocTheme { name: string; colors: { dark1: string; light1: string; dark2: string; light2: string; accent1: string; accent2: string; accent3: string; accent4: string; accent5: string; accent6: string; hyperlink: string; followedHyperlink: string }; fonts: { heading: string; body: string } }
+/** Restrict Editing (Word w:documentProtection). hash/salt are optional: absent = no password. */
+export interface DocProtection { mode: 'readOnly' | 'comments' | 'trackedChanges' | 'forms'; algorithm?: string; hash?: string; salt?: string; spinCount?: number }
 export interface ColumnsDef { count: number; space: number; separator: boolean; equalWidth?: boolean; cols?: { width: number; space: number }[] | null }
 export interface LineNumbering { countBy: number; start: number; distance: number; restart: 'continuous' | 'newPage' | 'newSection' }
 /** Tracked change on a block (paragraph mark, table row) rather than on text. */
@@ -74,6 +97,11 @@ export interface DocSettings {
   pageColor?: string | null
   /** Text watermark drawn behind page content, or null. */
   watermark?: Watermark | null
+  /** Citations: sources used in this document and the citation style id ('apa' | 'mla' | 'chicago' | 'ieee' | ...). */
+  bibliography?: { style: string; sources: BibSource[] } | null
+  theme?: DocTheme | null
+  protection?: DocProtection | null
+  autoHyphenation?: boolean
 }
 export interface DocMetadata { title: string; subject: string; author: string; keywords: string; description: string; created: string; modified: string; lastModifiedBy: string; revision: number }
 
@@ -165,7 +193,7 @@ const nodes: Record<string, NodeSpec> = {
       margins: { default: { top: 72, right: 72, bottom: 72, left: 72, header: 36, footer: 36, gutter: 0 } },
       columns: { default: { count: 1, space: 36, separator: false } }, breakType: { default: 'nextPage' }, titlePage: { default: false },
       headers: { default: {} }, footers: { default: {} }, pageNumberStart: { default: null }, pageNumberFormat: { default: 'decimal' }, vAlign: { default: 'top' },
-      lineNumbers: { default: null }
+      lineNumbers: { default: null }, pageBorders: { default: null }
     },
     parseDOM: [{ tag: 'section[data-section]', getAttrs: el => { try { return JSON.parse((el as unknown as El).getAttribute('data-section') || '{}') } catch { return {} } } }],
     toDOM: node => ['section', { 'data-section': JSON.stringify({ ...node.attrs, headers: {}, footers: {} }), class: 'q-section' }, 0]
@@ -239,7 +267,11 @@ const nodes: Record<string, NodeSpec> = {
   toc: {
     group: 'block', atom: true, selectable: true, draggable: false,
     /** entries: { text, level (1-9), target (paragraph id), page (number|null) }[] — refreshed by updateToc. */
-    attrs: { id: { default: null }, levels: { default: 3 }, title: { default: 'Contents' }, entries: { default: [] }, hyperlinks: { default: true }, showPageNumbers: { default: true }, leader: { default: 'dot' } },
+    /**
+     * kind: 'toc' | 'figures' (options.label = caption label) | 'index' (options.columns, from XE fields) | 'bibliography'.
+     * Entries of generated lists may carry `runs` ({ text, italic?, bold?, link? }[]) and `pages` (string) besides text/level/target/page.
+     */
+    attrs: { id: { default: null }, kind: { default: 'toc' }, options: { default: null }, levels: { default: 3 }, title: { default: 'Contents' }, entries: { default: [] }, hyperlinks: { default: true }, showPageNumbers: { default: true }, leader: { default: 'dot' } },
     parseDOM: [{ tag: 'nav.q-toc', getAttrs: el => { try { return JSON.parse((el as unknown as El).getAttribute('data-toc') || '{}') } catch { return {} } } }],
     toDOM: node => {
       const entries = (node.attrs.entries as { text: string; level: number; page?: number | null }[]).map(e => ['p', { style: `margin-left:${(e.level - 1) * 12}pt` }, `${e.text}${e.page ? `\t${e.page}` : ''}`] as DOMOutputSpec)
@@ -265,14 +297,14 @@ const nodes: Record<string, NodeSpec> = {
      * src: data: URL (images are embedded). width/height in points.
      * wrap 'inline' flows with text; other values float (approximated with CSS float/positioning).
      */
-    attrs: { id: { default: null }, src: { default: '' }, alt: { default: '' }, title: { default: '' }, width: { default: null }, height: { default: null }, wrap: { default: 'inline' }, align: { default: null }, rotation: { default: 0 }, border: { default: null }, crop: { default: null }, position: { default: null }, distance: { default: null } },
+    attrs: { id: { default: null }, src: { default: '' }, alt: { default: '' }, title: { default: '' }, width: { default: null }, height: { default: null }, wrap: { default: 'inline' }, align: { default: null }, rotation: { default: 0 }, border: { default: null }, crop: { default: null }, position: { default: null }, distance: { default: null }, /** ObjectEffects | null */ effects: { default: null }, /** Re-editable origin of a generated picture, e.g. { kind: 'diagram' | 'icon', ... } */ source: { default: null } },
     parseDOM: [{ tag: 'img[src]', getAttrs: el => { const e = el as unknown as El; return { src: e.getAttribute('src') ?? '', alt: e.getAttribute('alt') ?? '', title: e.getAttribute('title') ?? '', width: pt(e.style.width) ?? (e.getAttribute('width') ? Number(e.getAttribute('width')) * 0.75 : null), height: pt(e.style.height) ?? (e.getAttribute('height') ? Number(e.getAttribute('height')) * 0.75 : null) } } }],
     toDOM: node => ['img', { src: node.attrs.src, alt: node.attrs.alt, title: node.attrs.title || null, style: [node.attrs.width ? `width:${node.attrs.width}pt` : '', node.attrs.height ? `height:${node.attrs.height}pt` : ''].filter(Boolean).join(';') || null }]
   },
   shape: {
     inline: true, group: 'inline', atom: true, draggable: true,
     /** kind: rect | roundRect | ellipse | line | arrow | triangle | textBox. Sizes in points. */
-    attrs: { id: { default: null }, kind: { default: 'rect' }, width: { default: 144 }, height: { default: 72 }, fill: { default: '#156082' }, stroke: { default: '#0e2841' }, strokeWidth: { default: 1 }, text: { default: '' }, wrap: { default: 'inline' }, align: { default: null }, rotation: { default: 0 }, position: { default: null }, distance: { default: null } },
+    attrs: { id: { default: null }, kind: { default: 'rect' }, width: { default: 144 }, height: { default: 72 }, fill: { default: '#156082' }, stroke: { default: '#0e2841' }, strokeWidth: { default: 1 }, text: { default: '' }, wrap: { default: 'inline' }, align: { default: null }, rotation: { default: 0 }, position: { default: null }, distance: { default: null }, /** ObjectEffects | null */ effects: { default: null }, /** ShapeTextStyle | null */ textStyle: { default: null } },
     parseDOM: [{ tag: 'span.q-shape', getAttrs: el => { try { return JSON.parse((el as unknown as El).getAttribute('data-shape') || '{}') } catch { return {} } } }],
     toDOM: node => ['span', { class: 'q-shape', 'data-shape': JSON.stringify(node.attrs) }, node.attrs.text]
   },
@@ -294,6 +326,7 @@ const nodes: Record<string, NodeSpec> = {
     inline: true, group: 'inline', atom: true, selectable: true,
     /**
      * fieldType: PAGE | NUMPAGES | SECTIONPAGES | DATE | TIME | AUTHOR | TITLE | FILENAME | REF | PAGEREF | SEQ | NUMWORDS | OTHER.
+     * Also CITATION, XE (index entry), MERGEFIELD, FORMULA (table formula); raw Word field code in `instruction`.
      * instruction: raw Word field code (e.g. 'DATE \\@ "MMMM d, yyyy"'); result: last computed display text.
      */
     attrs: { fieldType: { default: 'OTHER' }, instruction: { default: '' }, format: { default: null }, result: { default: '' } },
@@ -309,6 +342,20 @@ const nodes: Record<string, NodeSpec> = {
     attrs: { name: { default: '' }, kind: { default: 'point' } },
     parseDOM: [{ tag: 'a[data-bookmark]', getAttrs: el => ({ name: (el as unknown as El).getAttribute('data-bookmark'), kind: (el as unknown as El).getAttribute('data-kind') || 'point' }) }],
     toDOM: node => ['a', { 'data-bookmark': node.attrs.name, 'data-kind': node.attrs.kind, ...(node.attrs.kind === 'end' ? {} : { id: node.attrs.name }), class: 'q-bookmark' }]
+  },
+  /**
+   * Content control / form field (Word run-level w:sdt).
+   * controlType: text | checkbox | dropdown | combo | date. value: text, chosen item value or ISO date; checked for checkboxes.
+   */
+  content_control: {
+    inline: true, group: 'inline', atom: true, selectable: true,
+    attrs: { id: { default: null }, controlType: { default: 'text' }, title: { default: '' }, tag: { default: '' }, placeholder: { default: '' }, value: { default: '' }, checked: { default: false }, items: { default: [] }, dateFormat: { default: null }, multiLine: { default: false }, locked: { default: false } },
+    parseDOM: [{ tag: 'span.q-control', getAttrs: el => { try { return JSON.parse((el as unknown as El).getAttribute('data-control') || '{}') } catch { return {} } } }],
+    toDOM: node => {
+      const a = node.attrs
+      const item = (a.items as { text: string; value: string }[]).find(i => i.value === a.value)
+      return ['span', { class: 'q-control', 'data-control': JSON.stringify(a) }, a.controlType === 'checkbox' ? (a.checked ? '\u2612' : '\u2610') : item?.text || a.value || a.placeholder || ' ']
+    }
   },
   equation: {
     inline: true, group: 'inline', atom: true, selectable: true,
@@ -438,6 +485,12 @@ const marks: Record<string, MarkSpec> = {
     attrs: { value: { default: 0 } },
     parseDOM: [{ style: 'letter-spacing', getAttrs: v => { const s = pt(v); return s ? { value: s } : false } }],
     toDOM: mark => span(`letter-spacing:${mark.attrs.value}pt`)
+  },
+  /** Word text effects (w14:shadow, w14:textOutline, w14:glow). */
+  text_effect: {
+    attrs: { shadow: { default: false }, outline: { default: null }, glow: { default: null } },
+    parseDOM: [{ tag: 'span[data-text-effect]', getAttrs: el => { try { return JSON.parse((el as unknown as El).getAttribute('data-text-effect') || '{}') } catch { return {} } } }],
+    toDOM: mark => ['span', { 'data-text-effect': JSON.stringify(mark.attrs), style: [mark.attrs.shadow || mark.attrs.glow ? `text-shadow:${[mark.attrs.shadow ? '1px 1px 2px rgba(0,0,0,.45)' : '', mark.attrs.glow ? `0 0 6px ${mark.attrs.glow}` : ''].filter(Boolean).join(',')}` : '', mark.attrs.outline ? `-webkit-text-stroke:0.6px ${mark.attrs.outline}` : ''].filter(Boolean).join(';') }, 0]
   }
 }
 
@@ -447,6 +500,6 @@ export type QuillSchema = typeof schema
 /** Every mark name, for tools and serialisers. */
 export const MARK_NAMES = Object.keys(marks)
 /** Marks that carry formatting (cleared by "Clear Formatting"); excludes annotations/revisions/links. */
-export const FORMAT_MARKS = ['run_off', 'char_style', 'bold', 'italic', 'underline', 'strike', 'vert_align', 'font_family', 'font_size', 'text_color', 'highlight', 'caps', 'small_caps', 'hidden', 'char_spacing']
+export const FORMAT_MARKS = ['run_off', 'char_style', 'bold', 'italic', 'underline', 'strike', 'vert_align', 'font_family', 'font_size', 'text_color', 'highlight', 'caps', 'small_caps', 'hidden', 'char_spacing', 'text_effect']
 export const isFormatMark = (m: Mark): boolean => FORMAT_MARKS.includes(m.type.name)
 export type { PMNode }
