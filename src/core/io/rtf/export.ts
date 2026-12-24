@@ -62,6 +62,7 @@ class RtfWriter {
   private readonly commentOpen = new Set<string>()
   private shapeId = 1025
   private defaultFont: string
+  private textWidth = 468
 
   constructor(private readonly doc: PMNode) {
     this.attrs = docAttrs(doc)
@@ -163,6 +164,7 @@ class RtfWriter {
   // ----- blocks -----
   private section(node: PMNode, index: number, last: boolean): string {
     const a = node.attrs as SectionAttrs, m = a.margins, c = a.columns
+    this.textWidth = Math.max(72, a.pageWidth - m.left - m.right)
     let s = `\\sectd${index ? ({ continuous: '\\sbknone', evenPage: '\\sbkeven', oddPage: '\\sbkodd' } as Props)[a.breakType] ?? '\\sbkpage' : ''}\\pgwsxn${tw(a.pageWidth)}\\pghsxn${tw(a.pageHeight)}${a.orientation === 'landscape' ? '\\lndscpsxn' : ''}\\marglsxn${tw(m.left)}\\margrsxn${tw(m.right)}\\margtsxn${tw(m.top)}\\margbsxn${tw(m.bottom)}\\guttersxn${tw(m.gutter)}\\headery${tw(m.header)}\\footery${tw(m.footer)}`
     s += `\\cols${c.count}\\colsx${tw(c.space)}${c.separator ? '\\linebetcol' : ''}`
     if (c.equalWidth === false && c.cols) c.cols.forEach((col, i) => { s += `\\colno${i + 1}\\colw${tw(col.width)}${i < c.cols!.length - 1 ? `\\colsr${tw(col.space)}` : ''}` })
@@ -213,7 +215,8 @@ class RtfWriter {
   private bookmark(name: string, kind: 'start' | 'end'): string { return `{\\*\\bkmk${kind} ${rtfText(anchorName(name))}}` }
   private toc(n: PMNode, depth: number): string {
     const entries = n.attrs.entries as Props[], instruction = tocInstruction(n.attrs), out: string[] = []
-    const para = (style: string, content: string) => { const { para, run } = effectivePara(this.attrs.styles, { styleId: style }, this.attrs.numbering); return `\\pard\\plain${this.nest(depth)}\\s${this.styleNo.get(style) ?? 0}${this.paraCodes(para)}${this.runCodes(run)} ${content}` }
+    const tabs = [{ pos: this.textWidth, align: 'right', leader: n.attrs.leader ?? 'dot' }]
+    const para = (style: string, content: string) => { const { para, run } = effectivePara(this.attrs.styles, { styleId: style, ...(style !== 'TOCHeading' && n.attrs.showPageNumbers ? { tabs } : {}) }, this.attrs.numbering); return `\\pard\\plain${this.nest(depth)}\\s${this.styleNo.get(style) ?? 0}${this.paraCodes(para)}${this.runCodes(run)} ${content}` }
     if (n.attrs.title) out.push(para('TOCHeading', rtfText(n.attrs.title) + '\\par '))
     const lines = entries.length ? entries : [{ text: '', level: 1 }]
     lines.forEach((e, i) => {

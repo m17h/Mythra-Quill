@@ -12,6 +12,7 @@ let htmlImporter: ((html: string) => PMNode) | undefined
 export const registerHtmlImporter = (importer: (html: string) => PMNode): void => { htmlImporter = importer }
 export async function importDocument(bytes: Uint8Array, format: ImportFormat): Promise<PMNode> {
   if (format === 'docx') return importDocx(bytes)
+  if (format === 'odt') return (await import('./odt/import')).importOdt(bytes)
   if (format === 'rtf') return (await import('./rtf/import')).importRtf(bytes)
   const text = new TextDecoder().decode(bytes).replace(/^\uFEFF/, '')
   if (format === 'txt') return documentFromText(text)
